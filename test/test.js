@@ -18,11 +18,11 @@ const base = { ip: '192.168.70.60', nets: ['192.168.70.0/24'], socksPort: 1080, 
 const from = (n, x = {}) => ({ iif: 'eth0', s: `192.168.70.${n}`, mac: M(n), d: '1.1.1.1', proto: 'tcp', dport: 443, ...x });
 test('Kill switch: no packet from anyone leaves the LAN port for the internet', () => {
   for (const test of [false, true]) for (const forwards of [[], [{ proto: 'tcp', port: 5000, ip: '192.168.70.51', toPort: 5000 }]]) for (const webOut of [null, { ip: '192.168.70.9', port: 443 }, { ip: '', port: 443 }]) {
-    const fw = nft.load(L.firewall({ ...base, test, forwards, webOut, spare: true })); let n = 0;
+    const fw = nft.load(L.firewall({ ...base, test, forwards, webOut, probe: true, spare: true })); let n = 0;
     for (const d of ['1.1.1.1', '8.8.8.8', '203.0.113.9', '10.2.0.1', '198.51.100.7']) for (const proto of ['tcp', 'udp', 'icmp']) for (const dport of [53, 443, 1194, 51820, 6881]) for (const dir of ['original', 'reply']) for (const state of ['new', 'established', 'related']) for (const dnat of [false, true]) {
       const o = { d, proto, dport, dir, state, dnat };
-      for (const c of [51, 52, 53, 54, 99]) { for (const oif of ['eth0', 'vpn1']) A.equal(nft.send(fw, from(c, { ...o, oif })), 'blocked'); n++; }
-      for (const uid of [0, 'vpngw-socks', 'vpngw-web', 'vpngw-ovpn', 'vpngw-test']) if (dir === 'original') A.equal(nft.send(fw, { oif: 'vpn1', uid, ...o }), 'blocked', 'the test tunnel is only for the controller');
+      for (const c of [51, 52, 53, 54, 99]) { for (const oif of ['eth0', 'vpn1', 'vpn2', 'vpnx']) A.equal(nft.send(fw, from(c, { ...o, oif })), 'blocked'); n++; }
+      for (const uid of [0, 'vpngw-socks', 'vpngw-web', 'vpngw-ovpn', 'vpngw-test']) if (dir === 'original') for (const oif of ['vpn1', 'vpn2']) A.equal(nft.send(fw, { oif, uid, ...o }), 'blocked', 'the test tunnel and the hot spare are only for the controller');
       for (const uid of [0, 'vpngw-net', 'vpngw-web', 'vpngw-socks', 'vpngw-ovpn', 'vpngw-test']) { const r = nft.send(fw, { oif: 'eth0', s: '192.168.70.60', uid, ...o }); n++; if (r !== 'blocked') A.ok(d === '203.0.113.9' && proto === 'udp' && dport === 51820, `${uid} ${JSON.stringify(o)} ${r}`); }
     }
     A.ok(n > 4000); A.equal(nft.send(fw, from(51, { oif: 'eth0', v6: true })), 'blocked');
@@ -175,10 +175,10 @@ test('OIDC: full sign-in against a test provider, and refusals', async t => {
   await c.call('oidcSave', { enabled: false }); A.equal((await b.call('status')).code, 401, 'turning it off ends those sessions'); A.equal((await c.call('status')).code, 200);
 });
 const noLeaks = d => { A.ok(fs.statSync(path.join(d, 'audits')).size > 20, 'leaks were looked for'); A.ok(!fs.existsSync(path.join(d, 'LEAKS')), fs.existsSync(path.join(d, 'LEAKS')) && fs.readFileSync(path.join(d, 'LEAKS'), 'utf8').slice(0, 600)); };
-const SET = { lanNets: ['192.168.71.0/24'], dns: '', bootstrapDns: [], homeIp: '', socks: { enabled: true, port: 1080 }, leakEvery: 0, leakWatch: 0, failback: { mode: 'off' }, speed: { mode: 'off', every: 6, auto: true, slower: 50, delay: 1 } };
+const SET = { lanNets: ['192.168.71.0/24'], dns: '', bootstrapDns: [], homeIp: '', socks: { enabled: true, port: 1080 }, leakEvery: 0, leakWatch: 0, failback: { mode: 'off' }, order: 'mine', spare: false, speed: { mode: 'off', every: 6, slower: 50, delay: 1 } };
 const get = (port, url) => new Promise((ok, no) => require('http').get({ host: '127.0.0.1', port, path: url }, r => { let b = ''; r.on('data', x => { b += x; }); r.on('end', () => ok({ code: r.statusCode, body: b })); }).on('error', no));
 test('Speed: tests every VPN beside the one in use, waits, retests, then switches, with nothing leaking', async t => {
-  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('settings', SET)).code, 200); A.equal((await c.call('addClient', { name: 'qb', ip: '192.168.70.51' })).code, 200); A.equal((await c.call('speedNow')).code, 400, 'needs a VPN');
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('settings', { ...SET, order: 'best' })).code, 200); A.equal((await c.call('addClient', { name: 'qb', ip: '192.168.70.51' })).code, 200); A.equal((await c.call('speedNow')).code, 400, 'needs a VPN');
   await add(c, 'nl', 'ch', 'us'); await c.on(); const round = async () => { const n = JSON.parse((await c.call('history')).text).speeds.length; A.equal((await c.call('speedNow')).code, 200); return c.until(s => !s.speed.running && s.profiles.every(p => p.speed) && s.histAt && JSON.parse(s.text).profiles.length && true, 'speed test').then(async s => { for (let i = 0; i < 100 && JSON.parse((await c.call('history')).text).speeds.length < n + 3; i++) await wait(30); return c.call('status'); }); };
   let s = await round(); A.deepEqual(s.profiles.map(p => p.speed.mbps), [94, 94, 94]); A.equal(s.publicIp, '198.51.100.24', 'clients stayed where they were'); A.equal(s.speed.pending, null);
   flag('slow-203.0.113.9'); s = await round(); A.equal(s.profiles[0].speed.mbps, 9); A.ok(s.speed.pending); A.equal(s.publicIp, '198.51.100.24', 'not before the delay');
@@ -267,6 +267,33 @@ test('Switching VPNs off: passed over everywhere, without losing their place', a
   flag('dead-203.0.113.9'); await c.until(x => x.current === us && x.state === 'connected', 'skipped to the third'); A.doesNotMatch(tried(), /203\.0\.113\.10/); flag('dead-203.0.113.9', false);
   await turn(us, false); await c.until(x => x.current === nl && x.state === 'connected', 'switching off the one in use moves on'); await turn(nl, false); s = await c.until(x => x.state === 'stopped' && !x.busy, 'none left'); A.equal((await c.call('connect')).code, 400);
   await turn(ch, true); s = await c.until(x => x.current === ch && x.state === 'connected', 'connects again by itself'); A.deepEqual(s.profiles.map(p => p.name), ['nl', 'ch', 'us']); A.equal(JSON.parse(fs.readFileSync(path.join(d, 'config.json'), 'utf8')).profiles[0].enabled, false); noLeaks(d);
+});
+const NL = '198.51.100.24', CH = '198.51.100.88', US = '198.51.100.140';
+test('Best connection: ranks by speed and drops, moves on after a failover, and keeps one picked by hand', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('status')).settings.order, 'best', 'the default');
+  A.equal((await c.call('settings', { ...SET, order: 'x' })).field, 'order'); A.equal((await c.call('settings', { ...SET, order: 'best' })).code, 200); await add(c, 'nl', 'ch', 'us'); await c.on();
+  const rank = async () => (await c.call('status')).ranking, byName = async () => { const s = await c.call('status'); return s.ranking.map(r => s.profiles.find(p => p.id === r.id).name).join(); };
+  A.equal(await byName(), 'nl,ch,us', 'untested ones keep the order of the list'); const test = async () => { const n = JSON.parse((await c.call('history')).text).speeds.length; await c.call('speedNow'); for (let i = 0; i < 100 && JSON.parse((await c.call('history')).text).speeds.length < n + 3; i++) await wait(30); };
+  flag('slow-203.0.113.10'); await test(); A.equal(await byName(), 'nl,us,ch', 'slow ones move down'); A.deepEqual((await rank()).map(x => x.mbps), [94, 94, 9]);
+  flag('dead-203.0.113.9'); await c.until(x => x.publicIp === US && x.state === 'connected', 'the best other one, not the next in the list'); let l = await rank(); A.equal(l[2].drops, 1); A.ok(l[2].failing); flag('dead-203.0.113.9', false);
+  await wait(500); A.equal((await c.call('status')).publicIp, US, 'a working one is kept'); await test(); A.equal(await byName(), 'us,nl,ch', 'the drop still counts against it');
+  const s = await c.call('status'), ch = s.profiles[1].id; await c.call('use', { id: ch }); await c.until(x => x.publicIp === CH && x.state === 'connected' && !x.busy, 'picked by hand'); await test(); let now = await c.call('status'); A.equal(now.speed.pending, null, 'stays, although it is slow'); A.equal(now.failback.state, 'picked');
+  await c.call('auto'); await test(); A.ok((await c.call('status')).speed.pending, 'free to move again'); await c.until(x => x.publicIp === US && x.state === 'connected', 'moves to the best'); now = await c.call('status'); A.equal(now.failback, null); noLeaks(d);
+});
+test('Best connection: a new VPN is tested soon, and so are all of them after a failover', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', { ...SET, order: 'best', speed: { ...SET.speed, mode: 'hours', every: 168 } }); await add(c, 'nl', 'ch'); await c.on();
+  await c.until(s => s.profiles.every(p => p.speed && p.speed.mbps), 'tested without asking'); const n = async () => JSON.parse((await c.call('history')).text).speeds.length, was = await n(); await wait(1500); A.equal(await n(), was, 'only once');
+  flag('dead-203.0.113.9'); await c.until(x => x.publicIp === CH && x.state === 'connected', 'failover'); flag('dead-203.0.113.9', false); for (let i = 0; i < 100 && await n() < was + 2; i++) await wait(50); A.ok(await n() >= was + 2); noLeaks(d);
+});
+test('Hot spare: takes over without connecting, whatever the kernel can rename, and nothing leaks', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('status')).settings.spare, false, 'off by default'); await c.call('addClient', { name: 'pc', ip: '192.168.70.51' }); const on = { ...SET, spare: true }; await add(c, 'nl', 'ch', 'us'); await c.on(); A.equal((await c.call('settings', on)).code, 200);
+  const calls = () => fs.readFileSync(path.join(d, 'calls'), 'utf8'), dials = () => calls().split('link add vpn0').length - 1, ready = name => c.until(s => s.spare && s.spare.state === 'ready' && s.spare.name === name && !s.busy, `${name} is the spare`);
+  await ready('ch'); let was = dials(); flag('dead-203.0.113.9'); await c.until(s => s.publicIp === CH && s.state === 'connected', 'the spare takes over'); A.equal(dials(), was, 'without connecting anything'); await ready('us');
+  flag('no-rename'); flag('dead-203.0.113.10'); flag('dead-203.0.113.9', false); let s = await c.until(x => x.state === 'connected' && x.publicIp === US, 'a spare that cannot be renamed is connected again'); A.ok(s.events.some(e => /could not take over/.test(e.m))); flag('no-rename', false); flag('dead-203.0.113.10', false);
+  await c.call('use', { id: s.profiles[0].id }); await c.until(x => x.publicIp === NL && x.state === 'connected', 'back to the first'); await ready('ch'); flag('dead-203.0.113.10'); s = await ready('us'); A.ok(!s.profiles[1].result.ok, 'a spare that fails is replaced'); flag('dead-203.0.113.10', false);
+  await c.call('speedNow'); await c.until(x => x.profiles.every(p => p.speed && p.speed.mbps) && !x.speed.running, 'speed tests work beside it'); for (const l of await c.tests(['drop', 'switching', 'none'])) A.ok(l.ok, JSON.stringify(l)); s = await c.on(); A.equal(s.publicIp, NL, 'the leak tests end where they began');
+  await c.call('enableProfile', { id: s.profiles[1].id, on: false }); await ready('us'); await c.call('enableProfile', { id: s.profiles[2].id, on: false }); await c.until(x => x.spare.state === 'none', 'nothing left'); await c.call('enableProfile', { id: s.profiles[2].id, on: true }); await ready('us');
+  await c.call('settings', SET); await c.until(x => x.spare === null && !x.busy, 'off'); await wait(300); A.ok(calls().lastIndexOf('link del vpn2') > calls().lastIndexOf('link add vpn2')); await c.call('settings', on); await ready('us'); await c.call('disconnect'); await c.until(x => x.state === 'stopped' && !x.busy, 'stopped'); A.ok(calls().lastIndexOf('link del vpn2') > calls().lastIndexOf('link add vpn2'), 'gone with the VPN'); noLeaks(d);
 });
 test('Going back up the list: once stable, once a day, or not at all, and never when told to stay', async t => {
   const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('settings', SET)).code, 200); await add(c, 'nl', 'ch', 'us'); let s = await c.on(); const [nl, ch] = s.profiles.map(p => p.id), fall = async () => { flag('dead-203.0.113.9'); await c.until(x => x.current === ch && x.state === 'connected', 'failover'); };

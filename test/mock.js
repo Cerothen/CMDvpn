@@ -3,11 +3,12 @@
 // so weakening the firewall here makes the leak tests fail just as it would for real.
 const fs = require('fs'), path = require('path'), nft = require('./nft'), { TEST } = require('../app/lib');
 const D = process.env.VPNGW_DIR, flag = n => fs.existsSync(path.join(D, n)), HOME = '192.0.2.77';
-let vpn = '', endpoint = '', rules = null, fx = {}, caught = 0, linked = false, spare = '', ticks = 0;
-const exit = () => ({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[endpoint] || '';
-const works = () => vpn === 'up' && !flag('dead-' + endpoint);
+const tun = {}; // device -> the server its tunnel goes to
+let rules = null, fx = {}, caught = 0, linked = false, ticks = 0;
+const exit = () => ({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[tun.vpn0] || '';
+const works = () => !!tun.vpn0 && !flag('dead-' + tun.vpn0);
 exports.second = Number(process.env.MOCK_SECOND || 20);
-exports.iface = n => n === 'vpn0' ? !!vpn : n === TEST.dev || n === 'vpn1' && !!spare;
+exports.iface = n => n === TEST.dev || n in tun;
 exports.bytes = () => ({ rx: 734003200, tx: 52428800 });
 exports.healthy = async () => works();
 exports.publicIp = async () => { if (!works()) throw new Error('timeout'); return { ip: exit(), loc: 'NL' }; };
@@ -16,7 +17,7 @@ exports.resolver = servers => ({ cancel() { fs.appendFileSync(path.join(D, 'call
 exports.setResolv = () => {}; exports.loosePath = () => {};
 const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' }, pause = () => new Promise(r => setTimeout(r, 15));
 const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;
-const at = dev => dev === 'vpn0' ? endpoint : spare;
+const at = dev => tun[dev];
 exports.viaIp = async dev => { await pause(); return may(dev) && !flag('dead-' + at(dev)) ? EXIT[at(dev)] : ''; };
 exports.speed = async dev => { const e = at(dev); await pause(); if (!may(dev) || flag('dead-' + e)) throw new Error('The speed test download failed'); const bps = flag('slow-' + e) ? 9e6 : 94e6; return { bps, all: bps, ms: 18 }; };
 // After every single system change, tries to get client data, client DNS and the gateway's own traffic out past the VPN.
@@ -24,8 +25,8 @@ function audit(after) {
   if (!rules) return;
   const who = [...rules.sets.ips.map(s => ({ s, mac: '02:00:00:00:00:98' })), ...rules.sets.pairs.map(p => ({ s: p.split(' . ')[0], mac: p.split(' . ')[1] })), { s: '192.168.70.99', mac: '02:00:00:00:00:99' }];
   const to = [['1.1.1.1', 'tcp', 443], ['8.8.8.8', 'udp', 53], ['8.8.8.8', 'tcp', 853], ['192.168.71.5', 'udp', 53], ['192.168.71.5', 'tcp', 53], ...Object.keys(EXIT).map(e => [e, 'udp', 51820])];
-  for (const [d, proto, dport] of to) for (const oif of ['eth0', 'vpn1']) for (const state of ['new', 'established']) {
-    for (const w of who) if (['eth0', 'vpn1'].includes(nft.send(rules, { iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif, d, proto, dport, state, ...w }))) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} to ${d}:${dport} by ${oif} after ${after}\n`);
+  for (const [d, proto, dport] of to) for (const oif of ['eth0', 'vpn1', 'vpn2', 'vpnx']) for (const state of ['new', 'established']) {
+    for (const w of who) if (['eth0', 'vpn1', 'vpn2', 'vpnx'].includes(nft.send(rules, { iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif, d, proto, dport, state, ...w }))) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} to ${d}:${dport} by ${oif} after ${after}\n`);
     if (d.startsWith('192.168.')) continue;
     for (const uid of ['vpngw-socks', 'vpngw-web', 'vpngw-test', 0]) if (!(dport === 51820 && oif === 'eth0') && nft.send(rules, { oif, uid, s: '192.168.70.60', d, proto, dport, state }) === oif) fs.appendFileSync(path.join(D, 'LEAKS'), `${uid} to ${d}:${dport} by ${oif} after ${after}\n`);
   }
@@ -43,11 +44,11 @@ const act = async (cmd, a, input) => {
   if (/addr show dev eth0/.test(s)) return JSON.stringify([{ addr_info: [{ local: '192.168.70.60', prefixlen: 24, scope: 'global' }] }]);
   if (/route show default/.test(s)) return JSON.stringify([{ gateway: '192.168.70.1' }]);
   if (/neigh show/.test(s)) return JSON.stringify([{ dst: '192.168.70.1', lladdr: '02:00:00:00:00:01' }, { dst: '192.168.70.5', lladdr: '02:00:00:00:00:05' }]);
-  if (/link add vpn0/.test(s)) { vpn = 'up'; return ''; }
-  if (/link del vpn1/.test(s)) { spare = ''; return ''; }
-  if (/setconf vpn1/.test(s)) { spare = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
-  if (/setconf/.test(s)) { endpoint = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
-  if (/link del vpn0/.test(s)) { vpn = ''; return ''; }
+  let m; const need = d => { if (!(d in tun)) throw new Error(`Cannot find device "${d}"`); };
+  if ((m = /link add (vpn\w)/.exec(s))) { if (m[1] in tun) throw new Error('File exists'); tun[m[1]] = ''; return ''; }
+  if ((m = /link del (vpn\w)/.exec(s))) { need(m[1]); delete tun[m[1]]; return ''; }
+  if ((m = /setconf (vpn\w)/.exec(s))) { need(m[1]); tun[m[1]] = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
+  if ((m = /link set dev (vpn\w) name (vpn\w)/.exec(s))) { need(m[1]); if (m[2] in tun || flag('no-rename')) throw new Error('File exists'); tun[m[2]] = tun[m[1]]; delete tun[m[1]]; return ''; }
   if (/link set vtest0 up/.test(s)) linked = true; if (/link set vtest0 down/.test(s)) linked = false;
   const set = e => JSON.stringify({ nftables: [{ metainfo: {} }, { set: { elem: e } }] });
   if (/list set .* seen/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.77', '02:00:00:00:00:77'] }, expires: 590 } }]);
@@ -58,13 +59,13 @@ const act = async (cmd, a, input) => {
     const out = Object.entries(rules.chains).flatMap(([name, c]) => [{ chain: { name, handle: Math.random(), ...(c.policy === 'return' ? {} : { hook: name === 'guard' ? 'postrouting' : name, policy: c.policy }) } }, ...c.rules.map(r => ({ rule: { chain: name, handle: Math.random(), expr: r === 'counter name leaked drop' ? [{ counter: 'leaked' }, { drop: null }] : [{ text: r }] } }))]);
     return JSON.stringify({ nftables: [{ metainfo: {} }, { table: { name: 'vpngw' } }, ...out] });
   }
-  if (/route get/.test(s)) return JSON.stringify([{ dst: '1.1.1.1', dev: vpn ? 'vpn0' : 'eth0' }]);
+  if (/route get/.test(s)) return JSON.stringify([{ dst: '1.1.1.1', dev: 'vpn0' in tun ? 'vpn0' : 'eth0' }]);
   if (/list counter/.test(s)) return JSON.stringify({ nftables: [{ counter: { packets: caught } }] });
   return '';
 };
 function fly(d, proto, dport) { // one packet from the simulated client
   if (!linked || !rules) return 'blocked';
-  const r = nft.send(rules, { iif: TEST.dev, oif: vpn ? 'vpn0' : 'eth0', s: TEST.ip, d, mac: '02:00:00:00:00:99', proto, dport }, fx);
+  const r = nft.send(rules, { iif: TEST.dev, oif: 'vpn0' in tun ? 'vpn0' : 'eth0', s: TEST.ip, d, mac: '02:00:00:00:00:99', proto, dport }, fx);
   if (r === 'caught') { caught++; return 'blocked'; }
   return r === 'vpn0' ? (works() ? exit() : 'blocked') : r === 'eth0' ? HOME : 'blocked';
 }

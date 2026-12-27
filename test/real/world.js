@@ -122,7 +122,7 @@ async function vpns(...list) { for (const p of list) await must('addProfile', p)
 let login;
 async function start(...list) {
   const st = (await must('status')).settings;
-  await must('settings', { ...st, homeIp: HOME, lanNets: ['192.168.71.0/24'], bootstrapDns: ['1.1.1.1'], leakEvery: 0, speed: { ...st.speed, mode: 'off', auto: false } });
+  await must('settings', { ...st, homeIp: HOME, lanNets: ['192.168.71.0/24'], bootstrapDns: ['1.1.1.1'], leakEvery: 0, order: 'mine', speed: { ...st.speed, mode: 'off' } });
   login = (await must('addClient', { name: 'Device', ip: '192.168.50.51' })).login; await vpns(...list);
   bg('device', ...ns('device', 'node', `${CI}/device.js`, `${T}/device.log`, login.user, login.pass)); bg('stranger', ...ns('stranger', 'node', `${CI}/device.js`, `${T}/stranger.log`));
 }
@@ -187,6 +187,18 @@ const scenarios = {
     await start(await wireguard(1), await openvpn(2), await wireguard(3)); await on(1); await working('Before', 1); await must('speedNow');
     const s = await settled('three speed results', x => !x.speed.running && x.profiles.every(p => p.speed), 120); check('Speed: every VPN measured', s.profiles.every(p => p.speed.mbps > 0), s.profiles.map(p => p.speed)); check('Speed: clients stayed on the first VPN', s.publicIp === EXIT(1));
     await until('the test tunnel to go', async () => !(await inside('ip -br link')).includes('vpn1')); await must('speedNow'); await sleep(1500); await power(1, false); await settled('failover during a speed test', x => x.state === 'connected' && x.publicIp !== EXIT(1)); await caught();
+  },
+  // OpenVPN takes over from OpenVPN and from WireGuard, and the other way round, because each names and removes its link in its own way.
+  async spare() {
+    await start(await openvpn(1), await openvpn(2), await wireguard(3)); await on(1); await working('Before', 1); await must('settings', { ...(await must('status')).settings, spare: true });
+    const ready = n => settled(`VPN ${n} to be the hot spare`, x => x.spare && x.spare.state === 'ready' && x.spare.id === x.profiles[n - 1].id && !x.busy, 60);
+    const takesOver = async (from, to) => {
+      await ready(to); const was = (await must('status')).profiles[to - 1].connects, t = Date.now(); await power(from, false); const s = await on(to);
+      check(`Hot spare: VPN ${to} took over from VPN ${from} in ${Math.round((Date.now() - t) / 100) / 10} s`, !s.events.some(e => e.t > t && /could not take over/.test(e.m)) && s.profiles[to - 1].connects === was + 1, s.events.slice(0, 6)); await working(`VPN ${to} took over`, to); await power(from, true);
+    };
+    await takesOver(1, 2); await takesOver(2, 3); await takesOver(3, 1); await ready(2);
+    await builtIn('drop', 'switching', 'none'); await on(1); await ready(2); await working('After the tests', 1);
+    await must('disconnect'); await settled('the VPN to stop', s => s.state === 'stopped' && !s.busy); check('Hot spare: gone with the VPN', !/vpn[012x]/.test(await inside('ip -br link'))); await cut('VPN switched off'); await caught();
   },
   async update() {
     const done = (what, f) => until(what, async () => { let u = await call('updates'); if (u.error === 'Sign in first') { await call('login', { password: PASSWORD }); u = await call('updates'); } return !u.running && f(u) && u; }, 120);

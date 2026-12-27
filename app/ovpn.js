@@ -29,7 +29,7 @@ function runner(conf, statusFile, cmd = '/usr/sbin/openvpn', pre = []) {
   return () => { on = false; return kill(); };
 }
 module.exports = { runner };
-if (require.main === module) { // one for the VPN in use, one for testing another
-  const stops = [runner('/run/vpngw/openvpn.conf', '/run/vpngw-ovpn/status.json'), runner('/run/vpngw/openvpn-test.conf', '/run/vpngw-ovpn/status-test.json')];
+if (require.main === module) { // two that take turns as the VPN in use and the hot spare, one for testing another
+  const stops = ['', '-b', '-test'].map(x => runner(`/run/vpngw/openvpn${x}.conf`, `/run/vpngw-ovpn/status${x}.json`));
   process.on('SIGTERM', () => Promise.all(stops.map(s => s())).then(() => process.exit(0)));
 }

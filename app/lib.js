@@ -123,7 +123,7 @@ const TEST = { net: '100.127.255.252/30', gw: '100.127.255.253', ip: '100.127.25
 // "ct direction reply" (not "established") matters: a proxy connection opened through the
 // VPN stays "established" when the tunnel drops and would otherwise leave by the LAN port.
 // The "guard" chain is a second, independent block that also counts anything it catches.
-function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, test = false, spare = false }) {
+function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, test = false, probe = false, spare = false }) {
   const set = a => `{ ${a.join(', ')} }`, L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
   const outside = [
@@ -172,7 +172,9 @@ function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], v
     ...(webOut && !webOut.ip ? [`  oifname "vpn0" tcp dport ${set([...new Set([53, 443, webOut.port])])} meta skuid "vpngw-web" accept`, '  oifname "vpn0" udp dport 53 meta skuid "vpngw-web" accept'] : []),
     '  meta skuid "vpngw-web" ct direction original drop', '  oifname "vpn0" accept',
     // vpn1 only exists while a VPN that is not in use is being tested. Only the controller may use it: nothing is ever forwarded to it.
-    ...(spare ? ['  oifname "vpn1" meta skuid "vpngw-net" accept'] : []),
+    ...(probe ? ['  oifname "vpn1" meta skuid "vpngw-net" accept'] : []),
+    // vpn2 is the hot spare. It is just as closed until it is renamed to vpn0, which is when it takes over.
+    ...(spare ? ['  oifname "vpn2" meta skuid "vpngw-net" accept'] : []),
     `  oifname ${I} ip daddr ${C} ct direction reply accept`,
     `  oifname ${L} udp sport 68 udp dport 67 meta skuid 0 accept`,
     ...outside.map(r => `  oifname ${L} ${r}`), ' }',
