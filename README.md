@@ -127,7 +127,7 @@ The leak tests use a simulated client inside the gateway. Check a real one once.
 
     while sleep 1; do curl -s -m 3 https://1.1.1.1/cdn-cgi/trace | grep ^ip= || echo blocked; done
 
-Click **Disconnect** and **Connect**, then reboot the gateway container. The output must only ever be `blocked` or the
+Switch **All VPNs** off and on again, then reboot the gateway container. The output must only ever be `blocked` or the
 VPN's address, never your home one. `curl -6 -m 5 https://ifconfig.co` must fail.
 
 ## How leaks are prevented
@@ -184,7 +184,12 @@ Switching blocks clients for a few seconds. A VPN you picked with **Use now** is
 seconds when the one in use drops. Clients stay blocked in between, and can't use the spare before it has taken over. It needs a second VPN on another server, and one more
 simultaneous connection at your provider.
 
-The switch beside a VPN takes it out of use. It keeps its place in the list, but isn't connected or tested.
+### Switching everything off
+
+**All VPNs**, on the dashboard and the **VPNs** page, closes every tunnel at once: the one in use, the hot spare and any being tested.
+Clients stay blocked, and nothing connects again until you switch it back on, not even after a restart or an import.
+
+The switch beside a VPN takes only that one out of use. It keeps its place in the list, but isn't connected or tested.
 
 ## Statistics
 

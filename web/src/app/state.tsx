@@ -22,9 +22,10 @@ export const spareText = (x: NonNullable<Status['spare']>) => x.state === 'ready
 
 /** What the state means for the devices behind the gateway. */
 export function stateText(s: Status) {
+  if (!s.enabled) return 'Every tunnel is closed, so clients have no internet. Nothing connects until you switch this on.';
   if (s.state === 'connected') return 'Client traffic goes through the VPN.';
   if (s.state === 'connecting') return 'Clients are blocked until the VPN is up.';
   if (s.state === 'down') { const wait = Math.ceil((s.retryAt - Date.now()) / 1000); return `Clients are blocked. ${s.error}${wait > 0 ? `. Next try in ${wait} seconds.` : '.'}`; }
   if (s.profiles.length && s.profiles.every((p) => !p.enabled)) return 'Every VPN is switched off, so clients have no internet.';
-  return s.profiles.length ? 'Clients have no internet until you connect.' : 'Add a VPN to get started.';
+  return s.profiles.length ? 'Clients have no internet until a VPN is connected.' : 'Add a VPN to get started.';
 }

@@ -1,13 +1,13 @@
 import { Alert, Button, Card, Group, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { api, refresh, useStatus, type Status } from '../app/api';
+import { useStatus, type Status } from '../app/api';
 import { ago, plural, size, time } from '../app/format';
 import { backText, StateBadge, spareText, stateText } from '../app/state';
 import { useEditor } from '../kit/EditorStack';
-import { act } from '../kit/form';
 import { Line } from '../kit/parts';
 import { UnknownDevices } from './Clients';
+import { AllVpns } from './Vpns';
 
 export const leakWord = (l: Status['lastLeak']) => (!l ? 'Never run' : l.leak ? 'Leak found' : l.ok ? 'Passed' : 'Incomplete');
 
@@ -57,8 +57,7 @@ function FirstSteps({ s }: { s: Status }) {
 
 export function Dashboard() {
   const s = useStatus(), nav = useNavigate();
-  const vpn = s.profiles.find((p) => p.current), off = s.state === 'stopped', active = s.clients.filter((c) => c.enabled).length;
-  const toggle = () => act(async () => { await api(off ? 'connect' : 'disconnect'); await refresh(); });
+  const vpn = s.profiles.find((p) => p.current), active = s.clients.filter((c) => c.enabled).length;
   return (
     <Stack>
       <Warnings s={s} />
@@ -66,8 +65,8 @@ export function Dashboard() {
       <UnknownDevices />
       <Card withBorder>
         <Group justify="space-between" align="flex-start" wrap="nowrap" mb="sm">
-          <Stack gap={4} style={{ minWidth: 0 }}><Group gap="xs"><Title order={4}>{vpn ? vpn.name : off ? 'VPN off' : 'No VPN connected'}</Title><StateBadge s={s} /></Group><Text size="sm" c="dimmed">{stateText(s)}{s.failback && ` ${backText(s.failback)}`}</Text></Stack>
-          <Button style={{ flexShrink: 0 }} variant={off ? 'filled' : 'light'} onClick={() => void toggle()} disabled={!s.profiles.length || s.tests.running} title={!s.profiles.length ? 'Add a VPN first' : s.tests.running ? 'Wait for the leak test to finish' : undefined}>{off ? 'Connect' : 'Disconnect'}</Button>
+          <Stack gap={4} style={{ minWidth: 0 }}><Group gap="xs"><Title order={4}>{vpn ? vpn.name : !s.enabled ? 'All VPNs are off' : 'No VPN connected'}</Title><StateBadge s={s} /></Group><Text size="sm" c="dimmed">{stateText(s)}{s.failback && ` ${backText(s.failback)}`}</Text></Stack>
+          <AllVpns />
         </Group>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xl" verticalSpacing={6}>
           <Stack gap={6}>

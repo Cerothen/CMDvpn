@@ -53,6 +53,7 @@ export const help: HelpTopic[] = [
     'With My order, VPNs are tried from top to bottom, and you decide the order.',
     'Either way, if the VPN in use stops working, the next takes over, and clients are blocked in between. With a hot spare that takes a few seconds, because the next VPN is connected already.',
     'The hot spare can\'t be on the same server as the VPN in use. It uses one more connection at your provider, and speed tests use another for a moment.',
+    'All VPNs closes every tunnel at once: the one in use, the hot spare and any being tested. Clients stay blocked, and nothing connects again until you switch it on, not even after a restart.',
     'Use the switch to leave a VPN out without removing it or changing the order. It isn\'t connected, tested or used for failover until you switch it on again.',
     'Changing the order doesn\'t interrupt the VPN in use. Press Use now to go to another one yourself.',
     'You can rename a VPN at any time. Replacing the file or login of the one in use reconnects it.',

@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -130,7 +130,7 @@ function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; /** L
             <Menu.Dropdown>
               <Menu.Item onClick={() => editor.open('vpnstats', v.id)}>Statistics</Menu.Item>
               <Menu.Item disabled={!!noSpeedTest(s)} title={noSpeedTest(s) || undefined} onClick={() => void act(async () => { await api('speedNow', { id: v.id }); await refresh(); })}>Test speed</Menu.Item>
-              <Menu.Item disabled={!v.enabled || v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>Use now</Menu.Item>
+              <Menu.Item disabled={!s.enabled || !v.enabled || v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>Use now</Menu.Item>
               <Menu.Item color="red" onClick={() => void remove(v)}>Delete</Menu.Item>
             </Menu.Dropdown>
           </Menu>
@@ -138,6 +138,12 @@ function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; /** L
       </Group>
     </Card>
   );
+}
+
+/** Closes every tunnel at once, and keeps them closed until it is switched on again. */
+export function AllVpns() {
+  const s = useStatus(), turn = (on: boolean) => act(async () => { await api(on ? 'connect' : 'disconnect'); await refresh(); });
+  return <Switch label="All VPNs" title={s.enabled ? 'Switch off to close every tunnel. Clients then have no internet' : 'Switch on to connect again'} checked={s.enabled} onChange={(e) => void turn(e.currentTarget.checked)} style={{ flexShrink: 0 }} />;
 }
 
 const ORDERS = [{ value: 'best', label: 'Best connection' }, { value: 'mine', label: 'My order' }];
@@ -177,8 +183,9 @@ export function Vpns() {
   const dropped = (e: DragEndEvent) => { if (e.over) void move(list.findIndex((p) => p.id === e.active.id), list.findIndex((p) => p.id === e.over!.id)); };
   return (
     <Stack>
+      {!s.enabled && <Alert color="orange" title="All VPNs are switched off">Every tunnel is closed and clients have no internet. Nothing connects until you switch All VPNs on.</Alert>}
       <Choice />
-      <Group justify="space-between"><Text size="sm" c="dimmed">{best ? 'Best first. ' : ''}One that is switched off is passed over.</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>New VPN</Button></Group>
+      <Group justify="space-between"><Text size="sm" c="dimmed">{best ? 'Best first. ' : ''}One that is switched off is passed over.</Text><Group><AllVpns /><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>New VPN</Button></Group></Group>
       {!list.length && <Card withBorder><Text size="sm" c="dimmed" ta="center" py="md">No VPN yet. Add a file from your VPN provider to get started.</Text></Card>}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped}>
         <SortableContext items={list.map((p) => p.id)} strategy={verticalListSortingStrategy}>

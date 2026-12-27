@@ -12,6 +12,8 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - Speed tests of a single VPN, from its menu or under **Checks > Speed tests**, with any provider.
 - The home public IP for the leak tests can be a hostname, for connections whose address changes. It is looked up through the VPN before each test.
 
+- **All VPNs** closes every tunnel at once and keeps them closed until you switch it back on. It replaces Disconnect, works during a leak test, and adding a VPN or importing settings no longer turns it back on.
+
 ### Fixed
 - Importing settings now encrypts the single sign-on client secret, as saving it on the page already did.
 - The web page no longer goes blank in newer browsers when you leave a page with tabs or change tabs.
