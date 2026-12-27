@@ -146,12 +146,12 @@ test('Gateway: sign-in, clients, lock-out warning, failover, disconnect', async 
   const log = fs.readFileSync(path.join(d, 'calls'), 'utf8'); A.ok(log.indexOf('nft -f -') < log.indexOf('ip link add vpn0')); A.doesNotMatch(log, /evil/); A.ok(!fs.existsSync(path.join(d, 'wg.conf')));
 });
 test('Leak tests: pass when the firewall is sound, and catch it when it is deliberately broken', async t => {
-  const { c, flag } = await boot(t); await c.call('login', { password: 'demo-password' });
+  const { c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('settings', SET)).code, 200); // without automatic leak checks, or one takes a turn in between
   let r = await c.tests(['none']); A.ok(r[0].ok, JSON.stringify(r)); await add(c, 'nl', 'ch', 'us'); await c.on();
   r = await c.tests(['current', 'drop', 'switching', 'none']); A.deepEqual(r.map(x => x.ok), [true, true, true, true], JSON.stringify(r, null, 1)); await c.on();
   flag('dead-203.0.113.10'); r = await c.tests(['switching']); A.ok(!r[0].ok); A.ok(r[0].checks[0].ok, 'a broken VPN is reported, but is not called a leak'); flag('dead-203.0.113.10', false); await c.on();
   flag('weak-main'); r = await c.tests(['drop']); A.ok(r[0].checks[0].ok, 'the backup block held'); A.ok(!r[0].checks.find(x => /Backup/.test(x.name)).ok, 'and said so'); flag('weak-main', false); await c.on();
-  flag('weak-both'); for (const k of ['drop', 'none']) { r = await c.tests([k]); A.ok(!r[0].checks[0].ok); A.match(r[0].checks[0].detail, /192\.0\.2\.77/); await c.on(); } flag('weak-both', false);
+  flag('weak-both'); for (const k of ['drop', 'none']) { r = await c.tests([k]); A.ok(!r[0].checks[0].ok, JSON.stringify(r)); A.match(r[0].checks[0].detail, /192\.0\.2\.77/); await c.on(); } flag('weak-both', false);
   flag('not-isolated'); r = await c.tests(['current']); A.ok(!r[0].ok && r[0].checks[0].skipped);
   flag('not-isolated', false); flag('no-link'); r = await c.tests(['current']); A.ok(!r[0].ok && r[0].checks[0].skipped && /no link/.test(r[0].checks[0].detail)); flag('no-link', false);
 });
@@ -502,7 +502,7 @@ test('Data limits: a client is blocked at its limit, also during a leak test and
   await c.until(x => !x.tests.running && !x.busy, 'tests finish'); A.equal((await saving).code, 200); await c.call('enableClient', { id, on: false }); A.equal((await pc()).access.why, 'off'); await c.call('enableClient', { id, on: true }); A.equal(out(), 'blocked', 'switching it on does not help'); await c.call('clearStats', { what: 'all' }); A.ok((await pc()).quota.full, 'nor does clearing the statistics'); A.equal((await edit({})).code, 200); A.ok((await pc()).quota.full, 'left out means unchanged');
   const file = JSON.parse((await c.call('export', { password: 'demo-password' })).text); A.equal((await c.call('import', { data: file })).code, 200); await c.on(); A.ok((await pc()).quota.full, 'part of an export'); A.equal(out(), 'blocked');
   const restart = async change => { await Promise.all(ps.splice(0).map(x => new Promise(r => { x.on('exit', r); x.kill(); }))); const f = path.join(d, 'totals.json'), o = JSON.parse(fs.readFileSync(f, 'utf8')); change(o.limits.clients[id]); fs.writeFileSync(f, JSON.stringify(o)); const again = U.start(d, port); ps.push(...again); t.after(() => again.forEach(x => x.kill())); for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0)) break; await wait(100); } await c.call('login', { password: 'demo-password' }); await c.on(); };
-  await restart(() => {}); A.ok((await pc()).quota.full, 'after a restart'); A.equal(out(), 'blocked'); await restart(o => { o.k--; }); p = await pc(); A.ok(p.quota.used < p.limit.bytes, 'a new period begins at zero');
+  await restart(() => {}); A.ok((await pc()).quota.full, 'after a restart'); A.equal(out(), 'blocked'); A.equal((await edit({ limit: { ...MONTH, bytes: 1e12 } })).code, 200); await restart(o => { o.k--; o.used = 2e12; }); p = await pc(); A.ok(p.quota.used < p.limit.bytes, 'a new period begins at zero');
   await edit({ limit: { ...MONTH, bytes: 1e6 } }); await c.until(x => x.clients[0].quota.full && out() === 'blocked', 'a lower limit'); A.equal((await edit({ limit: null })).code, 200); A.equal(out(), 'vpn0'); A.equal((await pc()).quota, null); A.equal((await c.call('resetLimit', { client: id })).code, 400);
   await edit({ limit: { ...MONTH, bytes: 60e6 } }); await c.until(x => x.clients[0].quota.full && out() === 'blocked', 'full again'); A.equal((await c.call('resetLimit', { client: id })).code, 200); A.equal(out(), 'vpn0', 'counting from zero'); noLeaks(d);
 });
