@@ -1,0 +1,71 @@
+import { useSyncExternalStore } from 'react';
+
+export type State = 'stopped' | 'connecting' | 'connected' | 'down';
+export interface Speed { id: string; name: string; t: number; mbps?: number; ms?: number; error?: string; auto?: boolean; usual?: number }
+export interface Vpn {
+  id: string; name: string; type: 'wireguard' | 'openvpn'; server: string; port: number; proto: string; needsAuth: boolean; user: string;
+  current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; rx: number; tx: number;
+}
+export interface Client { id: string; name: string; ip: string; mac: string; user: string; enabled: boolean; last: number; up: number; down: number; open: number; at: string[] }
+export interface Unknown { ip: string; mac: string; last: number; clash: string }
+export interface Check { name: string; ok: boolean; leak?: boolean; skipped?: boolean; detail: string }
+export interface TestResult { title: string; ok: boolean; checks: Check[] }
+export interface Forward { proto: 'tcp' | 'udp'; port: number; toPort: number; client: string; name: string }
+export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; socks: { enabled: boolean; port: number }; speed: { every: number; auto: boolean; slower: number; delay: number }; leakEvery: number }
+export interface Status {
+  state: State; since: number; error: string; current: string; publicIp: string; country: string; leaked: number; rx: number; tx: number; retryAt: number; enabled: boolean; busy: boolean;
+  events: { t: number; m: string }[]; tests: { running: boolean; step: string; list: TestResult[]; at: number }; histAt: number; totalsSince: number;
+  lastLeak: { t: number; ok: boolean; leak: boolean } | null; speed: { running: string; next: number; pending: { name: string; at: number } | null };
+  lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[];
+  dns: { listen: string; upstream: string; source: string; seenAs: string; bootstrap: string[]; needed: boolean }; forwards: Forward[]; settings: Settings;
+}
+export interface LeakRun { t: number; auto: boolean; vpn: string; ok: boolean; leak: boolean; list: TestResult[] }
+export interface History { leaks: LeakRun[]; speeds: Speed[] }
+export interface SystemCheck { group: string; name: string; status: 'ok' | 'warn' | 'bad' | 'unknown'; detail: string; effect?: string; fix?: { where: string; commands: string[] } }
+export interface Login { user: string; pass: string; address: string }
+export interface Oidc { enabled?: boolean; issuer?: string; baseUrl?: string; clientId?: string; users?: string[]; groups?: string[]; ip?: string; ca?: string; hasSecret?: boolean }
+
+/** `field` names the form field the gateway did not accept. */
+export class ApiError extends Error {
+  constructor(message: string, readonly code: number, readonly field?: string) { super(message); }
+}
+
+// ---- who is signed in, and what the gateway last said
+interface Live { phase: 'starting' | 'in' | 'out'; offline: boolean; status: Status | null }
+let live: Live = { phase: 'starting', offline: false, status: null };
+const watchers = new Set<() => void>();
+const set = (x: Partial<Live>) => { live = { ...live, ...x }; watchers.forEach((f) => f()); };
+export const useLive = () => useSyncExternalStore((f) => { watchers.add(f); return () => watchers.delete(f); }, () => live);
+/** Only for pages, which are shown once the first status is there. */
+export const useStatus = () => useLive().status!;
+
+export async function api<T = object>(name: string, body: object = {}): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(`/api/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch { throw new ApiError('The gateway can\'t be reached. Check your network, then try again.', 0); }
+  const answer = await r.json().catch(() => ({ error: 'The gateway gave no usable answer. Try again in a moment.' }));
+  if (r.status === 401 && name !== 'login' && name !== 'methods') signedOut();
+  if (!r.ok) throw new ApiError(answer.error, r.status, answer.field);
+  return answer;
+}
+
+let source: EventSource | null = null, again = 0;
+function signedOut() { source?.close(); source = null; clearTimeout(again); set({ phase: 'out', status: null, offline: false }); }
+/** Asks right away instead of waiting for the next live update. */
+export async function refresh() {
+  try { set({ status: await api<Status>('status'), phase: 'in', offline: false }); } catch (e) { if ((e as ApiError).code !== 401) set({ offline: true }); }
+}
+/** Listens for changes. The browser reconnects by itself, except after a refusal. */
+export async function connect() {
+  clearTimeout(again); source?.close(); source = null;
+  await refresh();
+  if (live.phase === 'out') return;
+  if (live.offline) { again = window.setTimeout(() => void connect(), 3000); return; }
+  const s = source = new EventSource('/api/events');
+  s.addEventListener('status', (e) => set({ status: JSON.parse((e as MessageEvent).data), phase: 'in', offline: false }));
+  s.addEventListener('offline', () => set({ offline: true }));
+  s.addEventListener('signedout', signedOut);
+  s.onerror = () => { if (source !== s) return; set({ offline: true }); if (s.readyState === EventSource.CLOSED) again = window.setTimeout(() => void connect(), 3000); };
+}
+export const signOut = () => api('logout').catch(() => {}).finally(signedOut);

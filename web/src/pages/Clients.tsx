@@ -1,0 +1,142 @@
+import { Badge, Button, Card, Group, PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { IconPlus } from '@tabler/icons-react';
+import { useState } from 'react';
+import { api, ApiError, refresh, useStatus, type Client, type Login, type Unknown } from '../app/api';
+import { ago, size } from '../app/format';
+import { useShowLogin } from '../app/ProxyLogin';
+import { useConfirm } from '../kit/Confirm';
+import { DataTable } from '../kit/DataTable';
+import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../kit/EditorStack';
+import { act, Cancelled, saved, useForm } from '../kit/form';
+import { Copy, info, Line, Two } from '../kit/parts';
+import { about } from '../text';
+
+const IP = /^(\d{1,3}\.){3}\d{1,3}$/, MAC = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
+
+/** The gateway answers 409 when a change would lock out the device you are using. */
+function useGuarded() {
+  const confirm = useConfirm();
+  return async <T,>(name: string, body: object): Promise<T> => {
+    try { return await api<T>(name, body); } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 409) throw e;
+      if (!(await confirm({ title: 'Lock out the device you are using?', body: `${e.message}. To undo it, run vpngw-unlock in the container.`, confirmLabel: 'Continue', danger: true }))) throw new Cancelled();
+      return api<T>(name, { ...body, confirmSelf: true });
+    }
+  };
+}
+function useRemove() {
+  const confirm = useConfirm(), s = useStatus();
+  return async (gone: Client[]) => {
+    const ports = s.forwards.filter((f) => gone.some((c) => c.id === f.client)).map((f) => `Forwarded port ${f.port} (${f.proto.toUpperCase()})`);
+    const ok = await confirm({ title: gone.length === 1 ? `Delete the client "${gone[0].name}"?` : `Delete ${gone.length} clients?`, body: gone.length === 1 ? 'It loses access at once.' : `They lose access at once: ${gone.map((c) => c.name).join(', ')}.`, list: ports, listTitle: 'These are deleted too', confirmLabel: 'Delete', danger: true });
+    return ok && act(async () => { try { for (const c of gone) await api('removeClient', { id: c.id }); } finally { await refresh(); } }, 'Deleted');
+  };
+}
+
+function matchText(ip: string, mac: string) {
+  if (ip && mac) return 'Must match both. The proxy login only works from this IP address.';
+  if (ip) return 'Matched by IP address. The proxy login only works from this address.';
+  if (mac) return 'Matched by MAC address, whatever its IP. The proxy login works from any local device.';
+  return 'With neither, this client can only use the SOCKS5 proxy, from any local device. It can still open this page and SSH.';
+}
+
+function ClientEditor({ id, onClose }: EditorProps) {
+  const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), confirm = useConfirm(), remove = useRemove();
+  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '' }, {
+    name: (d) => (d.name.trim() ? '' : 'Give the client a name.'),
+    ip: (d) => (!d.ip.trim() || IP.test(d.ip.trim()) ? '' : 'Enter an IP address such as 192.168.1.50.'),
+    mac: (d) => (!d.mac.trim() || MAC.test(d.mac.trim()) ? '' : 'Enter a MAC address such as aa:bb:cc:dd:ee:ff.'),
+    pass: (d) => (!d.pass || d.pass.length >= 8 ? '' : 'Use at least 8 characters for the proxy password, or leave it blank.'),
+  });
+  const save = async () => {
+    let login: Login | undefined;
+    if (!(await f.save(async (d) => { login = (await guarded<{ login?: Login }>(old ? 'editClient' : 'addClient', { ...d, ...(old ? { id } : {}) })).login; await refresh(); }))) return;
+    saved(); onClose(); if (login) show(login);
+  };
+  const renew = async () => {
+    if (!(await confirm({ title: `Make a new proxy password for "${old!.name}"?`, body: 'The old one stops working at once.', confirmLabel: 'Make new password' }))) return;
+    await act(async () => show((await api<{ login: Login }>('clientPassword', { id })).login));
+  };
+  if (id && !old) return <EditorWindow title="Client not found"><Text size="sm">This client has been deleted.</Text></EditorWindow>;
+  return (
+    <EditorWindow title={f.d.name || (old ? old.name : 'New client')} dirty={f.dirty} saving={f.saving} onSave={() => void save()}
+      footer={old && <Button variant="light" color="red" onClick={async () => { if (await remove([old])) onClose(); }}>Delete</Button>}>
+      <Stack gap="sm">
+        <TextInput label="Name" maxLength={60} data-autofocus {...f.text('name')} />
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <TextInput {...info('IP address', about.clientIp)} placeholder="192.168.1.50" {...f.text('ip')} />
+          <TextInput {...info('MAC address', about.clientMac)} placeholder="aa:bb:cc:dd:ee:ff" {...f.text('mac')} />
+        </SimpleGrid>
+        <Text size="xs" c="dimmed">{matchText(f.d.ip.trim(), f.d.mac.trim())}</Text>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <TextInput {...info('Proxy username', about.proxyUser)} autoComplete="off" placeholder={old ? undefined : 'Made for you'} {...f.text('user')} />
+          {old ? <div><Text size="sm" fw={500}>Proxy password</Text><Button variant="light" onClick={() => void renew()}>Make new password</Button></div>
+            : <PasswordInput label="Proxy password" autoComplete="new-password" placeholder="Made for you" {...f.text('pass')} />}
+        </SimpleGrid>
+      </Stack>
+    </EditorWindow>
+  );
+}
+registerEditor('client', ClientEditor);
+
+function Waiting({ u }: { u: Unknown }) {
+  const [name, setName] = useState(''), [busy, setBusy] = useState(false), guarded = useGuarded(), show = useShowLogin();
+  const approve = async () => {
+    setBusy(true);
+    let no = false;
+    await act(async () => { try { const r = await guarded<{ login: Login }>('approve', { ip: u.ip, name: name.trim() }); await refresh(); show(r.login); } catch (e) { if (e instanceof Cancelled) no = true; else throw e; } });
+    if (no) setName(name);
+    setBusy(false);
+  };
+  return (
+    <Group justify="space-between" gap="xs">
+      <Text size="sm">{[u.ip, u.mac || 'behind the router', `last tried ${ago(u.last).toLowerCase()}`].join(' · ')}</Text>
+      {u.clash ? <Text size="sm" c="dimmed">Uses the IP address of "{u.clash}" with a different MAC address</Text> : (
+        <Group gap="xs" wrap="nowrap"><TextInput size="xs" aria-label={`Name for ${u.ip}`} placeholder="Name, such as TV" maxLength={60} value={name} onChange={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') void approve(); }} /><Button size="compact-sm" loading={busy} onClick={() => void approve()}>Approve</Button></Group>
+      )}
+    </Group>
+  );
+}
+/** Devices that tried to use the gateway and aren't clients. Shown only while there are any. */
+export function UnknownDevices() {
+  const { unknown } = useStatus();
+  if (!unknown.length) return null;
+  return (
+    <Card withBorder>
+      <Title order={5}>Waiting for approval</Title>
+      <Text size="sm" c="dimmed" mb="xs">These devices tried to use the gateway and are blocked. Ignore any you don't know.</Text>
+      <Stack gap="xs">{unknown.map((u) => <Waiting key={u.ip} u={u} />)}</Stack>
+    </Card>
+  );
+}
+
+export function Clients() {
+  const s = useStatus(), editor = useEditor(), remove = useRemove();
+  const turn = (list: Client[], on: boolean) => act(async () => { try { for (const c of list) await api('enableClient', { id: c.id, on }); } finally { await refresh(); } });
+  return (
+    <Stack>
+      <Group justify="space-between"><Text size="sm" c="dimmed">Only these can use the VPN.</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('client', null)}>New client</Button></Group>
+      <UnknownDevices />
+      <DataTable rows={s.clients} id={(c) => c.id} name={(c) => c.name} onOpen={(c) => editor.open('client', c.id)} onBulkDelete={(c) => void remove(c)} empty="No clients yet. Add one, or point a device at the gateway and approve it here."
+        bulk={[{ label: 'Switch on', onClick: (c) => void turn(c, true) }, { label: 'Switch off', onClick: (c) => void turn(c, false) }]}
+        actions={[{ label: 'Delete', color: 'red', onClick: (c) => void remove([c]) }]}
+        columns={[
+          { key: 'name', title: 'Name', card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={!c.ip && c.at.length ? `Now at ${c.at.join(', ')}` : undefined}>{c.name}</Two> },
+          { key: 'on', title: 'Access', card: 'badge', filter: 'select', value: (c) => (c.enabled ? 'On' : 'Off'), render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled} aria-label={`Allow ${c.name}`} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
+          { key: 'match', title: 'Known by', card: 'line', filter: 'text', value: (c) => [c.ip, c.mac].filter(Boolean).join(' ') || 'Proxy only', render: (c) => (c.ip || c.mac ? <Two sub={c.ip && c.mac}>{c.ip || c.mac}</Two> : <Badge variant="light" color="gray" size="sm" tt="none">Proxy only</Badge>) },
+          { key: 'user', title: 'Proxy username', value: (c) => c.user, render: (c) => <Two sub={c.open ? `${c.open} open` : undefined}>{c.user}</Two> },
+          { key: 'last', title: 'Last active', card: 'line', value: (c) => c.last, render: (c) => ago(c.last) },
+          { key: 'data', title: 'Traffic', card: 'line', value: (c) => c.up + c.down, render: (c) => <Two sub={`${size(c.up)} up`}>{size(c.down)} down</Two> },
+        ]} />
+      <Card withBorder>
+        <Title order={5}>Connect a device</Title>
+        <Text size="sm" c="dimmed" mb="xs">For everything through the VPN, set these on the device and turn IPv6 off there. For one app only, use the proxy with the client's login.</Text>
+        <Stack gap={6} maw={480}>
+          <Line label="Gateway">{s.lan ? <Copy value={s.lan.ip} label="the gateway address" /> : 'Not known yet'}</Line>
+          <Line label="DNS server">{s.lan ? <Copy value={s.lan.ip} label="the DNS address" /> : 'Not known yet'}</Line>
+          <Line label="SOCKS5 proxy">{s.lan && s.settings.socks.enabled ? <Copy value={`${s.lan.ip}:${s.settings.socks.port}`} label="the proxy address" /> : 'Off'}</Line>
+        </Stack>
+      </Card>
+    </Stack>
+  );
+}

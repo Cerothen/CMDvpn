@@ -1,0 +1,149 @@
+import { Alert, Button, Card, Group, NumberInput, PasswordInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, refresh, useStatus, type Oidc, type Settings, type Status } from '../app/api';
+import { saved, useForm, useUnsaved } from '../kit/form';
+import { Copy, info, Line } from '../kit/parts';
+import { about } from '../text';
+
+export const list = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
+const IP = /^(\d{1,3}\.){3}\d{1,3}$/;
+
+/** Each page sends only its own part. The rest is what the gateway has now. */
+export async function saveSettings(part: () => Partial<Settings>) {
+  const now = (await api<Status>('status')).settings;
+  const r = await api<{ reconnecting?: boolean }>('settings', { ...now, ...part() });
+  await refresh();
+  saved(r.reconnecting ? 'Saved. The VPN is reconnecting' : 'Saved');
+}
+export function SaveBar<T extends object>({ f, save, label = 'Save' }: { f: ReturnType<typeof useForm<T>>; save: (d: T) => Promise<unknown>; label?: string }) {
+  return <Group justify="flex-end" mt="md"><Button disabled={!f.dirty} loading={f.saving} onClick={() => void f.save(save)}>{label}</Button></Group>;
+}
+
+export function Network() {
+  const s = useStatus();
+  const f = useForm({ lanNets: s.settings.lanNets.join(', '), homeIp: s.settings.homeIp }, { homeIp: (d) => (!d.homeIp.trim() || IP.test(d.homeIp.trim()) ? '' : 'Enter an IP address such as 203.0.113.7, or leave it blank.') });
+  useUnsaved(f.dirty);
+  return (
+    <Card withBorder>
+      <Stack gap="sm" maw={716}>
+        <Text size="sm" c="dimmed">Which networks at home may use this gateway. Its own network, {s.lan?.own ?? 'not known yet'}, is always included.</Text>
+        <TextInput {...info('Other local networks', about.lanNets)} description="Separate several with commas. Changing them reconnects the VPN." placeholder="192.168.71.0/24" {...f.text('lanNets')} />
+        <TextInput {...info('Home public IP', about.homeIp)} description="Search the web for “what is my IP” on a device that doesn't use the VPN." {...f.text('homeIp')} />
+      </Stack>
+      <SaveBar f={f} save={(d) => saveSettings(() => ({ lanNets: list(d.lanNets), homeIp: d.homeIp.trim() }))} />
+    </Card>
+  );
+}
+
+export function Dns() {
+  const s = useStatus(), d = s.dns, fromHome = !!d.seenAs && s.settings.homeIp === d.seenAs;
+  const f = useForm({ dns: s.settings.dns, bootstrapDns: s.settings.bootstrapDns.join(', ') }, {
+    dns: (x) => (!x.dns.trim() || IP.test(x.dns.trim()) ? '' : 'Enter the DNS server as an IP address, or leave it blank.'),
+    bootstrapDns: (x) => (list(x.bootstrapDns).every((v) => IP.test(v)) ? '' : 'Enter IP addresses separated by commas, or leave it blank.'),
+  });
+  useUnsaved(f.dirty);
+  return (
+    <Stack>
+      {fromHome && <Alert color="red" title="Lookups come from your home address">Websites see DNS lookups from {d.seenAs}. Run the leak tests.</Alert>}
+      <Card withBorder>
+        <Title order={5} mb="xs">In use now</Title>
+        <Stack gap={6} maw={560}>
+          <Line label="Clients ask">{d.listen || 'Not known yet'}</Line>
+          <Line label="Lookups go to">{d.upstream ? `${d.upstream}, from ${d.source}` : 'Nowhere. They are blocked while the VPN is down'}</Line>
+          <Line label="Websites see lookups from">{d.seenAs || 'Not known yet'}</Line>
+          <Line label="Looked up outside the VPN">{d.needed ? `Only the VPN server's own name, at ${d.bootstrap.join(', ')}` : 'Nothing. Your VPN files use IP addresses'}</Line>
+        </Stack>
+      </Card>
+      <Card withBorder>
+        <Title order={5} mb="xs">Change servers</Title>
+        <Stack gap="sm" maw={716}>
+          <TextInput {...info('DNS server through the VPN', about.vpnDns)} placeholder="Automatic" description="Changing it reconnects the VPN." {...f.text('dns')} />
+          <TextInput {...info('DNS servers for finding the VPN server', about.bootDns)} placeholder="Automatic" description="Up to 3, separated by commas." {...f.text('bootstrapDns')} />
+        </Stack>
+        <SaveBar f={f} save={(x) => saveSettings(() => ({ dns: x.dns.trim(), bootstrapDns: list(x.bootstrapDns) }))} />
+      </Card>
+    </Stack>
+  );
+}
+
+export function Proxy() {
+  const s = useStatus();
+  const f = useForm<{ enabled: boolean; port: number | string }>({ enabled: s.settings.socks.enabled, port: s.settings.socks.port }, { port: (d) => (Number(d.port) >= 1024 && Number(d.port) <= 65535 ? '' : 'Choose a port from 1024 to 65535.') });
+  useUnsaved(f.dirty);
+  return (
+    <Card withBorder>
+      <Stack gap="sm" maw={716}>
+        <Text size="sm" c="dimmed">For apps that should use the VPN when the rest of the device doesn't. Each client signs in with its own username and password.</Text>
+        <Switch label="Proxy on" checked={f.d.enabled} onChange={(e) => f.set({ enabled: e.currentTarget.checked })} />
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <NumberInput {...info('Port', about.proxyPort)} min={1024} max={65535} allowDecimal={false} value={f.d.port} error={f.errors.port} onChange={(port) => f.set({ port })} onBlur={f.text('port').onBlur} />
+        </SimpleGrid>
+        {s.settings.socks.enabled && s.lan && <Group gap="xs"><Text size="sm" c="dimmed">Address now</Text><Copy value={`${s.lan.ip}:${s.settings.socks.port}`} label="the proxy address" /></Group>}
+      </Stack>
+      <SaveBar f={f} save={(d) => saveSettings(() => ({ socks: { enabled: d.enabled, port: Number(d.port) } }))} />
+    </Card>
+  );
+}
+
+export function Sso() {
+  const { data, error } = useQuery({ queryKey: ['oidc'], queryFn: () => api<Oidc>('oidc') });
+  if (error) return <Alert color="red">{error.message}</Alert>;
+  return data ? <SsoForm o={data} /> : null;
+}
+function SsoForm({ o }: { o: Oidc }) {
+  const queries = useQueryClient();
+  const need = (k: 'issuer' | 'baseUrl', what: string) => (d: { enabled: boolean; issuer: string; baseUrl: string }) => (!d.enabled || /^https:\/\/\S+$/.test(d[k].trim()) ? '' : `${what} must start with https://.`);
+  const f = useForm({ enabled: !!o.enabled, issuer: o.issuer ?? '', baseUrl: o.baseUrl || location.origin, clientId: o.clientId ?? '', secret: '', users: (o.users ?? []).join(', '), groups: (o.groups ?? []).join(', '), ip: o.ip ?? '', ca: o.ca ?? '' }, {
+    issuer: need('issuer', 'The issuer'), baseUrl: need('baseUrl', 'This page\'s address'),
+    clientId: (d) => (d.enabled && !d.clientId.trim() ? 'Enter the client ID from your provider.' : ''),
+    secret: (d) => (d.enabled && !d.secret && !o.hasSecret ? 'Enter the client secret from your provider.' : ''),
+    users: (d) => (d.enabled && !list(d.users).length && !list(d.groups).length ? 'List at least one user or group. Otherwise anyone at the provider could sign in.' : ''),
+  });
+  useUnsaved(f.dirty);
+  const save = async (d: typeof f.d) => {
+    await api('oidcSave', { ...d, users: list(d.users), groups: list(d.groups) });
+    saved(d.enabled ? 'Saved. The provider answered correctly' : 'Saved. Single sign-on is off');
+    await queries.invalidateQueries({ queryKey: ['oidc'] });
+  };
+  const off = !f.d.enabled;
+  return (
+    <Card withBorder>
+      <Stack gap="sm" maw={716}>
+        <Text size="sm" c="dimmed">Sign in with your own OIDC provider. Your web password keeps working, in case the provider is down.</Text>
+        <Switch label="Allow single sign-on" checked={f.d.enabled} onChange={(e) => f.set({ enabled: e.currentTarget.checked })} />
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <TextInput {...info('Issuer', about.issuer)} placeholder="https://auth.example.com" disabled={off} {...f.text('issuer')} />
+          <TextInput {...info('This page\'s address', about.baseUrl)} disabled={off} {...f.text('baseUrl')} />
+          <TextInput label="Client ID" autoComplete="off" disabled={off} {...f.text('clientId')} />
+          <PasswordInput label="Client secret" autoComplete="new-password" description={o.hasSecret ? 'Leave blank to keep the saved one.' : undefined} disabled={off} {...f.text('secret')} />
+          <TextInput {...info('Allowed users', about.users)} disabled={off} {...f.text('users')} />
+          <TextInput {...info('Allowed groups', about.groups)} disabled={off} {...f.text('groups')} />
+        </SimpleGrid>
+        <TextInput {...info('Provider\'s local IP', about.oidcIp)} description="Leave blank for a provider on the internet." disabled={off} {...f.text('ip')} />
+        <Textarea {...info('Private certificate', about.oidcCa)} autosize minRows={2} maxRows={8} spellCheck={false} disabled={off} {...f.text('ca')} />
+        <div><Text size="sm" fw={500} mb={4}>Redirect address to enter at the provider</Text><Copy value={`${f.d.baseUrl.trim().replace(/\/+$/, '')}/oidc/callback`} label="the redirect address" /></div>
+      </Stack>
+      <SaveBar f={f} save={save} />
+    </Card>
+  );
+}
+
+export function Password() {
+  const f = useForm({ current: '', next: '', repeat: '' }, {
+    current: (d) => (d.current ? '' : 'Enter your current password.'),
+    next: (d) => (d.next.length >= 10 ? '' : 'Use at least 10 characters for the new password.'),
+    repeat: (d) => (d.repeat === d.next ? '' : 'The two new passwords are different. Type it again.'),
+  });
+  useUnsaved(f.dirty);
+  return (
+    <Card withBorder>
+      <Stack gap="sm" maw={400}>
+        <Text size="sm" c="dimmed">Changing it signs everyone out, including you.</Text>
+        <PasswordInput label="Current password" autoComplete="current-password" {...f.text('current')} />
+        <PasswordInput label="New password" autoComplete="new-password" description="10 or more characters." {...f.text('next')} />
+        <PasswordInput label="New password again" autoComplete="new-password" {...f.text('repeat')} />
+      </Stack>
+      <SaveBar f={f} label="Change password" save={async (d) => { await api('password', { current: d.current, next: d.next }); saved('Password changed. Sign in with the new one'); await refresh(); }} />
+    </Card>
+  );
+}

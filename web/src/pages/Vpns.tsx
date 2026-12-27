@@ -1,0 +1,143 @@
+import { ActionIcon, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SimpleGrid, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { IconArrowDown, IconArrowUp, IconDotsVertical, IconFileUpload, IconGripVertical, IconPlus } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
+import { api, refresh, useStatus, type Vpn } from '../app/api';
+import { ago, size } from '../app/format';
+import { useConfirm } from '../kit/Confirm';
+import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../kit/EditorStack';
+import { act, failed, saved, useForm } from '../kit/form';
+import { info, Two } from '../kit/parts';
+import { about } from '../text';
+
+const KIND = { wireguard: 'WireGuard', openvpn: 'OpenVPN' };
+const wantsLogin = (text: string) => /^\s*auth-user-pass/m.test(text);
+
+function useRemove() {
+  const confirm = useConfirm();
+  return async (v: Vpn) => {
+    const ok = await confirm({ title: `Delete the VPN "${v.name}"?`, body: v.current ? 'It is in use. The next VPN in the list takes over, and clients are blocked in between.' : 'You can add its file again later. Its data total is deleted too.', confirmLabel: 'Delete', danger: true });
+    return ok && act(async () => { await api('removeProfile', { id: v.id }); await refresh(); }, 'Deleted');
+  };
+}
+
+function VpnEditor({ id, onClose }: EditorProps) {
+  const s = useStatus(), old = s.profiles.find((p) => p.id === id), remove = useRemove();
+  const [file, setFile] = useState(''), [over, setOver] = useState(false);
+  const f = useForm({ name: old?.name ?? '', text: '', user: old?.user ?? '', pass: '' }, {
+    name: (d) => (d.name.trim() || !old ? '' : 'Give the VPN a name.'),
+    text: (d) => (d.text.trim() || old ? '' : 'Choose a VPN file, or paste its contents.'),
+    user: (d) => (needs(d.text) && !d.user ? 'Enter the username from your VPN provider.' : ''),
+    pass: (d) => (needs(d.text) && !d.pass && !old?.needsAuth ? 'Enter the password from your VPN provider.' : ''),
+  });
+  const needs = (text: string) => (text ? wantsLogin(text) : !!old?.needsAuth);
+  const take = async (x: File | null | undefined) => {
+    if (!x) return;
+    if (x.size > 100_000) return failed('That file is too large for a VPN file. Choose the .conf or .ovpn file from your provider.');
+    const text = await x.text();
+    setFile(x.name); f.set({ text, ...(f.d.name ? {} : { name: x.name.replace(/\.\w+$/, '').slice(0, 60) }) });
+  };
+  const save = async () => {
+    const ok = await f.save(async (d) => {
+      const r = await api<{ warnings: string[]; reconnecting?: boolean }>(old ? 'editProfile' : 'addProfile', { ...d, ...(old ? { id } : {}) });
+      await refresh();
+      saved(r.reconnecting ? 'Saved. The VPN is reconnecting' : 'Saved');
+      const odd = r.warnings.filter((w) => d.text && w);
+      if (odd.length) failedNote(odd);
+    });
+    if (ok) onClose();
+  };
+  if (id && !old) return <EditorWindow title="VPN not found"><Text size="sm">This VPN has been deleted.</Text></EditorWindow>;
+  return (
+    <EditorWindow title={f.d.name || (old ? old.name : 'New VPN')} dirty={f.dirty} saving={f.saving} onSave={() => void save()}
+      footer={old && <Button variant="light" color="red" onClick={async () => { if (await remove(old)) onClose(); }}>Delete</Button>}>
+      <Stack gap="sm" maw={716}>
+        {old && <Text size="sm" c="dimmed">{KIND[old.type]} to {old.server}, port {old.port} ({old.proto.toUpperCase()}). The saved file isn't shown, because it holds your keys.</Text>}
+        <TextInput label="Name" description={old ? undefined : 'Left blank, the server\'s name is used.'} maxLength={60} data-autofocus {...f.text('name')} />
+        <Box onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}
+          p="md" style={{ border: `1px dashed ${over ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`, borderRadius: 'var(--mantine-radius-md)' }}>
+          <Group justify="space-between">
+            <Text size="sm">{file ? <>Chosen: <b>{file}</b></> : old ? 'Drop a new file here to replace the saved one' : 'Drop a WireGuard .conf or OpenVPN .ovpn file here'}</Text>
+            <FileButton onChange={(x) => void take(x)} accept=".conf,.ovpn,.txt">{(p) => <Button {...p} variant="light" size="compact-sm" leftSection={<IconFileUpload size={14} />}>Choose file</Button>}</FileButton>
+          </Group>
+        </Box>
+        <Textarea {...info(old ? 'New file contents' : 'File contents', about.vpnFile)} description={old ? 'Leave blank to keep the saved file.' : 'Filled in from the file, or paste it here.'} autosize minRows={4} maxRows={12} spellCheck={false} styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }} {...f.text('text')} />
+        {needs(f.d.text) && (
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <TextInput label="VPN username" autoComplete="off" {...f.text('user')} />
+            <PasswordInput label="VPN password" autoComplete="new-password" description={old?.needsAuth ? 'Leave blank to keep the saved one.' : undefined} {...f.text('pass')} />
+          </SimpleGrid>
+        )}
+      </Stack>
+    </EditorWindow>
+  );
+}
+const failedNote = (list: string[]) => failed(list.join('. '), 'Some lines in the file were left out');
+registerEditor('vpn', VpnEditor);
+
+function Result({ v, connected }: { v: Vpn; connected: boolean }) {
+  if (v.current) return <Badge variant="light" tt="none" color={connected ? 'green' : 'yellow'}>{connected ? 'In use' : 'Connecting'}</Badge>;
+  if (v.result && !v.result.ok) return <Tooltip label={v.result.error} multiline maw={320} events={{ hover: true, focus: true, touch: true }}><Badge variant="light" tt="none" color="red" tabIndex={0}>Failed</Badge></Tooltip>;
+  return <Badge variant="light" tt="none" color={v.result ? 'blue' : 'gray'}>{v.result ? 'Ready' : 'Not tried yet'}</Badge>;
+}
+
+function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; move: (from: number, to: number) => void; connected: boolean }) {
+  const drag = useSortable({ id: v.id }), editor = useEditor(), remove = useRemove(), s = useStatus();
+  const speed = v.speed;
+  return (
+    <Card ref={drag.setNodeRef} withBorder padding="sm" style={{ transform: CSS.Translate.toString(drag.transform), transition: drag.transition, zIndex: drag.isDragging ? 1 : undefined, position: 'relative', opacity: drag.isDragging ? .8 : 1 }}>
+      <Group gap="sm" justify="space-between">
+        <Group gap="xs" wrap="nowrap" style={{ flex: '1 1 260px', minWidth: 0 }}>
+          <ActionIcon variant="subtle" color="gray" {...drag.attributes} {...drag.listeners} ref={drag.setActivatorNodeRef} aria-label={`Drag ${v.name} to another place`} style={{ cursor: 'grab', touchAction: 'none' }}><IconGripVertical size={16} /></ActionIcon>
+          <Text size="sm" c="dimmed" w={18} ta="right">{i + 1}</Text>
+          <div style={{ minWidth: 0 }}><Text fw={600} truncate>{v.name}</Text><Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{KIND[v.type]}, {v.server}</Text></div>
+        </Group>
+        <Group gap="lg" style={{ flex: '2 1 300px' }}>
+          <Box miw={96}><Result v={v} connected={connected} />{v.result && !v.current && <Text size="xs" c="dimmed">{ago(v.result.t)}</Text>}{v.current && v.exit && <Text size="xs" c="dimmed">{v.exit}</Text>}</Box>
+          <Box miw={110} fz="sm"><Two sub={speed?.error ? speed.error : speed?.usual ? `Usually ${speed.usual} Mbps` : speed?.ms ? `${speed.ms} ms delay` : 'No speed test yet'}>{speed?.error ? 'Speed test failed' : speed?.mbps ? `${speed.mbps} Mbps` : 'Speed unknown'}</Two></Box>
+          <Box miw={90} fz="sm"><Two sub={`${size(v.tx)} up`}>{size(v.rx)} down</Two></Box>
+        </Group>
+        <Group gap={4} wrap="nowrap" ml="auto">
+          <ActionIcon variant="subtle" disabled={!i} bg="transparent" bd="none" onClick={() => move(i, i - 1)} aria-label={`Move ${v.name} up`}><IconArrowUp size={16} /></ActionIcon>
+          <ActionIcon variant="subtle" disabled={i === n - 1} bg="transparent" bd="none" onClick={() => move(i, i + 1)} aria-label={`Move ${v.name} down`}><IconArrowDown size={16} /></ActionIcon>
+          <Button size="compact-sm" variant="light" onClick={() => editor.open('vpn', v.id)}>Edit</Button>
+          <Menu position="bottom-end">
+            <Menu.Target><ActionIcon variant="subtle" aria-label={`More actions for ${v.name}`}><IconDotsVertical size={16} /></ActionIcon></Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item disabled={v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>Use now</Menu.Item>
+              <Menu.Item color="red" onClick={() => void remove(v)}>Delete</Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        </Group>
+      </Group>
+    </Card>
+  );
+}
+
+export function Vpns() {
+  const s = useStatus(), editor = useEditor(), [ids, setIds] = useState<string[] | null>(null);
+  const known = s.profiles.map((p) => p.id).join();
+  useEffect(() => setIds(null), [known]); // the gateway's own order wins as soon as it is known
+  const list = ids ? ids.flatMap((id) => s.profiles.find((p) => p.id === id) ?? []) : s.profiles;
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 4 } }), useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const move = async (from: number, to: number) => {
+    if (from < 0 || to < 0 || from === to) return;
+    const next = arrayMove(list.map((p) => p.id), from, to); setIds(next);
+    if (await act(async () => { await api('orderProfiles', { ids: next }); await refresh(); })) return;
+    setIds(null);
+  };
+  const dropped = (e: DragEndEvent) => { if (e.over) void move(list.findIndex((p) => p.id === e.active.id), list.findIndex((p) => p.id === e.over!.id)); };
+  return (
+    <Stack>
+      <Group justify="space-between"><Text size="sm" c="dimmed">Tried from top to bottom. If one stops working, the next takes over.</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>New VPN</Button></Group>
+      {!list.length && <Card withBorder><Text size="sm" c="dimmed" ta="center" py="md">No VPN yet. Add a file from your VPN provider to get started.</Text></Card>}
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped}>
+        <SortableContext items={list.map((p) => p.id)} strategy={verticalListSortingStrategy}>
+          <Stack gap="xs">{list.map((v, i) => <Row key={v.id} v={v} i={i} n={list.length} move={(a, b) => void move(a, b)} connected={s.state === 'connected'} />)}</Stack>
+        </SortableContext>
+      </DndContext>
+    </Stack>
+  );
+}

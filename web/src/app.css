@@ -1,0 +1,16 @@
+:root[data-mantine-color-scheme='light'] { --mantine-color-dimmed: #666d75; }
+
+/* Fields and buttons in one row start at the same height, whether or not they have a label. */
+.ui-row { --ui-label: calc(var(--mantine-font-size-md) * var(--mantine-line-height)); }
+.ui-row:has(.mantine-InputWrapper-label) > :not(:has(.mantine-InputWrapper-label)) { margin-top: var(--ui-label); }
+
+/* The (i) sits in the label. */
+.ui-info { vertical-align: middle; margin-inline-start: 4px; margin-top: -2px; }
+
+/* The colour of a ticked row must not cover the text of the pinned cells. */
+.mantine-datatable tr[data-selected] td[data-pinned]::before,
+.mantine-datatable tr[data-selected] .mantine-datatable-row-selector-cell::before { z-index: -1; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
