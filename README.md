@@ -88,7 +88,8 @@ Then, on the web page:
 
 1. Under **VPNs**, add your VPN files in the order they should be tried.
 2. Wait for **Connected**.
-3. Under **Settings > Network**, enter your home public IP. The leak tests need it to check where DNS lookups come from.
+3. Under **Settings > Network**, enter your home public IP, or a dynamic DNS name if it changes. The leak tests need it to check where DNS
+   lookups come from. The name must lead straight to your home, not to a proxy, and the device that updates it must not use the VPN.
 4. Look at **System**. It lists anything missing in the container, and how to fix it.
 5. Run all the leak tests under **Checks** before pointing anything at it.
 

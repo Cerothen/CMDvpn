@@ -7,7 +7,7 @@ export const about = {
   clientMac: 'The device\'s hardware address. Only works on the gateway\'s own network, not for devices behind another router.',
   proxyUser: 'What this client signs in to the SOCKS5 proxy with. Leave it blank to have one made.',
   lanNets: 'Other networks at home that may use this gateway, such as another VLAN. Traffic to them stays at home and skips the VPN.',
-  homeIp: 'The public address of your internet connection. The leak tests compare with it to notice DNS lookups that come from home.',
+  homeIp: 'The public address of your internet connection. The leak tests compare with it to notice DNS lookups that come from home. A hostname is looked up through the VPN before each test. It must lead straight to your home, not to a proxy such as Cloudflare\'s, and whatever keeps it up to date must not use the VPN.',
   vpnDns: 'Looks up names for your clients, always through the VPN. Left blank, the one your VPN provider gives is used. If it stops answering, a backup is used until it works again.',
   bootDns: 'Only used to find the VPN server\'s own address before connecting. This is the one thing looked up outside the VPN.',
   proxyPort: 'Where apps reach the proxy on this gateway. From 1024 to 65535.',
@@ -78,7 +78,7 @@ export const help: HelpTopic[] = [
     'A simulated client inside the gateway sends real traffic, just as a device would, while the VPN is used, cut off, switched or turned off.',
     'The leak watch is a quick look every few minutes: is the kill switch complete, did the backup block catch anything, and do websites and DNS servers see the VPN. A leak test tries much harder.',
     'Check now doesn\'t interrupt anything. The other tests interrupt the VPN for all clients for up to a few minutes.',
-    'Enter your home public IP under Settings, Network. Without it, the test can\'t tell whether DNS lookups come from home.',
+    'Enter your home public IP, or a dynamic DNS name for it, under Settings, Network. Without it, the test can\'t tell whether DNS lookups come from home.',
     'Check a real device once too. The tests can\'t see how a device itself is set up.'] },
   { id: 'checks/speeds', title: 'Speed tests', text: [
     'Each VPN gets the same download of up to 50 MB. VPNs that aren\'t in use are tested through a separate tunnel that clients can\'t use.',

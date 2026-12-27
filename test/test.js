@@ -318,6 +318,16 @@ test('Leak watch: quiet when sound, repairs a removed kill switch, and notices t
   flag('holed'); s = await c.until(x => x.watch.leak, 'noticed'); A.match(s.watch.checks[0].detail, /not loaded\. It was loaded again/); A.equal((await get(port + 1, '/health')).code, 503); await c.until(x => x.watch.ok, 'and repaired'); A.equal((await get(port + 1, '/health')).code, 200);
   await c.call('settings', { ...W, homeIp: '198.51.100.24' }); s = await c.until(x => x.watch.leak, 'home address'); A.equal(s.watch.checks.filter(x => x.leak).length, 2); A.ok(JSON.parse((await c.call('history')).text).watch.length >= 2); await c.call('settings', { ...W, leakWatch: 0 }); s = await c.call('status'); A.ok(s.watch.ok && !s.watch.t); noLeaks(d);
 });
+test('Leak watch: the home address can be a hostname, looked up again each time', async t => {
+  const { d, c, flag } = await boot(t), W = { ...SET, leakWatch: 1 }, dnsCheck = s => s.watch.checks.find(x => /^DNS/.test(x.name)); await c.call('login', { password: 'demo-password' });
+  for (const homeIp of ['localhost', '1.2.3', '300.1.1.1', 'a b.com', '-x.com', 'x.com;id']) A.equal((await c.call('settings', { ...W, homeIp })).field, 'homeIp', homeIp);
+  await c.call('settings', { ...W, homeIp: 'home.example.com' }); let s = await c.call('status'); A.deepEqual([s.settings.homeIp, s.home.ip, s.home.error], ['home.example.com', '', ''], 'not looked up without a VPN');
+  await add(c, 'nl'); await c.on(); s = await c.until(x => x.home.ip, 'looked up'); A.equal(s.home.ip, '203.0.113.77', 'the public one'); s = await c.until(x => x.watch.checks.length >= 5, 'full look'); A.ok(s.watch.ok, JSON.stringify(s.watch)); A.doesNotMatch(dnsCheck(s).detail, /Not compared/);
+  flag('home-moved'); s = await c.until(x => x.watch.leak, 'the new address counts'); A.equal(s.home.ip, '198.51.100.24'); A.equal(s.watch.checks.filter(x => x.leak).length, 2);
+  flag('home-gone'); s = await c.until(x => x.home.error, 'no answer'); A.equal(s.home.ip, '198.51.100.24', 'the last answer still counts'); A.ok(s.watch.leak);
+  await c.call('settings', { ...W, homeIp: 'inside.example.com' }); s = await c.until(x => x.home.error, 'private address'); A.equal(s.home.ip, ''); s = await c.until(x => x.watch.ok && dnsCheck(x), 'nothing to compare with'); A.match(dnsCheck(s).detail, /inside\.example\.com could not be looked up/);
+  await c.call('settings', { ...W, homeIp: '203.0.113.5' }); s = await c.call('status'); A.deepEqual([s.home.ip, s.home.error], ['203.0.113.5', '']); noLeaks(d);
+});
 test('Usage: address history, time in use, hostnames and the VPN each client used', async t => {
   const { d, port, c, ps } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', SET); await c.call('addClient', { name: 'qb', ip: '192.168.70.51' }); await add(c, 'nl', 'ch'); let s = await c.on(); const [nl, ch] = s.profiles.map(p => p.id), qb = s.clients[0], json = async (n, b) => JSON.parse((await c.call(n, b)).text);
   fs.writeFileSync(path.join(d, 'dns-names.json'), JSON.stringify({ run: 'a', items: [[1, '192.168.70.51', M(51), 'one.com'], [2, '192.168.70.51', M(51), 'one.com'], [3, '192.168.70.99', M(99), 'stranger.com']] })); fs.writeFileSync(path.join(d, 'proxy-names.json'), JSON.stringify({ run: 'b', items: [[1, '192.168.70.9', qb.user, 'two.com']] }));

@@ -9,6 +9,7 @@ import { about } from '../text';
 export type Num = number | string;
 export const between = (v: Num, lo: number, hi: number, what: string) => (v !== '' && Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi ? '' : `${what} must be a whole number from ${lo} to ${hi}.`);
 export const list = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
+const HOST = /^(?=.{4,253}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*\.?$/i;
 const IP = /^(\d{1,3}\.){3}\d{1,3}$/;
 
 /** Each page sends only its own part. The rest is what the gateway has now. */
@@ -24,14 +25,16 @@ export function SaveBar<T extends object>({ f, save, label = 'Save' }: { f: Retu
 
 export function Network() {
   const s = useStatus();
-  const f = useForm({ lanNets: s.settings.lanNets.join(', '), homeIp: s.settings.homeIp }, { homeIp: (d) => (!d.homeIp.trim() || IP.test(d.homeIp.trim()) ? '' : 'Enter an IP address such as 203.0.113.7, or leave it blank.') });
+  const f = useForm({ lanNets: s.settings.lanNets.join(', '), homeIp: s.settings.homeIp }, { homeIp: (d) => (!d.homeIp.trim() || IP.test(d.homeIp.trim()) || HOST.test(d.homeIp.trim()) ? '' : 'Enter an IP address such as 203.0.113.7 or a hostname such as home.example.com, or leave it blank.') });
+  const named = !!s.settings.homeIp && !IP.test(s.settings.homeIp), h = s.home;
   useUnsaved(f.dirty);
   return (
     <Card withBorder>
       <Stack gap="sm" maw={716}>
         <Text size="sm" c="dimmed">Which networks at home may use this gateway. Its own network, {s.lan?.own ?? 'not known yet'}, is always included.</Text>
         <TextInput {...info('Other local networks', about.lanNets)} description="Separate several with commas. Changing them reconnects the VPN." placeholder="192.168.71.0/24" {...f.text('lanNets')} />
-        <TextInput {...info('Home public IP', about.homeIp)} description="Search the web for “what is my IP” on a device that doesn't use the VPN." {...f.text('homeIp')} />
+        <TextInput {...info('Home public IP or hostname', about.homeIp)} description="Search the web for “what is my IP” on a device that doesn't use the VPN. If it changes, use a dynamic DNS name." placeholder="home.example.com" {...f.text('homeIp')} />
+        {named && !f.dirty && <Text size="sm" c={h.error ? 'orange' : 'dimmed'}>{h.error ? `${h.error}.${h.ip ? ` Still using ${h.ip}.` : ''}` : h.ip ? `${s.settings.homeIp} is ${h.ip} now.` : 'Looked up once a VPN is connected.'}</Text>}
       </Stack>
       <SaveBar f={f} save={(d) => saveSettings(() => ({ lanNets: list(d.lanNets), homeIp: d.homeIp.trim() }))} />
     </Card>
@@ -39,7 +42,7 @@ export function Network() {
 }
 
 export function Dns() {
-  const s = useStatus(), d = s.dns, fromHome = !!d.seenAs && s.settings.homeIp === d.seenAs;
+  const s = useStatus(), d = s.dns, fromHome = !!d.seenAs && s.home.ip === d.seenAs;
   const f = useForm({ dns: s.settings.dns, bootstrapDns: s.settings.bootstrapDns.join(', ') }, {
     dns: (x) => (!x.dns.trim() || IP.test(x.dns.trim()) ? '' : 'Enter the DNS server as an IP address, or leave it blank.'),
     bootstrapDns: (x) => (list(x.bootstrapDns).every((v) => IP.test(v)) ? '' : 'Enter IP addresses separated by commas, or leave it blank.'),

@@ -13,7 +13,7 @@ exports.bytes = () => ({ rx: 734003200, tx: 52428800 });
 exports.healthy = exports.healthySoon = async () => works();
 exports.publicIp = async () => { if (!works()) throw new Error('timeout'); return { ip: exit(), loc: 'NL' }; };
 const answers = (h, s) => works() && ['example.com', 'cloudflare.com'].includes(h) && !flag('dns-dead') && !flag('dns-' + s[0]) ? ['192.0.2.1'] : [];
-exports.resolver = servers => ({ cancel() { fs.appendFileSync(path.join(D, 'calls'), 'lookups cancelled\n'); }, resolve4: async h => ({ 'nl.example.com': ['203.0.113.9'], 'ch.example.com': ['203.0.113.10'], 'us.example.com': ['203.0.113.11'], 'speed.cloudflare.com': ['192.0.2.50'] })[h] || answers(h, servers), resolve: async () => { if (!works()) throw new Error('x'); return [[exit()]]; } });
+exports.resolver = servers => ({ cancel() { fs.appendFileSync(path.join(D, 'calls'), 'lookups cancelled\n'); }, resolve4: async h => ({ 'nl.example.com': ['203.0.113.9'], 'ch.example.com': ['203.0.113.10'], 'us.example.com': ['203.0.113.11'], 'speed.cloudflare.com': ['192.0.2.50'], 'home.example.com': flag('home-gone') ? [] : ['192.168.1.5', flag('home-moved') ? '198.51.100.24' : '203.0.113.77'], 'inside.example.com': ['192.168.1.5'] })[h] || answers(h, servers), resolve: async () => { if (!works()) throw new Error('x'); return [[exit()]]; } });
 exports.setResolv = () => {}; exports.loosePath = () => {};
 const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' }, pause = () => new Promise(r => setTimeout(r, 15));
 const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;

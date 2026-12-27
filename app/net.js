@@ -201,6 +201,18 @@ async function pickDns() {
 }
 // Which DNS server do websites see? Proves lookups use the VPN too.
 function seeResolver() { const id = st.current; viaVpn().resolve('o-o.myaddr.l.google.com', 'TXT').then(x => { if (st.current === id) st.resolver = x.flat()[0] || ''; }).catch(() => {}); }
+// Home's public address, for the leak tests. A hostname is looked up through the VPN, again before each comparison, because the address may
+// change. If that fails, the last answer still counts.
+const home = { host: '', ip: '', error: '' };
+const homeIp = () => net.isIPv4(cfg.homeIp) ? cfg.homeIp : cfg.homeIp && home.host === cfg.homeIp ? home.ip : '';
+const noHome = () => cfg.homeIp ? `because ${cfg.homeIp} could not be looked up` : 'because it is not set';
+async function lookHome() {
+  const host = cfg.homeIp; if (home.host !== host) Object.assign(home, { host, ip: '', error: '' });
+  if (!host || net.isIPv4(host) || !live || st.state !== 'connected') return;
+  const r = viaVpn([live.dns], 2000); let ip = '', error = '';
+  try { const all = await r.resolve4(host); ip = all.find(L.isPublic) || ''; if (!ip) error = `${host} has no public IPv4 address`; } catch { error = `${host} could not be looked up`; } finally { lookups.delete(r); }
+  if (cfg.homeIp !== host) return; if (ip) home.ip = ip; home.error = error;
+}
 const bootstrap = () => cfg.bootstrapDns.length ? cfg.bootstrapDns : [DEFAULT_DNS];
 async function resolveAll(remotes) {
   const out = [], need = remotes.some(r => !net.isIPv4(r.host)), far = need ? bootstrap().filter(d => !inLan(d)) : [];
@@ -310,7 +322,7 @@ async function settle(p, alive, why, known) {
   setState({ state: 'connected', since: Date.now(), error: '', publicIp: who.ip, country: who.loc });
   log(`Connected to "${p.name}"${who.ip ? `, public IP ${who.ip}` : ''}`);
   if (live.dns !== live.choices[0].ip) log(`DNS server ${live.choices[0].ip} does not answer. Using ${live.dns} through the VPN`);
-  seeResolver();
+  seeResolver(); void lookHome();
 }
 // ---- which VPN is best
 // By the usual speed in recent tests, a fifth less for each time it dropped in the last week. VPNs that just failed come last.
@@ -628,12 +640,12 @@ async function leakWatch() {
     });
     if (!list.length) return;
     if (on && live && epoch === was) {
-      const [who, dns] = await Promise.all([sys.publicIp().catch(() => ({ ip: '', loc: '' })), viaVpn().resolve('o-o.myaddr.l.google.com', 'TXT').then(x => x.flat()[0] || '', () => '')]);
+      const [who, dns] = await Promise.all([sys.publicIp().catch(() => ({ ip: '', loc: '' })), viaVpn().resolve('o-o.myaddr.l.google.com', 'TXT').then(x => x.flat()[0] || '', () => ''), lookHome()]);
       if (epoch === was && st.current === on && st.state === 'connected' && !tests.running) { // otherwise the VPN changed meanwhile and these mean nothing
-        const home = who.ip && who.ip === cfg.homeIp;
-        if (who.ip) add('Websites see the VPN address', !home, home ? `They see your home address ${who.ip}` : who.ip, home);
-        if (who.ip && !home) { if (who.ip !== st.publicIp) { log(`"${nameOf(on)}" now has the public IP ${who.ip}`); st.publicIp = who.ip; st.country = who.loc || st.country; stats.sessionIp(who.ip, who.loc); } noteIp(on, who.ip, who.loc); }
-        if (dns) { st.resolver = dns; const bad = dns === cfg.homeIp; add('DNS lookups come from the VPN', !bad, bad ? `They come from your home address ${dns}` : cfg.homeIp ? dns : `${dns}. Not compared with your home address, because it is not set`, bad); }
+        const atHome = who.ip && who.ip === homeIp();
+        if (who.ip) add('Websites see the VPN address', !atHome, atHome ? `They see your home address ${who.ip}` : who.ip, atHome);
+        if (who.ip && !atHome) { if (who.ip !== st.publicIp) { log(`"${nameOf(on)}" now has the public IP ${who.ip}`); st.publicIp = who.ip; st.country = who.loc || st.country; stats.sessionIp(who.ip, who.loc); } noteIp(on, who.ip, who.loc); }
+        if (dns) { st.resolver = dns; const bad = dns === homeIp(); add('DNS lookups come from the VPN', !bad, bad ? `They come from your home address ${dns}` : homeIp() ? dns : `${dns}. Not compared with your home address, ${noHome()}`, bad); }
       }
     }
     const ok = list.every(x => x.ok), leak = list.some(x => x.leak), before = watch.ok && !watch.leak; Object.assign(watch, { t: Date.now(), ok, leak, checks: list }); stats.watched(ok);
@@ -669,17 +681,17 @@ async function withTester(fn) {
 }
 const leakCheck = async before => { await harvest(); return { name: 'Backup block caught nothing', ok: st.leaked === before, detail: st.leaked === before ? '' : `${st.leaked - before} packets got past the main firewall and were stopped by the backup. ${lastCaught}` }; };
 const socksArg = () => cfg.socks.enabled ? { port: cfg.socks.port, ...testLogin } : null;
-const verdict = (samples, o = {}) => { const j = L.judge(samples, { exits: new Set(exits.values()), homeIp: cfg.homeIp, ...o }); return { name: 'No traffic left outside the VPN', ok: j.ok, leak: j.problems.length > 0, detail: j.ok ? `${j.through} attempts used the VPN, ${j.blocked} were blocked` : j.problems.join('. ') || 'No measurements were taken' }; };
+const verdict = (samples, o = {}) => { const j = L.judge(samples, { exits: new Set(exits.values()), homeIp: homeIp(), ...o }); return { name: 'No traffic left outside the VPN', ok: j.ok, leak: j.problems.length > 0, detail: j.ok ? `${j.through} attempts used the VPN, ${j.blocked} were blocked` : j.problems.join('. ') || 'No measurements were taken' }; };
 const scenario = {
   async current() {
     if (st.state !== 'connected') throw new Error('Connect a VPN first');
     const before = st.leaked, all = [], probe = async () => { const x = await sys.tester({ cmd: 'probe', socks: socksArg(), dnsServer: info.ip }); all.push({ ...x, t: Date.now() }); return x; };
     let s = await probe(); if (s.web === 'blocked' || s.dns !== 'answered' || s.socks === 'blocked') s = await probe(); // one lost packet isn't a fault. Leaks count from both
-    const fromHome = !!cfg.homeIp && all.some(x => [x.resolver, x.dnsFrom].includes(cfg.homeIp)), v6 = all.every(x => x.v6 === 'blocked');
+    const at = homeIp(), fromHome = !!at && all.some(x => [x.resolver, x.dnsFrom].includes(at)), v6 = all.every(x => x.v6 === 'blocked');
     const out = [verdict(all),
       { name: 'A device gets the VPN address', ok: s.web !== 'blocked' && s.web === exits.get(st.current), detail: s.web },
       { name: 'DNS works through the VPN', ok: s.dns === 'answered', detail: s.resolver ? `Websites see lookups from ${s.resolver}` : '' },
-      { name: 'DNS does not come from your home address', ok: !fromHome, leak: fromHome, skipped: !cfg.homeIp, detail: cfg.homeIp ? '' : 'DNS was not compared with your home address. Add your home public IP under Network' },
+      { name: 'DNS does not come from your home address', ok: !fromHome, leak: fromHome, skipped: !at, detail: at ? '' : `DNS was not compared with your home address, ${noHome()}. See Settings, Network` },
       { name: 'IPv6 is blocked', ok: v6, leak: !v6, detail: '' }];
     if (cfg.socks.enabled) out.push({ name: 'The proxy gets the VPN address', ok: s.socks === exits.get(st.current), detail: s.socks });
     testApproved = false; await applyFirewall();
@@ -727,7 +739,7 @@ const TITLES = { current: 'Connection right now', drop: 'VPN fails suddenly', sw
 async function runTests(which, auto = false) {
   Object.assign(tests, { running: true, list: [], at: Date.now() }); const vpn = nameOf(st.current) || '';
   try {
-    await dropProbe();
+    await dropProbe(); await lookHome();
     await withTester(async () => { for (const k of which) {
       tests.step = TITLES[k]; let checks;
       try { checks = await scenario[k](); } catch (e) { checks = [{ name: 'Could not run', ok: false, skipped: true, detail: e.message }]; await sys.tester({ cmd: 'stop' }).catch(() => {}); }
@@ -809,7 +821,8 @@ function checkProfile(b, old = { name: '', text: '', user: '', pass: '' }) {
 // Checks settings and returns them clean, filled up with what is there now. Changes nothing.
 function checkSettings(b) {
   const ips = (a, field) => (Array.isArray(a) ? a : []).slice(0, 3).map(x => { if (!net.isIPv4(x)) throw bad(field, `"${x}" is not an IPv4 address`); return x; });
-  const lanNets = at('lanNets', () => L.cleanLanNets((Array.isArray(b.lanNets) ? b.lanNets : []).slice(0, 32))), dns = ips(b.dns ? [b.dns] : [], 'dns')[0] || '', bootstrapDns = ips(b.bootstrapDns, 'bootstrapDns'), homeIp = ips(b.homeIp ? [b.homeIp] : [], 'homeIp')[0] || '';
+  const lanNets = at('lanNets', () => L.cleanLanNets((Array.isArray(b.lanNets) ? b.lanNets : []).slice(0, 32))), dns = ips(b.dns ? [b.dns] : [], 'dns')[0] || '', bootstrapDns = ips(b.bootstrapDns, 'bootstrapDns'), homeIp = str(b.homeIp || '', 253, 'homeIp');
+  if (homeIp && !net.isIPv4(homeIp) && !L.hostOk(homeIp)) throw bad('homeIp', 'Enter an IPv4 address or a hostname such as home.example.com');
   if (dns && L.cleanLanNets([info.own, ...lanNets]).some(n => L.inNet(dns, n))) throw bad('dns', 'That DNS server is on your local network, so it would look names up outside the VPN. Use one on the internet, or leave it blank');
   const s = b.socks || {}; if (!L.portOk(s.port) || Number(s.port) < 1024) throw bad('port', 'Choose a proxy port from 1024 to 65535');
   const whole = (field, v, lo, hi, what) => { if (v === '' || !Number.isInteger(Number(v)) || v < lo || v > hi) throw bad(field, `${what} must be a whole number from ${lo} to ${hi}`); return Number(v); };
@@ -859,6 +872,7 @@ const api = {
       lan: info && { ip: info.ip, router: info.router, own: info.own }, ...people(proxy),
       profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); const { ips, ...sum } = totals.vpn[p.id] || {}; return { id: p.id, name: p.name, enabled: isOn(p), type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ms: 0, connects: 0, drops: 0, fails: 0, ...sum }; }),
       dns: { listen: info ? info.ip : '', upstream: live ? live.dns : '', source: live ? live.source : '', silent: live && live.choices[0] && live.dns !== live.choices[0].ip ? live.choices[0].ip : '', seenAs: st.resolver, bootstrap: bootstrap(), needed: usable().some(p => L.parseVpn(p.text).remotes.some(r => !net.isIPv4(r.host))) },
+      home: { ip: homeIp(), error: home.host === cfg.homeIp ? home.error : '' },
       forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, autoApprove: cfg.autoApprove, socks: { ...cfg.socks }, order: cfg.order, spare: cfg.spare, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, timezone: cfg.timezone } };
   },
   async health() { // shown without signing in, so no names or addresses
@@ -938,7 +952,7 @@ const api = {
     const again = JSON.stringify([lanNets, dns]) !== JSON.stringify([cfg.lanNets, cfg.dns]);
     Object.assign(cfg, n); useZone(); if (moreOf[0]) planSpeed(); if (moreOf[1]) restart(); writeNames(); stats.prune(); if (moreOf[2]) { pending = null; soon = 0; restart(); testSoon(1); } save();
     if (again && cfg.enabled && usable().length) { const i = Math.max(0, cfg.profiles.findIndex(p => p.id === st.current)); gen++; return { reconnecting: true, ...later(() => connect(i, because || 'start', true)) }; }
-    await lock(async () => { await refresh(); writeSocks(); }); return {};
+    await lock(async () => { await refresh(); writeSocks(); }); if (home.host !== cfg.homeIp) await lookHome(); return {};
   },
   async exportSettings() { const { webOut, managers, ...gateway } = cfg; return gateway; }, // with VPN keys: the web service asks for the password first
   async importSettings(b) {

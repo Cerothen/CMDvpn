@@ -5,6 +5,9 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+### New
+- The home public IP for the leak tests can be a hostname, for connections whose address changes. It is looked up through the VPN before each test.
+
 ### Fixed
 - The web page no longer goes blank in newer browsers when you leave a page with tabs or change tabs.
 

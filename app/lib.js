@@ -36,6 +36,7 @@ function cleanLanNets(list) {
 }
 
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$/;
+const hostOk = h => HOST.test(h) && h.includes('.') && /[A-Za-z]/.test(h.split('.').filter(Boolean).pop()); // a full name such as home.example.com, never an IP address
 const portOk = p => /^\d+$/.test(String(p)) && Number(p) >= 1 && Number(p) <= 65535;
 
 function parseWireguard(text) {
@@ -222,4 +223,4 @@ function firewallHoles(j) {
 // The rules without what changes by itself, to notice if something else changed them.
 const rulesPrint = j => JSON.stringify(j.nftables.filter(o => o.chain || o.rule || o.set).map(o => { const [k, { handle, ...v }] = Object.entries(o)[0]; if (k === 'set') delete v.elem; return [k, v]; }));
 
-module.exports = { firewallHoles, rulesPrint, TEST, judge, parseCidr, within, inNet, isPublic, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };
+module.exports = { firewallHoles, rulesPrint, TEST, judge, parseCidr, within, inNet, isPublic, hostOk, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };
