@@ -83,7 +83,7 @@ export const help: HelpTopic[] = [
   { id: 'settings/statistics', title: 'Statistics settings', text: ['How long statistics are kept, and whether hostnames are counted. You can also leave out a single client, in its own window. Turning counting off here keeps what is there until it expires or you delete it.'] },
   { id: 'clients', title: 'Clients', text: [
     'Nothing can use the VPN until it is a client. Add one yourself, or point a device at the gateway and approve it here.',
-    'A client is known by its IP address, its MAC address or both. If you give both, both must match. With neither, it can only use the SOCKS5 proxy, from any local device that has the login.',
+    'A client is known by its IP address or its MAC address. Only one is needed. If you enter both, the device must match both. With neither, it can only use the SOCKS5 proxy, from any local device that has the login.',
     'The switch turns gateway and proxy access on or off together, and cuts open connections.',
     'Access can also end at a time you choose, or only be open at certain hours. Set that in the client\'s window, or choose how long when you approve a device. When access ends, open connections are cut within a few seconds, and automatic approval doesn\'t let the device back in.',
     'With "Approve new devices automatically", any device that uses the gateway becomes a client by itself, known by its MAC address. Devices this page was opened from are left out, because they would lose access to it. To keep a device out, switch it off: a deleted one is approved again when it comes back.',

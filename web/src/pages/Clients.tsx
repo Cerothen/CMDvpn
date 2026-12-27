@@ -36,10 +36,10 @@ function useRemove() {
 }
 
 function matchText(ip: string, mac: string) {
-  if (ip && mac) return 'Must match both. The proxy login only works from this IP address.';
+  if (ip && mac) return 'Matched only when the IP address and the MAC address are both right. The proxy login only works from this IP address.';
   if (ip) return 'Matched by IP address. The proxy login only works from this address.';
   if (mac) return 'Matched by MAC address, whatever its IP. The proxy login works from any local device.';
-  return 'With neither, this client can only use the SOCKS5 proxy, from any local device. It can still open this page and SSH.';
+  return 'With both left blank, this client can only use the SOCKS5 proxy, from any local device. It can still open this page and SSH.';
 }
 
 function ClientEditor({ id, onClose }: EditorProps) {
@@ -67,6 +67,7 @@ function ClientEditor({ id, onClose }: EditorProps) {
       footer={old && <Button variant="light" color="red" onClick={async () => { if (await remove([old])) onClose(); }}>Delete</Button>}>
       <Stack gap="sm">
         <TextInput label="Name" maxLength={60} data-autofocus {...f.text('name')} />
+        <Text size="sm">Enter an IP address or a MAC address. Only one is needed. If you enter both, the device must match both.</Text>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput {...info('IP address', about.clientIp)} placeholder="192.168.1.50" {...f.text('ip')} />
           <TextInput {...info('MAC address', about.clientMac)} placeholder="aa:bb:cc:dd:ee:ff" {...f.text('mac')} />

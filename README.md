@@ -104,7 +104,8 @@ then anything on your local networks can use the VPN. To keep one device out, sw
 
 | Identified by | What it can use |
 |---|---|
-| IP, MAC or both (both must match) | Gateway and proxy |
+| IP or MAC address (only one is needed) | Gateway and proxy |
+| Both | Gateway and proxy, only when both match |
 | Neither | Proxy only, from any local device that has the login |
 
 - The switch beside a client turns its gateway and proxy access on or off together, and cuts open connections.

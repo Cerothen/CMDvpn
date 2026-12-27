@@ -14,6 +14,9 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - Clients can have access that ends at a time you choose, or only at certain hours of the week. Open connections are cut when it ends.
 - **All VPNs** closes every tunnel at once and keeps them closed until you switch it back on. It replaces Disconnect, works during a leak test, and adding a VPN or importing settings no longer turns it back on.
 
+### Improved
+- The client window says that an IP address or a MAC address is enough, and that a device must match both if you enter both.
+
 ### Fixed
 - Importing settings now encrypts the single sign-on client secret, as saving it on the page already did.
 - The web page no longer goes blank in newer browsers when you leave a page with tabs or change tabs.
