@@ -91,8 +91,10 @@ export const help: HelpTopic[] = [
     'With "Approve new devices automatically", any device that uses the gateway becomes a client by itself, known by its MAC address. Devices this page was opened from are left out, because they would lose access to it. To keep a device out, switch it off: a deleted one is approved again when it comes back.',
     'A client with an IP or MAC address can\'t open this page or SSH, even while switched off. That can\'t be done for proxy-only clients, because they have no fixed address.'] },
   { id: 'connect', title: 'Connecting a device', text: [
+    'After you add a client, the page shows the addresses to enter and the steps for Windows, iPhone, Android and TVs. To see them again, choose How to connect in the client\'s menu.',
     'To send everything through the VPN, set the gateway\'s address as both the gateway and the DNS server on the device, and turn IPv6 off there.',
     'For one app only, enter the SOCKS5 proxy in that app, with the client\'s login.',
+    'If the client is known by its MAC address, turn off the private or random MAC address on the device for this network. Phones use one unless told otherwise.',
     'A device that has another way out, such as a second gateway, IPv6 or another DNS server at home, can\'t be protected by this gateway.'] },
   { id: 'checks/leaks', title: 'Leak tests', text: [
     'A simulated client inside the gateway sends real traffic, just as a device would, while the VPN is used, cut off, switched or turned off.',

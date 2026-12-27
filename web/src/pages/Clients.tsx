@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { AccessFields, accessText, LONGER } from './Access';
 import { api, ApiError, refresh, useStatus, type Client, type Login, type Unknown } from '../app/api';
 import { ago, size } from '../app/format';
+import { useConnect } from '../app/Connect';
 import { useShowLogin } from '../app/ProxyLogin';
 import { useConfirm } from '../kit/Confirm';
 import { DataTable } from '../kit/DataTable';
@@ -43,7 +44,7 @@ function matchText(ip: string, mac: string) {
 }
 
 function ClientEditor({ id, onClose }: EditorProps) {
-  const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), confirm = useConfirm(), remove = useRemove();
+  const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), connect = useConnect(), confirm = useConfirm(), remove = useRemove();
   const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, until: old?.until ?? 0, hours: old?.hours ?? [] }, {
     name: (d) => (d.name.trim() ? '' : 'Give the client a name.'),
     ip: (d) => (!d.ip.trim() || IP.test(d.ip.trim()) ? '' : 'Enter an IP address such as 192.168.1.50.'),
@@ -53,9 +54,9 @@ function ClientEditor({ id, onClose }: EditorProps) {
     hours: (d) => (d.hours.some((h) => !h.days.length) ? 'Choose at least one day for each line of hours.' : d.hours.some((h) => !h.from || !h.to) ? 'Enter both times for each line of hours.' : ''),
   });
   const save = async () => {
-    let login: Login | undefined;
-    if (!(await f.save(async (d) => { login = (await guarded<{ login?: Login }>(old ? 'editClient' : 'addClient', { ...d, ...(old ? { id } : {}) })).login; await refresh(); }))) return;
-    saved(); onClose(); if (login) show(login);
+    let made: { id: string; login: Login } | undefined;
+    if (!(await f.save(async (d) => { const r = await guarded<{ id: string; login: Login }>(old ? 'editClient' : 'addClient', { ...d, ...(old ? { id } : {}) }); if (!old) made = r; await refresh(); }))) return;
+    saved(); onClose(); if (made) connect(made);
   };
   const renew = async () => {
     if (!(await confirm({ title: `Make a new proxy password for "${old!.name}"?`, body: 'The old one stops working at once.', confirmLabel: 'Make new password' }))) return;
@@ -64,7 +65,7 @@ function ClientEditor({ id, onClose }: EditorProps) {
   if (id && !old) return <EditorWindow title="Client not found"><Text size="sm">This client has been deleted.</Text></EditorWindow>;
   return (
     <EditorWindow title={f.d.name || (old ? old.name : 'New client')} dirty={f.dirty} saving={f.saving} onSave={() => void save()}
-      footer={old && <Button variant="light" color="red" onClick={async () => { if (await remove([old])) onClose(); }}>Delete</Button>}>
+      footer={old && <Group gap="xs"><Button variant="light" color="red" onClick={async () => { if (await remove([old])) onClose(); }}>Delete</Button><Button variant="light" onClick={() => connect({ id: old.id })}>How to connect</Button></Group>}>
       <Stack gap="sm">
         <TextInput label="Name" maxLength={60} data-autofocus {...f.text('name')} />
         <Text size="sm">Enter an IP address or a MAC address. Only one is needed. If you enter both, the device must match both.</Text>
@@ -87,11 +88,11 @@ function ClientEditor({ id, onClose }: EditorProps) {
 registerEditor('client', ClientEditor);
 
 function Waiting({ u }: { u: Unknown }) {
-  const [name, setName] = useState(''), [long, setLong] = useState('0'), [busy, setBusy] = useState(false), guarded = useGuarded(), show = useShowLogin();
+  const [name, setName] = useState(''), [long, setLong] = useState('0'), [busy, setBusy] = useState(false), guarded = useGuarded(), connect = useConnect();
   const approve = async () => {
     setBusy(true);
     let no = false;
-    await act(async () => { try { const r = await guarded<{ login: Login }>('approve', { ip: u.ip, name: name.trim(), until: Number(long) ? Date.now() + Number(long) : 0 }); await refresh(); show(r.login); } catch (e) { if (e instanceof Cancelled) no = true; else throw e; } });
+    await act(async () => { try { const r = await guarded<{ id: string; login: Login }>('approve', { ip: u.ip, name: name.trim(), until: Number(long) ? Date.now() + Number(long) : 0 }); await refresh(); connect({ ...r, already: true }); } catch (e) { if (e instanceof Cancelled) no = true; else throw e; } });
     if (no) setName(name);
     setBusy(false);
   };
@@ -129,7 +130,7 @@ function AutoApprove() {
 }
 
 export function Clients() {
-  const s = useStatus(), editor = useEditor(), remove = useRemove(), confirm = useConfirm();
+  const s = useStatus(), editor = useEditor(), connect = useConnect(), remove = useRemove(), confirm = useConfirm();
   const turn = async (list: Client[], on: boolean) => {
     const over = on ? list.filter((c) => c.access.why === 'ended' || (c.until && c.until <= Date.now())) : [];
     if (over.length && !(await confirm({ title: over.length === 1 ? `Give "${over[0].name}" access again?` : `Give ${over.length} clients access again?`, body: `Temporary access has ended for: ${over.map((c) => c.name).join(', ')}. Switching on gives access with no end. To set a new end, open the client instead.`, confirmLabel: 'Switch on' }))) return;
@@ -142,7 +143,7 @@ export function Clients() {
       <UnknownDevices />
       <DataTable rows={s.clients} id={(c) => c.id} name={(c) => c.name} onOpen={(c) => editor.open('client', c.id)} onBulkDelete={(c) => void remove(c)} empty="No clients yet. Add one, or point a device at the gateway and approve it here."
         bulk={[{ label: 'Switch on', onClick: (c) => void turn(c, true) }, { label: 'Switch off', onClick: (c) => void turn(c, false) }]}
-        actions={[{ label: 'Statistics', onClick: (c) => editor.open('clientstats', c.id) }, { label: 'Delete', color: 'red', onClick: (c) => void remove([c]) }]}
+        actions={[{ label: 'How to connect', onClick: (c) => connect({ id: c.id }) }, { label: 'Statistics', onClick: (c) => editor.open('clientstats', c.id) }, { label: 'Delete', color: 'red', onClick: (c) => void remove([c]) }]}
         columns={[
           { key: 'name', title: 'Name', card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={[accessText(c), !c.ip && c.at.length ? `Now at ${c.at.join(', ')}` : ''].filter(Boolean).join(' · ')}>{c.name}</Two> },
           { key: 'on', title: 'Access', card: 'badge', filter: 'select', value: (c) => ({ '': 'On', off: 'Off', ended: 'Ended', hours: 'Outside its hours' })[c.access.why], render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled && c.access.why !== 'ended'} aria-label={`Allow ${c.name}`} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
@@ -160,6 +161,7 @@ export function Clients() {
           <Line label="DNS server">{s.lan ? <Copy value={s.lan.ip} label="the DNS address" /> : 'Not known yet'}</Line>
           <Line label="SOCKS5 proxy">{s.lan && s.settings.socks.enabled ? <Copy value={`${s.lan.ip}:${s.settings.socks.port}`} label="the proxy address" /> : 'Off'}</Line>
         </Stack>
+        <Button variant="light" mt="sm" style={{ alignSelf: 'flex-start' }} onClick={() => connect({})}>Show the steps</Button>
       </Card>
     </Stack>
   );

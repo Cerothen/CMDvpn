@@ -117,6 +117,15 @@ then anything on your local networks can use the VPN. To keep one device out, sw
 - That block can't cover proxy-only clients, because they have no fixed address. The page marks them.
 - MAC addresses only work for devices on the gateway's own network, not behind a router.
 
+## Connect a device
+
+After you add or approve a client, the page shows the addresses to enter on the device, with steps for Windows, iPhone, Android and TVs, and for
+the proxy. To see them again, choose **How to connect** in the client's menu.
+
+- A client known by its MAC address needs the private or random MAC address turned off on the device for this network. Phones use one by default.
+- Phones and many TVs can't turn IPv6 off. If your home network has IPv6, turn it off on the router, or some traffic goes around the VPN.
+- On mobile data, a phone doesn't use the gateway. Turn off switching to it automatically.
+
 ## Point a container at it
 
     pct set CTID -net0 "name=eth0,bridge=vmbr0,ip=CLIENT_IP/24,gw=GATEWAY_IP" -nameserver GATEWAY_IP

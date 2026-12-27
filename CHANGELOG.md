@@ -12,6 +12,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - Speed tests of a single VPN, from its menu or under **Checks > Speed tests**, with any provider.
 - The home public IP for the leak tests can be a hostname, for connections whose address changes. It is looked up through the VPN before each test.
 - Clients can have access that ends at a time you choose, or only at certain hours of the week. Open connections are cut when it ends.
+- After you add or approve a client, the page shows the exact addresses to enter on the device, with short steps for Windows, iPhone, Android and TVs, or for the proxy. **How to connect** in the client's menu shows them again.
 - **All VPNs** closes every tunnel at once and keeps them closed until you switch it back on. It replaces Disconnect, works during a leak test, and adding a VPN or importing settings no longer turns it back on.
 - Many VPN files can be added at once, with one saved login for all that need one. Files that can't be used, or that you already have, are named and left out.
 - Several VPNs can be selected in the list and deleted at once. If the one in use is among them, the gateway switches to another only once.

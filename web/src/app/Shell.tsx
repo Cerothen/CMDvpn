@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { EditorStack, useEditor } from '../kit/EditorStack';
 import { helpFor } from '../text';
 import { api, signOut, useLive, useStatus } from './api';
+import { ConnectWindow } from './Connect';
 import { HelpProvider, useHelp } from './Help';
 import { Logo } from './Logo';
 import { LoginCard } from './ProxyLogin';
@@ -17,7 +18,7 @@ import { pageById, tree } from './tree';
 
 const APP = 'CMDvpn';
 
-export const Shell = () => <HelpProvider><LoginCard><EditorStack><Frame /></EditorStack></LoginCard></HelpProvider>;
+export const Shell = () => <HelpProvider><LoginCard><ConnectWindow><EditorStack><Frame /></EditorStack></ConnectWindow></LoginCard></HelpProvider>;
 
 function Account() {
   const nav = useNavigate(), theme = useThemeChoice();

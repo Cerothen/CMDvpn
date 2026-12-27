@@ -1050,9 +1050,9 @@ const api = {
   },
   async addClient(b) {
     if (cfg.clients.length >= 250) throw new Error('Too many clients');
-    info = await lanInfo(); const c = { ...checkClient(b), ...access.check(b, bad) }, l = checkLogin(b), login = newLogin(c.name, l.user, l.pass);
-    cfg.clients.push({ id: crypto.randomBytes(6).toString('hex'), ...c, enabled: true, ...(b.names === false ? { names: false } : {}), ...login }); await applyClients(); log(`Client "${c.name}" added`);
-    return { login: loginView(login) };
+    info = await lanInfo(); const c = { ...checkClient(b), ...access.check(b, bad) }, l = checkLogin(b), login = newLogin(c.name, l.user, l.pass), id = crypto.randomBytes(6).toString('hex');
+    cfg.clients.push({ id, ...c, enabled: true, ...(b.names === false ? { names: false } : {}), ...login }); await applyClients(); log(`Client "${c.name}" added`);
+    return { id, login: loginView(login) };
   },
   async approve(b) { // an unknown device: its addresses come from what the firewall saw, not from the request
     const u = people([]).unknown.find(x => x.ip === b.ip); if (!u) throw new Error('That device is no longer listed');
