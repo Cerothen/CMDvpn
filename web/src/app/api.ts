@@ -4,14 +4,19 @@ export type State = 'stopped' | 'connecting' | 'connected' | 'down';
 export interface Speed { id: string; name: string; t: number; mbps?: number; ms?: number; error?: string; auto?: boolean; usual?: number; /** The provider it was measured with. Older tests have none. */ source?: string; via?: string }
 /** Where speed tests download from. */
 export interface Source { id: string; name: string; kind: 'download' | 'iperf3'; url?: string; /** MB for each VPN. */ size?: number; host?: string; port?: number; portTo?: number; /** Seconds for each VPN. */ secs?: number; builtIn: boolean }
+/** So much data, up and down together, over n units. `start` is a day on which a period starts, such as "2026-12-01". */
+export interface Limit { bytes: number; n: number; unit: 'hour' | 'day' | 'week' | 'month'; start: string }
+/** The current period of a limit. */
+export interface Quota { used: number; from: number; to: number; full: boolean }
 export interface Vpn {
+  limit: Limit | null; quota: Quota | null;
   id: string; name: string; type: 'wireguard' | 'openvpn'; server: string; port: number; proto: string; needsAuth: boolean; user: string; /** The saved login it uses. Blank: its own. */ login: string;
   enabled: boolean; current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; rx: number; tx: number; ms: number; connects: number; drops: number; fails: number;
 }
 export interface SavedLogin { id: string; name: string; user: string }
 /** Days are 0 (Sunday) to 6. If `to` isn't later than `from`, it is on the next day. */
 export interface Hours { days: number[]; from: string; to: string }
-export interface Client { /** When access ends for good, or 0. */ until: number; /** When it has access. Empty: always. */ hours: Hours[]; access: { open: boolean; why: '' | 'off' | 'ended' | 'hours'; /** When that changes by itself, or 0. */ next: number }; id: string; name: string; ip: string; mac: string; user: string; enabled: boolean; last: number; up: number; down: number; open: number; at: string[]; /** Whether its hostnames are counted. */ names: boolean; /** The VPN it last used today. */ vpn: string }
+export interface Client { /** When access ends for good, or 0. */ until: number; /** When it has access. Empty: always. */ hours: Hours[]; access: { open: boolean; why: '' | 'off' | 'ended' | 'hours' | 'data'; /** When that changes by itself, or 0. */ next: number }; limit: Limit | null; quota: Quota | null; id: string; name: string; ip: string; mac: string; user: string; enabled: boolean; last: number; up: number; down: number; open: number; at: string[]; /** Whether its hostnames are counted. */ names: boolean; /** The VPN it last used today. */ vpn: string }
 export interface Unknown { ip: string; mac: string; last: number; clash: string; /** Someone uses this page from it. */ self: boolean }
 export interface Check { name: string; ok: boolean; leak?: boolean; skipped?: boolean; detail: string }
 export interface TestResult { title: string; ok: boolean; checks: Check[] }

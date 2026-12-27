@@ -27,5 +27,7 @@ export function stateText(s: Status) {
   if (s.state === 'connecting') return 'Clients are blocked until the VPN is up.';
   if (s.state === 'down') { const wait = Math.ceil((s.retryAt - Date.now()) / 1000); return `Clients are blocked. ${s.error}${wait > 0 ? `. Next try in ${wait} seconds.` : '.'}`; }
   if (s.profiles.length && s.profiles.every((p) => !p.enabled)) return 'Every VPN is switched off, so clients have no internet.';
+  const on = s.profiles.filter((p) => p.enabled);
+  if (on.length && on.every((p) => p.quota?.full)) return `Every VPN has reached its data limit. Clients are blocked until a new period starts: ${time(Math.min(...on.map((p) => p.quota!.to)))}.`;
   return s.profiles.length ? 'Clients have no internet until a VPN is connected.' : 'Add a VPN to get started.';
 }

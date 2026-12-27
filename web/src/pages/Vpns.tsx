@@ -5,7 +5,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { IconArrowDown, IconArrowUp, IconDotsVertical, IconFileUpload, IconGripVertical, IconPlus } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, refresh, useStatus, type Settings, type Status, type Vpn } from '../app/api';
-import { ago, duration, plural, size } from '../app/format';
+import { ago, duration, plural, size, time } from '../app/format';
 import { backText, spareText } from '../app/state';
 import { useConfirm } from '../kit/Confirm';
 import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../kit/EditorStack';
@@ -13,6 +13,7 @@ import { act, failed, saved, useForm } from '../kit/form';
 import { Info, info, Two } from '../kit/parts';
 import { about } from '../text';
 import { noSpeedTest } from './Checks';
+import { limitError, LimitFields, QuotaBar, toDraft, toLimit } from './Limits';
 import { saveSettings } from './Settings';
 
 const KIND = { wireguard: 'WireGuard', openvpn: 'OpenVPN' };
@@ -126,7 +127,8 @@ function VpnWindow(p: EditorProps) {
 function VpnEditor({ id, onClose, onMany }: EditorProps & { onMany: (files: File[]) => void }) {
   const s = useStatus(), old = s.profiles.find((p) => p.id === id), remove = useRemove(), editor = useEditor();
   const [file, setFile] = useState('');
-  const f = useForm({ name: old?.name ?? '', text: '', login: old?.login ?? '', user: old?.user ?? '', pass: '' }, {
+  const f = useForm({ name: old?.name ?? '', text: '', login: old?.login ?? '', user: old?.user ?? '', pass: '', limit: toDraft(old?.limit) }, {
+    limit: (d) => limitError(d.limit),
     name: (d) => (d.name.trim() || !old ? '' : 'Give the VPN a name.'),
     text: (d) => (d.text.trim() || old ? '' : 'Choose a VPN file, or paste its contents.'),
     user: (d) => (needs(d.text) && !d.login && !d.user ? 'Enter the username from your VPN provider.' : ''),
@@ -141,7 +143,7 @@ function VpnEditor({ id, onClose, onMany }: EditorProps & { onMany: (files: File
   };
   const save = async () => {
     const ok = await f.save(async (d) => {
-      const r = await api<{ warnings: string[]; reconnecting?: boolean }>(old ? 'editProfile' : 'addProfile', { ...d, ...(old ? { id } : {}) });
+      const r = await api<{ warnings: string[]; reconnecting?: boolean }>(old ? 'editProfile' : 'addProfile', { ...d, limit: toLimit(d.limit), ...(old ? { id } : {}) });
       await refresh();
       saved(r.reconnecting ? 'Saved. The VPN is reconnecting' : 'Saved');
       const odd = r.warnings.filter((w) => d.text && w);
@@ -166,6 +168,7 @@ function VpnEditor({ id, onClose, onMany }: EditorProps & { onMany: (files: File
             <PasswordInput label="VPN password" autoComplete="new-password" description={old?.needsAuth ? 'Leave blank to keep the saved one.' : undefined} {...f.text('pass')} />
           </SimpleGrid>
         )}
+        <LimitFields kind="vpn" id={id} name={old?.name ?? ''} limit={old?.limit} quota={old?.quota} draft={f.d.limit} set={(limit) => f.set({ limit })} error={f.errors.limit} />
         {old?.needsAuth && !old.login && !f.dirty && <Group gap="xs"><Button variant="light" size="compact-sm" onClick={() => void share()}>Share this login</Button><Text size="xs" c="dimmed">Saves it so that your other VPNs can use it too.</Text></Group>}
       </Stack>
     </EditorWindow>
@@ -176,6 +179,7 @@ registerEditor('vpn', VpnWindow);
 
 function Result({ v, connected }: { v: Vpn; connected: boolean }) {
   if (!v.enabled) return <Badge variant="light" tt="none" color="gray">Off</Badge>;
+  if (v.quota?.full) return <Tooltip label={`It isn't used until its next period starts: ${time(v.quota.to)}`} multiline maw={320} events={{ hover: true, focus: true, touch: true }}><Badge variant="light" tt="none" color="orange" tabIndex={0}>Limit reached</Badge></Tooltip>;
   if (v.current) return <Badge variant="light" tt="none" color={connected ? 'green' : 'yellow'}>{connected ? 'In use' : 'Connecting'}</Badge>;
   if (v.result && !v.result.ok) return <Tooltip label={v.result.error} multiline maw={320} events={{ hover: true, focus: true, touch: true }}><Badge variant="light" tt="none" color="red" tabIndex={0}>Failed</Badge></Tooltip>;
   return <Badge variant="light" tt="none" color={v.result ? 'blue' : 'gray'}>{v.result ? 'Ready' : 'Not tried yet'}</Badge>;
@@ -204,7 +208,7 @@ function Row({ v, i, n, move, connected, ticked, onTick }: { v: Vpn; ticked: boo
         <Group gap="lg" style={{ flex: '2 1 300px' }}>
           <Box miw={96}>{s.spare?.id === v.id && s.spare.state === 'ready' ? <Badge variant="light" tt="none" color="blue">Hot spare</Badge> : <Result v={v} connected={connected} />}{v.enabled && v.result && !v.current && <Text size="xs" c="dimmed">{ago(v.result.t)}</Text>}{v.current && v.exit && <Text size="xs" c="dimmed">{v.exit}</Text>}</Box>
           <Box miw={110} fz="sm"><Two sub={testing ? 'Testing now' : speed?.error ? speed.error : usual ? `Usually ${usual} Mbps` : speed?.ms ? `${speed.ms} ms delay` : 'No speed test yet'}>{speed?.error ? 'Speed test failed' : speed?.mbps ? `${speed.mbps} Mbps` : 'Speed unknown'}</Two></Box>
-          <Box miw={90} fz="sm"><Two sub={`${size(v.tx)} up`}>{size(v.rx)} down</Two></Box>
+          <Box miw={90} fz="sm"><Two sub={`${size(v.tx)} up`}>{size(v.rx)} down</Two><QuotaBar limit={v.limit} quota={v.quota} /></Box>
           <Box miw={90} fz="sm"><Two sub="in use">{duration(v.ms)}</Two></Box>
         </Group>
         <Group gap={4} wrap="nowrap" ml="auto">
@@ -215,8 +219,8 @@ function Row({ v, i, n, move, connected, ticked, onTick }: { v: Vpn; ticked: boo
             <Menu.Target><ActionIcon variant="subtle" aria-label={`More actions for ${v.name}`}><IconDotsVertical size={16} /></ActionIcon></Menu.Target>
             <Menu.Dropdown>
               <Menu.Item onClick={() => editor.open('vpnstats', v.id)}>Statistics</Menu.Item>
-              <Menu.Item disabled={!!noSpeedTest(s)} title={noSpeedTest(s) || undefined} onClick={() => void act(async () => { await api('speedNow', { id: v.id }); await refresh(); })}>Test speed</Menu.Item>
-              <Menu.Item disabled={!s.enabled || !v.enabled || v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>Use now</Menu.Item>
+              <Menu.Item disabled={!!noSpeedTest(s) || v.quota?.full} title={noSpeedTest(s) || undefined} onClick={() => void act(async () => { await api('speedNow', { id: v.id }); await refresh(); })}>Test speed</Menu.Item>
+              <Menu.Item disabled={!s.enabled || !v.enabled || v.quota?.full || v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>Use now</Menu.Item>
               <Menu.Item color="red" onClick={() => void remove([v])}>Delete</Menu.Item>
             </Menu.Dropdown>
           </Menu>
@@ -272,7 +276,7 @@ export function Vpns() {
     <Stack>
       {!s.enabled && <Alert color="orange" title="All VPNs are switched off">Every tunnel is closed and clients have no internet. Nothing connects until you switch All VPNs on.</Alert>}
       <Choice />
-      <Group justify="space-between"><Text size="sm" c="dimmed">{best ? 'Best first. ' : ''}One that is switched off is passed over.</Text><Group><AllVpns /><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>Add VPNs</Button></Group></Group>
+      <Group justify="space-between"><Text size="sm" c="dimmed">{best ? 'Best first. ' : ''}One that is switched off or at its data limit is passed over.</Text><Group><AllVpns /><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>Add VPNs</Button></Group></Group>
       {!list.length && <Card withBorder><Text size="sm" c="dimmed" ta="center" py="md">No VPN yet. Add one or more files from your VPN provider to get started.</Text></Card>}
       {list.length > 0 && (
         <Group gap="md" mih={26} px="sm">

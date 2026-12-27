@@ -2,7 +2,7 @@
 // Controller: owns the tunnel, routes, firewall and saved VPNs. It has no network listener of its own;
 // the web service talks to it over a Unix socket. Runs as vpngw-net with only CAP_NET_ADMIN.
 const http = require('http'), fs = require('fs'), path = require('path'), net = require('net'), crypto = require('crypto');
-const L = require('./lib'), access = require('./access'), { allowed } = access, checks = require('./checks'), { hashLogin } = require('./socks'), { createStats, nextAt } = require('./stats'), { vault } = require('./vault'), speedSites = require('./speed'), { createBackups, same: sameAs } = require('./backups'), { TEST } = L;
+const L = require('./lib'), access = require('./access'), limits = require('./limits'), checks = require('./checks'), { hashLogin } = require('./socks'), { createStats, nextAt } = require('./stats'), { vault } = require('./vault'), speedSites = require('./speed'), { createBackups, same: sameAs } = require('./backups'), { TEST } = L;
 const MOCK = process.env.VPNGW_MOCK === '1', sys = MOCK ? require('../test/mock') : require('./real');
 const DIR = process.env.VPNGW_DIR || '/etc/vpngw', RUN = process.env.VPNGW_RUN || '/run/vpngw';
 const SOCKS_STATS = process.env.SOCKS_STATS || '/run/vpngw-socks/stats.json', OVPN_STATUS = process.env.OVPN_STATUS || '/run/vpngw-ovpn/status.json';
@@ -53,21 +53,40 @@ for (const p of cfg.profiles) if (p.login) { const l = cfg.logins.find(x => x.id
   c.stats = { names: true, keepNames: 7, keep: 365, ...c.stats };
 }
 const ownZone = process.env.TZ, useZone = () => { if (cfg.timezone) process.env.TZ = cfg.timezone; else if (ownZone) process.env.TZ = ownZone; else delete process.env.TZ; }; useZone();
-const isOn = p => p.enabled !== false, usable = () => cfg.profiles.filter(isOn), nameOf = id => (cfg.profiles.find(p => p.id === id) || {}).name;
+const isOn = p => p.enabled !== false, ready = p => isOn(p) && !full('vpn', p), usable = () => cfg.profiles.filter(ready), // usable: switched on, and not at its data limit
+  nameOf = id => (cfg.profiles.find(p => p.id === id) || {}).name;
 // Kept across restarts: test history and data totals.
 const HIST = path.join(DIR, 'history.json'), TOTALS = path.join(DIR, 'totals.json');
 const load = (f, d) => { try { return { ...d, ...JSON.parse(fs.readFileSync(f, 'utf8')) }; } catch { return d; } };
-const hist = load(HIST, { leaks: [], speeds: [], watch: [], drops: [] }), totals = load(TOTALS, { since: Date.now(), vpn: {}, clients: {}, proxy: {} });
+const hist = load(HIST, { leaks: [], speeds: [], watch: [], drops: [] }), totals = load(TOTALS, { since: Date.now(), vpn: {}, clients: {}, proxy: {}, limits: {} });
 const stats = createStats(path.join(DIR, 'stats'), { write: put, keep: () => ({ days: cfg.stats.keep, names: cfg.stats.keepNames }) });
 let histAt = Date.now(), dirty = false, savedAt = 0;
 function record(kind, o) { hist[kind].unshift({ t: Date.now(), ...o }); hist[kind].length = Math.min(hist[kind].length, kind === 'leaks' ? 300 : 2000); histAt = Date.now(); put(HIST, JSON.stringify(hist)); }
-function count(kind, id, k, n) { if (!(n > 0)) return; const o = totals[kind][id] ||= {}; o[k] = (o[k] || 0) + n; dirty = true;
+// Data limits. What was used in the current period is counted apart from the statistics, so clearing those changes nothing. A limit that is
+// new, or whose period was changed, starts with what the statistics know about its period.
+function used(kind, x) { // kind: vpn or clients. x: one of them
+  if (!x || !x.limit) return null;
+  const p = limits.period(x.limit), key = limits.key(x.limit), all = totals.limits[kind] ||= {}; let o = all[x.id];
+  if (!o || o.key !== key) { o = all[x.id] = { key, k: p.k, used: x.limit.unit === 'hour' ? 0 : stats.sum(kind, x.id, p.from) }; dirty = true; } // the statistics are by day
+  else if (p.k > o.k) { o.k = p.k; o.used = 0; dirty = true; } // never back, so a clock that is set wrong for a moment gives nothing away
+  return { o, ...p };
+}
+const full = (kind, x) => { const u = used(kind, x); return !!u && u.o.used >= x.limit.bytes; };
+const limitView = (kind, x) => { const u = used(kind, x); return u ? { limit: x.limit, quota: { used: u.o.used, from: u.from, to: u.to, full: full(kind, x) } } : { limit: null, quota: null }; };
+const setLimit = (kind, x, b) => { const l = limits.check(b, bad); if (l) x.limit = l; else { delete x.limit; if (totals.limits[kind]) delete totals.limits[kind][x.id]; } };
+const allowed = c => access.allowed(c) && !full('clients', c);
+function look(c) { // access.look(), with the data limit
+  const a = access.look(c); if (['off', 'ended'].includes(a.why) || !full('clients', c)) return a;
+  const to = used('clients', c).to, then = access.look(c, to); return { open: false, why: 'data', next: then.open ? to : then.next };
+}
+function count(kind, id, k, n) { if (!(n > 0)) return; const u = used(kind, cfg[kind === 'vpn' ? 'profiles' : 'clients'].find(x => x.id === id)); if (u) u.o.used += n; const o = totals[kind][id] ||= {}; o[k] = (o[k] || 0) + n; dirty = true;
   if (kind === 'vpn') stats.vpnAdd(id, k, n, nameOf(id)); else stats.client(id, k, n, carrier); }
 function saveTotals(now) { if (dirty && (now || Date.now() - savedAt > 60 * sys.second)) { dirty = false; savedAt = Date.now(); put(TOTALS, JSON.stringify(totals)); stats.save(); } }
 let carrier = '', pace = { t: 0, n: 0 }, rate = 0, quietFrom = 0; // the VPN that client data belongs to, and how busy it is in bits a second
 const QUIET = 1e6;
-let moved = { rx: 0, tx: 0 }; // what the current tunnel had carried when last counted
-function countVpn() { if (!live || !sys.iface('vpn0')) return; const b = sys.bytes('vpn0'); for (const k of ['rx', 'tx']) { count('vpn', live.id, k, b[k] - moved[k]); moved[k] = b[k]; }
+// Counts what a tunnel carried since the last time, whoever asks and however often.
+function tally(t, dev) { if (!t || !sys.iface(dev)) return null; const b = sys.bytes(dev), was = t.moved || { rx: 0, tx: 0 }; t.moved = b; for (const k of ['rx', 'tx']) count('vpn', t.id, k, b[k] - was[k]); return b; }
+function countVpn() { tally(probe, 'vpn1'); if (spare) tally(spare, spare.dev || 'vpn2'); const b = tally(live, 'vpn0'); if (!b) return;
   const n = b.rx + b.tx, now = Date.now(), gone = now - pace.t; if (gone < 3 * sys.second) return;
   if (pace.t && n >= pace.n) { rate = (n - pace.n) * 8000 / gone; stats.peak(live.id, rate, nameOf(live.id)); if (rate >= QUIET) quietFrom = 0; else quietFrom ||= now; }
   pace = { t: now, n }; }
@@ -158,8 +177,9 @@ const matches = (c, ip, mac) => (c.ip || c.mac) && (!c.ip || c.ip === ip) && (!c
 let turn = Promise.resolve();
 const inTurn = f => turn = turn.catch(() => {}).then(f), harvest = () => inTurn(collect);
 // Reads the firewall's per-device counters. They restart whenever the firewall is reloaded, so totals are kept here.
+let countedAt = 0;
 async function collect() {
-  clock();
+  clock(); countedAt = Date.now();
   const list = async name => { try { return ((JSON.parse(await run('nft', ['-j', 'list', 'set', 'inet', 'vpngw', name])).nftables.find(o => o.set) || { set: {} }).set.elem || []).map(x => x.elem || x); } catch { return []; } };
   for (const name of ['seen', 'up', 'down']) for (const e of await list(name)) {
     const v = e.val === undefined ? e : e.val, [ip, mac] = typeof v === 'string' ? [v] : v.concat;
@@ -279,7 +299,7 @@ async function teardown(end = 'switched') {
   if (live) await harvest(); // count what clients moved while it is still known through which VPN
   clock(); stats.sessionEnd(end);
   for (const r of lookups) r.cancel(); lookups.clear();
-  await dropProbe(); countVpn(); moved = { rx: 0, tx: 0 };
+  await dropProbe(); countVpn();
   if (!spare || live && live.renamed) await dropSpare(); // OpenVPN takes its address back from the name it started with, which the spare has now
   for (const x of SLOTS) if (!spare || spare.slot !== x) await stopOpenvpn(x);
   if (sys.iface('vpn0')) await quiet('ip', ['link', 'del', 'vpn0']);
@@ -314,7 +334,7 @@ async function promote(p, my, why) {
     await quiet('ip', ['rule', 'del', 'oif', 'vpn2', 'lookup', '5152']); await rename('vpn2', 'vpnx'); me.dev = 'vpnx'; // out of the way of the old tunnel, whichever name that started with
     if (live) live.renamed = false; await teardown();
     setState({ state: 'connecting', current: p.id, since: Date.now() });
-    live = { id: p.id, type: me.type, slot: me.slot, endpoints: me.endpoints, choices: [], renamed: me.type === 'openvpn' }; spare = null; useChoices(c, me.dns);
+    live = { id: p.id, type: me.type, slot: me.slot, endpoints: me.endpoints, choices: [], renamed: me.type === 'openvpn', moved: me.moved }; spare = null; useChoices(c, me.dns);
     await rename('vpnx', 'vpn0'); await applyFirewall(); await routes(); alive();
     const seenAs = ((totals.vpn[p.id] || {}).ips || []).find(x => x.ip === me.ip);
     await settle(p, alive, why, { ip: me.ip, loc: seenAs ? seenAs.country : '' }); return true;
@@ -355,9 +375,9 @@ function ranking() {
 }
 // The VPNs to try, in order. pin: begin with the one at this position, also when the best is wanted.
 function ways(from, why, pin) {
-  const all = [...cfg.profiles.slice(from), ...cfg.profiles.slice(0, from)].filter(isOn), first = cfg.profiles[from];
-  const l = !best() ? all : pin && first && isOn(first) ? [first, ...ranking().map(x => x.p).filter(p => p !== first)] : ranking().map(x => x.p);
-  const s = why === 'failover' && spare && spare.ready && l.find(p => spare.signature === signature(p)); return s ? [s, ...l.filter(p => p !== s)] : l;
+  const all = [...cfg.profiles.slice(from), ...cfg.profiles.slice(0, from)].filter(ready), first = cfg.profiles[from];
+  const l = !best() ? all : pin && first && ready(first) ? [first, ...ranking().map(x => x.p).filter(p => p !== first)] : ranking().map(x => x.p);
+  const s = ['failover', 'limit'].includes(why) && spare && spare.ready && l.find(p => spare.signature === signature(p)); return s ? [s, ...l.filter(p => p !== s)] : l;
 }
 // Results of different providers can't be compared, so only those of the main one count. Older results have no source.
 const allSources = () => [...speedSites.BUILTIN, ...cfg.speedSources], mainSource = () => allSources().find(x => x.id === cfg.speed.source) || speedSites.BUILTIN[0], counts = x => (x.source || speedSites.MAIN) === mainSource().id;
@@ -365,12 +385,12 @@ let soon = 0; // when to test speeds outside the schedule: after a VPN was added
 const testSoon = minutes => { if (best()) soon ||= Date.now() + minutes * 60 * sys.second; };
 
 // Works down the list from the given position, wrapping round once. Until one works, nothing gets out.
-// VPNs that are switched off are passed over. why: start, retry, manual, failover, failback, faster, changed or test.
+// VPNs that are switched off or at their data limit are passed over. why: start, retry, manual, failover, limit, failback, faster, changed or test.
 async function connect(from = 0, why = 'start', pin = ['manual', 'failback', 'faster', 'changed'].includes(why)) {
   const my = gen, all = ways(from, why, pin);
   if (!cfg.enabled || !all.length) { await disconnect(); return false; }
   for (const p of all) {
-    if (!cfg.profiles.includes(p) || !isOn(p)) continue; // changed meanwhile
+    if (!cfg.profiles.includes(p) || !ready(p)) continue; // changed meanwhile
     try { await raise(p, my, p === all[0] ? why : 'failover'); if (because === 'failover') testSoon(cfg.speed.delay); return true; } catch (e) {
       if (e instanceof Stopped || my !== gen) return false;
       noteVpn(p.id, 'fails');
@@ -409,15 +429,27 @@ const accessKey = () => cfg.clients.filter(c => allowed(c)).map(c => c.id).join(
 let accessNow = '', accessWait = 0, accessWas = new Map(); // accessNow: who the loaded firewall lets in. accessWas: for the log
 async function accessCheck() {
   if (!info || Date.now() < accessWait) return;
-  const now = new Map(cfg.clients.map(c => [c.id, access.look(c)]));
+  const now = new Map(cfg.clients.map(c => [c.id, look(c)]));
   for (const c of cfg.clients) {
     const a = accessWas.get(c.id), b = now.get(c.id); if (!a || a.open === b.open || [a.why, b.why].includes('off')) continue;
-    log(b.open ? `Client "${c.name}" has access again` : `Access for "${c.name}" ended${b.why === 'hours' ? ', by its hours' : ''}`);
+    log(b.open ? `Client "${c.name}" has access again` : b.why === 'data' ? `"${c.name}" reached its data limit and is blocked` : `Access for "${c.name}" ended${b.why === 'hours' ? ', by its hours' : ''}`);
   }
   accessWas = now; if (accessKey() === accessNow) return;
   writeSocks(); try { await applyFirewall(); } catch (e) { accessWait = Date.now() + 10 * sys.second; throw e; }
 }
-let accessing = false; const doorman = setInterval(() => { if (accessing) return; accessing = true; accessCheck().catch(e => log(e.message)).finally(() => { accessing = false; }); }, sys.second);
+// Data limits of VPNs. One that reaches its limit makes way for the next, and if all have, clients stay blocked until a period ends.
+let fullWas = null, leaving = false;
+async function limitCheck() {
+  if (!info) return;
+  if (Date.now() - countedAt > 5 * sys.second && [...cfg.profiles, ...cfg.clients].some(x => x.limit)) await harvest(); // the usual count waits while a VPN connects or a leak test runs
+  const now = new Set(cfg.profiles.filter(p => full('vpn', p)).map(p => p.id));
+  if (fullWas) for (const p of cfg.profiles) if (now.has(p.id) !== fullWas.has(p.id)) { log(now.has(p.id) ? `"${p.name}" reached its data limit. It isn't used until the period ends` : `"${p.name}" can be used again after its data limit`); if (!now.has(p.id)) back.since.delete(p.id); }
+  fullWas = now; if (!cfg.enabled || tests.running || leaving) return;
+  const i = cfg.profiles.findIndex(p => p.id === st.current), go = (from, why) => { leaving = true; rounds = 0; gen++; later(() => connect(from, why).finally(() => { leaving = false; })); };
+  if (i >= 0 && now.has(st.current)) go((i + 1) % cfg.profiles.length, 'limit');
+  else if (st.state === 'stopped' && !busy && usable().length) go(0, 'start');
+}
+let accessing = false; const doorman = setInterval(() => { if (accessing) return; accessing = true; limitCheck().catch(e => log(e.message)).then(accessCheck).catch(e => log(e.message)).finally(() => { accessing = false; }); }, sys.second);
 
 // ---- one network change at a time
 let chain = Promise.resolve(), busy = 0;
@@ -459,7 +491,7 @@ planSpeed(true); stats.findQuiet().then(() => { if (cfg.speed.mode === 'daily') 
 const closing = new Set();
 async function dropProbe() {
   const old = probe; probe = null; if (old) closing.add(old);
-  if (old && sys.iface('vpn1')) { const b = sys.bytes('vpn1'); count('vpn', old.id, 'rx', b.rx); count('vpn', old.id, 'tx', b.tx); }
+  tally(old, 'vpn1');
   await stopOpenvpn('-test');
   if (sys.iface('vpn1')) await quiet('ip', ['link', 'del', 'vpn1']);
   if (!old) return; closing.delete(old);
@@ -518,7 +550,7 @@ async function beside(p, fn) {
 let spare = null, sparing = false, spareError = ''; const benched = new Map(); // benched: VPN id -> { until, n } after it could not be kept ready
 async function dropSpare() {
   const old = spare; spare = null; if (old) closing.add(old);
-  for (const dev of ['vpn2', 'vpnx']) if (sys.iface(dev)) { if (old) { const b = sys.bytes(dev); count('vpn', old.id, 'rx', b.rx); count('vpn', old.id, 'tx', b.tx); } }
+  for (const dev of ['vpn2', 'vpnx']) tally(old, dev);
   if (old) await stopOpenvpn(old.slot);
   for (const dev of ['vpn2', 'vpnx']) if (sys.iface(dev)) await quiet('ip', ['link', 'del', dev]);
   if (!old) return; closing.delete(old);
@@ -583,7 +615,7 @@ async function speedCheck(auto) {
     const want = pending, r = await speedRound(cfg.profiles.filter(p => [want.from, want.id].includes(p.id)), true); if (!r || pending !== want) return;
     pending = null; if (faster(r) !== want.id) return log(`Staying on "${nameOf(want.from)}". It is no longer much slower`);
     return lock(async () => {
-      const i = cfg.profiles.findIndex(p => p.id === want.id); if (i < 0 || !isOn(cfg.profiles[i]) || st.current !== want.from || st.state !== 'connected' || !moves()) return;
+      const i = cfg.profiles.findIndex(p => p.id === want.id); if (i < 0 || !ready(cfg.profiles[i]) || st.current !== want.from || st.state !== 'connected' || !moves()) return;
       log(`"${nameOf(want.from)}" is still much slower. Switching to "${nameOf(want.id)}"`); await connect(i, 'faster');
     });
   }
@@ -600,7 +632,7 @@ async function speedCheck(auto) {
 const back = { on: '', since: new Map(), strikes: new Map(), next: 0, ready: '', readyAt: 0, due: 0, trying: '' };
 function above() {
   if (st.state !== 'connected') return [];
-  const l = cfg.profiles.slice(0, Math.max(0, cfg.profiles.findIndex(p => p.id === st.current))).filter(isOn); return cfg.failback.to === 'first' ? l.slice(0, 1) : l;
+  const l = cfg.profiles.slice(0, Math.max(0, cfg.profiles.findIndex(p => p.id === st.current))).filter(ready); return cfg.failback.to === 'first' ? l.slice(0, 1) : l;
 }
 const chosen = () => because === 'manual' && !cfg.failback.manual ? 'manual' : ''; // a reason to stay
 const mustLast = id => { const n = back.strikes.get(id) || 0; return Math.min(1440, (n ? Math.max(cfg.failback.after, 5) : cfg.failback.after) * 2 ** n) * 60 * sys.second; };
@@ -817,7 +849,7 @@ async function autoApprove() {
 }
 function people(proxy) {
   const clients = cfg.clients.map(c => {
-    const sum = totals.clients[c.id] || {}, o = { id: c.id, name: c.name, ip: c.ip, mac: c.mac, user: c.user, enabled: c.enabled, last: 0, up: sum.up || 0, down: sum.down || 0, open: 0, at: [], names: c.names !== false, vpn: stats.using(c.id), until: c.until || 0, hours: c.hours || [], access: access.look(c) };
+    const sum = totals.clients[c.id] || {}, o = { id: c.id, name: c.name, ip: c.ip, mac: c.mac, user: c.user, enabled: c.enabled, last: 0, up: sum.up || 0, down: sum.down || 0, open: 0, at: [], names: c.names !== false, vpn: stats.using(c.id), until: c.until || 0, hours: c.hours || [], access: look(c), ...limitView('clients', c) };
     for (const [ip, s] of seen) if (matches(c, ip, s.mac)) { o.last = Math.max(o.last, s.last); o.at.push(ip); }
     for (const p of proxy) if (p.user === c.user) { o.open += p.active; o.last = Math.max(o.last, p.last); if (!o.at.includes(p.ip)) o.at.push(p.ip); }
     return o;
@@ -866,7 +898,7 @@ const MAX_VPNS = 100; // an exported file holds as many
 const filesOf = b => { if (!Array.isArray(b.files) || !b.files.length || b.files.some(x => !x || typeof x !== 'object')) throw bad('files', 'Choose VPN files first'); return b.files; };
 function addVpns(list) { // returns what was read from each file
   if (cfg.profiles.length + list.length > MAX_VPNS) throw new Error(`There is room for ${MAX_VPNS} VPNs, and you have ${cfg.profiles.length}`);
-  const ready = list.map(b => { try { const { c, ...p } = checkProfile(b); return { c, p: { id: crypto.randomBytes(6).toString('hex'), name: str(b.name || '', 60, 'name') || c.remotes[0].host, ...p } }; } catch (e) {
+  const ready = list.map(b => { try { const { c, ...p } = checkProfile(b), limit = limits.check(b.limit, bad); return { c, p: { id: crypto.randomBytes(6).toString('hex'), name: str(b.name || '', 60, 'name') || c.remotes[0].host, ...p, ...(limit ? { limit } : {}) } }; } catch (e) {
     if (list.length > 1 && e.field !== 'login') e.message = `"${b.name}": ${e.message}`; throw e; } });
   const first = !usable().length; cfg.profiles.push(...ready.map(x => x.p)); save(); soon = 0; testSoon(1); if (list.length > 1) log(`${list.length} VPNs added`);
   if (first && cfg.enabled) { gen++; later(() => connect(0)); }
@@ -889,7 +921,7 @@ function shareLogin(l, list) {
   for (const p of cfg.profiles) if (p.login === l.id && !list.includes(p)) delete p.login;
   for (const p of list) link(p, l); save();
   for (const p of changed) { delete results[p.id]; benched.delete(p.id); } // it may work now
-  const on = changed.filter(isOn), mine = on.find(p => p.id === st.current); if (!cfg.enabled || !mine && !(on.length && st.state === 'down')) return false;
+  const on = changed.filter(ready), mine = on.find(p => p.id === st.current); if (!cfg.enabled || !mine && !(on.length && st.state === 'down')) return false;
   rounds = 0; gen++; later(() => connect(mine ? Math.max(0, cfg.profiles.indexOf(mine)) : 0, 'changed', !!mine)); return true;
 }
 // Checks settings and returns them clean, filled up with what is there now. Changes nothing.
@@ -926,11 +958,12 @@ function checkImport(g, o) {
   const speedSources = each(g.speedSources, 50, 'Speed test provider', (x, out) => { const i = id(x, out); if (speedSites.BUILTIN.some(y => y.id === i)) throw new Error('Its ID is not valid'); return { id: i, ...speedSites.clean(x) }; });
   const settings = checkSettings({ ...g, speed: { source: speedSites.MAIN, ...g.speed } }, [...speedSites.BUILTIN, ...speedSources]); // older files name no provider
   const logins = each(g.logins, 100, 'Saved login', (x, out) => ({ id: id(x, out), ...checkSaved(x, undefined, out) }));
-  const profiles = each(g.profiles, MAX_VPNS, 'VPN', (x, out) => { const { c, ...p } = checkProfile(x, undefined, logins); return { id: id(x, out), name: str(x.name || '', 60) || c.remotes[0].host, ...p, ...(x.enabled === false ? { enabled: false } : {}) }; });
+  const limitIn = x => { const limit = limits.check(x.limit, bad); return limit ? { limit } : {}; };
+  const profiles = each(g.profiles, MAX_VPNS, 'VPN', (x, out) => { const { c, ...p } = checkProfile(x, undefined, logins); return { id: id(x, out), name: str(x.name || '', 60) || c.remotes[0].host, ...p, ...(x.enabled === false ? { enabled: false } : {}), ...limitIn(x) }; });
   const clients = each(g.clients, 250, 'Client', (x, out) => {
     if (!/^[0-9a-f]{1,64}$/.test(x.salt) || !/^[0-9a-f]{64}$/.test(x.hash)) throw new Error('Its proxy login is not valid');
     const { user } = checkLogin({ user: x.user }, null, out); if (!user) throw new Error('It has no proxy username');
-    return { id: id(x, out), ...checkClient({ ...x, ...o }, null, out), enabled: !!x.enabled, ...(x.names === false ? { names: false } : {}), ...access.check(x, bad, true), user, salt: x.salt, hash: x.hash };
+    return { id: id(x, out), ...checkClient({ ...x, ...o }, null, out), enabled: !!x.enabled, ...(x.names === false ? { names: false } : {}), ...access.check(x, bad, true), ...limitIn(x), user, salt: x.salt, hash: x.hash };
   });
   return { ...settings, speedSources, profiles, logins, clients, forwards: each(g.forwards, 64, 'Forwarded port', (x, out) => checkForward(x, clients, out)), enabled: cfg.enabled && g.enabled !== false, webOut: null };
 }
@@ -948,9 +981,9 @@ const api = {
       spare: !cfg.spare ? null : { id: spare ? spare.id : '', name: spare ? spare.name : '', state: spare ? spare.ready ? 'ready' : 'connecting' : 'none', error: spare ? '' : spareError }, ranking: ranking().map(({ p, mbps, drops, failing: f }) => ({ id: p.id, mbps, drops, failing: f })),
       failback: failbackView(), watch: { t: watch.t, ok: watch.ok, leak: watch.leak, checks: watch.checks }, quietHour: stats.quietClock(),
       lan: info && { ip: info.ip, router: info.router, own: info.own }, ...people(proxy),
-      profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); const { ips, ...sum } = totals.vpn[p.id] || {}; return { id: p.id, name: p.name, enabled: isOn(p), type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', login: p.login || '', current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ms: 0, connects: 0, drops: 0, fails: 0, ...sum }; }),
+      profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); const { ips, ...sum } = totals.vpn[p.id] || {}; return { id: p.id, name: p.name, enabled: isOn(p), ...limitView('vpn', p), type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', login: p.login || '', current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ms: 0, connects: 0, drops: 0, fails: 0, ...sum }; }),
       logins: cfg.logins.map(({ id, name, user }) => ({ id, name, user })),
-      dns: { listen: info ? info.ip : '', upstream: live ? live.dns : '', source: live ? live.source : '', silent: live && live.choices[0] && live.dns !== live.choices[0].ip ? live.choices[0].ip : '', seenAs: st.resolver, bootstrap: bootstrap(), needed: usable().some(p => L.parseVpn(p.text).remotes.some(r => !net.isIPv4(r.host))) },
+      dns: { listen: info ? info.ip : '', upstream: live ? live.dns : '', source: live ? live.source : '', silent: live && live.choices[0] && live.dns !== live.choices[0].ip ? live.choices[0].ip : '', seenAs: st.resolver, bootstrap: bootstrap(), needed: cfg.profiles.filter(isOn).some(p => L.parseVpn(p.text).remotes.some(r => !net.isIPv4(r.host))) },
       home: { ip: homeIp(), error: home.host === cfg.homeIp ? home.error : '' },
       forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, autoApprove: cfg.autoApprove, socks: { ...cfg.socks }, order: cfg.order, spare: cfg.spare, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, timezone: cfg.timezone } };
   },
@@ -970,7 +1003,7 @@ const api = {
 
   async speedNow(b) { // id: only this VPN, also one that is switched off. source: another provider, just for this test
     if (speeding) throw new Error('A speed test is already running'); if (tests.running) throw new Error('Wait for the leak test to finish'); if (st.state !== 'connected') throw new Error('Connect a VPN first');
-    const only = b.id === undefined ? null : cfg.profiles[byId(b.id)], source = b.source === undefined ? mainSource() : sourceById(b.source);
+    const only = b.id === undefined ? null : cfg.profiles[byId(b.id)], source = b.source === undefined ? mainSource() : sourceById(b.source); if (only && full('vpn', only)) throw new Error('This VPN has reached its data limit');
     if (!only && source.id === mainSource().id) speedCheck(false).catch(e => log(e.message)); // may lead to a switch
     else speedRound(only ? [only] : usable(), false, source).then(r => { if (!r) log('The speed test was interrupted'); }).catch(e => log(e.message));
     return {};
@@ -1002,10 +1035,10 @@ const api = {
   },
   async addProfiles(b) { return { added: addVpns(filesOf(b).map(x => ({ name: x.name, text: x.text, login: b.login }))).length }; }, // all of them or none
   async editProfile(b) {
-    const old = cfg.profiles[byId(b.id)], { c, ...p } = checkProfile(b, old), name = str(b.name || '', 60, 'name'); if (!name) throw bad('name', 'Give the VPN a name');
+    const old = cfg.profiles[byId(b.id)], { c, ...p } = checkProfile(b, old), name = str(b.name || '', 60, 'name'); if (!name) throw bad('name', 'Give the VPN a name'); if (b.limit !== undefined) setLimit('vpn', old, b.limit); // left out means unchanged
     const again = p.text !== old.text || p.user !== old.user || p.pass !== old.pass; Object.assign(old, p, { name }); save(); log(`VPN "${name}" changed`);
     if (again) { old.changed = Date.now(); save(); delete results[b.id]; exits.delete(b.id); benched.delete(b.id); testSoon(1); }
-    const reconnecting = again && isOn(old) && cfg.enabled && (st.current === b.id || st.state === 'down');
+    const reconnecting = again && ready(old) && cfg.enabled && (st.current === b.id || st.state === 'down');
     if (reconnecting) { rounds = 0; gen++; later(() => connect(Math.max(0, cfg.profiles.findIndex(x => x.id === b.id)), 'changed')); }
     return { warnings: c.warnings, reconnecting };
   },
@@ -1031,7 +1064,7 @@ const api = {
     const i = byId(b.id), p = cfg.profiles[i], on = !!b.on; if (isOn(p) === on) return {};
     p.enabled = on; if (!on) back.since.delete(p.id); save(); log(`VPN "${p.name}" switched ${on ? 'on' : 'off'}`);
     if (!on && st.current === p.id) { gen++; later(() => connect((i + 1) % cfg.profiles.length, 'failover')); return { reconnecting: usable().length > 0 }; }
-    if (on && cfg.enabled && ['down', 'stopped'].includes(st.state)) { rounds = 0; gen++; later(() => connect(i, 'start')); return { reconnecting: true }; }
+    if (on && ready(p) && cfg.enabled && ['down', 'stopped'].includes(st.state)) { rounds = 0; gen++; later(() => connect(i, 'start')); return { reconnecting: true }; }
     return {};
   },
   async moveProfile(b) { const i = byId(b.id), j = i + (b.up ? -1 : 1); if (j >= 0 && j < cfg.profiles.length) { [cfg.profiles[i], cfg.profiles[j]] = [cfg.profiles[j], cfg.profiles[i]]; save(); } return {}; },
@@ -1039,14 +1072,14 @@ const api = {
   async removeProfiles(b) { // all of them or none, with at most one switch to another VPN
     if (!Array.isArray(b.ids) || !b.ids.length) throw new Error('Choose the VPNs to delete'); const gone = new Set(b.ids); for (const id of gone) byId(id);
     const at = cfg.profiles.findIndex(p => p.id === st.current), was = gone.has(st.current), next = [...cfg.profiles.slice(at + 1), ...cfg.profiles.slice(0, at + 1)].find(p => !gone.has(p.id));
-    cfg.profiles = cfg.profiles.filter(p => !gone.has(p.id)); for (const id of gone) { exits.delete(id); delete totals.vpn[id]; } dirty = true; save(); if (gone.size > 1) log(`${gone.size} VPNs deleted`);
+    cfg.profiles = cfg.profiles.filter(p => !gone.has(p.id)); for (const id of gone) { exits.delete(id); delete totals.vpn[id]; delete (totals.limits.vpn || {})[id]; } dirty = true; save(); if (gone.size > 1) log(`${gone.size} VPNs deleted`);
     if (was) { gen++; later(() => connect(Math.max(0, cfg.profiles.indexOf(next)), 'failover')); } return {};
   },
-  async use(b) { const i = byId(b.id); if (!isOn(cfg.profiles[i])) throw new Error('Switch this VPN on first'); if (!cfg.enabled) throw new Error('All VPNs are switched off. Switch them on first'); rounds = 0; gen++; return later(() => connect(i, 'manual')); },
+  async use(b) { const i = byId(b.id); if (!isOn(cfg.profiles[i])) throw new Error('Switch this VPN on first'); if (full('vpn', cfg.profiles[i])) throw new Error('This VPN has reached its data limit. Raise the limit or start its count again first'); if (!cfg.enabled) throw new Error('All VPNs are switched off. Switch them on first'); rounds = 0; gen++; return later(() => connect(i, 'manual')); },
   async auto() { because = 'start'; restart(); testSoon(1); return {}; }, // no longer stay on a VPN that was picked by hand
   // One switch for every tunnel: the VPN in use, the hot spare and those being tested. It is saved, so a restart changes nothing.
   async connect() {
-    if (cfg.enabled) { if (!cfg.profiles.length) throw new Error('Add a VPN first'); if (!usable().length) throw new Error('Switch a VPN on first'); } else log('All VPNs switched on');
+    if (cfg.enabled) { if (!cfg.profiles.length) throw new Error('Add a VPN first'); if (!cfg.profiles.some(isOn)) throw new Error('Switch a VPN on first'); } else log('All VPNs switched on');
     cfg.enabled = true; write(); rounds = 0; gen++; return later(() => connect(0));
   },
   async disconnect() {
@@ -1057,7 +1090,7 @@ const api = {
   },
   async addClient(b) {
     if (cfg.clients.length >= 250) throw new Error('Too many clients');
-    info = await lanInfo(); const c = { ...checkClient(b), ...access.check(b, bad) }, l = checkLogin(b), login = newLogin(c.name, l.user, l.pass), id = crypto.randomBytes(6).toString('hex');
+    info = await lanInfo(); const limit = limits.check(b.limit, bad), c = { ...checkClient(b), ...access.check(b, bad), ...(limit ? { limit } : {}) }, l = checkLogin(b), login = newLogin(c.name, l.user, l.pass), id = crypto.randomBytes(6).toString('hex');
     cfg.clients.push({ id, ...c, enabled: true, ...(b.names === false ? { names: false } : {}), ...login }); await applyClients(); log(`Client "${c.name}" added`);
     return { id, login: loginView(login) };
   },
@@ -1067,10 +1100,14 @@ const api = {
   },
   async editClient(b) { const c = clientById(b.id); info = await lanInfo(); const n = checkClient(b, c), l = checkLogin({ user: b.user }, c);
     const when = Object.fromEntries(['until', 'hours'].filter(k => b[k] !== undefined).map(k => [k, b[k]])), set = access.check(when, bad, b.until === c.until); // an end that is over may stay as it is
-    for (const k of Object.keys(when)) delete c[k]; if (n.ip !== c.ip) delete c.lastMac; Object.assign(c, n, set); if (b.names !== undefined) { c.names = !!b.names; if (!c.names) stats.forget(c.id, true); } if (l.user) c.user = l.user; if (!c.ip) cfg.forwards = cfg.forwards.filter(f => f.client !== c.id); await applyClients(); return {}; },
+    if (b.limit !== undefined) setLimit('clients', c, b.limit); for (const k of Object.keys(when)) delete c[k]; if (n.ip !== c.ip) delete c.lastMac; Object.assign(c, n, set); if (b.names !== undefined) { c.names = !!b.names; if (!c.names) stats.forget(c.id, true); } if (l.user) c.user = l.user; if (!c.ip) cfg.forwards = cfg.forwards.filter(f => f.client !== c.id); await applyClients(); return {}; },
   async clientPassword(b) { const c = clientById(b.id), l = newLogin(c.name, c.user, checkLogin({ pass: b.pass }, c).pass); Object.assign(c, l); save(); writeSocks(); log(`New proxy password for "${c.name}"`); return { login: loginView(l) }; },
   async enableClient(b) { const c = clientById(b.id); c.enabled = !!b.on; if (b.on && c.until && c.until <= Date.now()) delete c.until; await applyClients(); log(`Client "${c.name}" switched ${c.enabled ? 'on' : 'off'}`); return {}; },
-  async removeClient(b) { const c = clientById(b.id); cfg.clients = cfg.clients.filter(x => x !== c); cfg.forwards = cfg.forwards.filter(f => f.client !== c.id); delete totals.clients[c.id]; stats.forget(c.id); dirty = true; await applyClients(); log(`Client "${c.name}" removed`); return {}; },
+  async removeClient(b) { const c = clientById(b.id); cfg.clients = cfg.clients.filter(x => x !== c); cfg.forwards = cfg.forwards.filter(f => f.client !== c.id); delete totals.clients[c.id]; delete (totals.limits.clients || {})[c.id]; stats.forget(c.id); dirty = true; await applyClients(); log(`Client "${c.name}" removed`); return {}; },
+  async resetLimit(b) { // starts the count of the current period again
+    const kind = b.client === undefined ? 'vpn' : 'clients', x = kind === 'vpn' ? cfg.profiles[byId(b.vpn)] : clientById(b.client), u = used(kind, x); if (!u) throw new Error('It has no data limit');
+    u.o.used = 0; dirty = true; saveTotals(true); log(`Data limit of "${x.name}": counting from zero again`); if (kind === 'clients') await applyClients(); return {};
+  },
   async forward(b) {
     if (b.remove !== undefined) cfg.forwards = cfg.forwards.filter((_, i) => i !== b.remove);
     else {
@@ -1117,7 +1154,7 @@ const api = {
   },
   async system() { // tools, container and services, with what to do about each problem
     const facts = await sys.facts({ wireguard: !!live && live.type === 'wireguard' });
-    return { at: Date.now(), checks: checks.judge(facts, { types: usable().map(p => L.parseVpn(p.text).type), tests: tests.running, names: cfg.stats.names, iperf3: mainSource().kind === 'iperf3' }) };
+    return { at: Date.now(), checks: checks.judge(facts, { types: cfg.profiles.filter(isOn).map(p => L.parseVpn(p.text).type), tests: tests.running, names: cfg.stats.names, iperf3: mainSource().kind === 'iperf3' }) };
   },
   async webAccess(b) { // where the web service may connect for OIDC sign-in
     if (!b.on) cfg.webOut = null;

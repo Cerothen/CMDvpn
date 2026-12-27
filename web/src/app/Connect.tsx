@@ -15,7 +15,7 @@ const maskOf = (bits: number) => [0, 1, 2, 3].map((i) => 256 - 2 ** (8 - Math.mi
 /** Made up by the device itself, as phones do for each Wi-Fi network, and not the one it came with. */
 const isPrivate = (mac: string) => (parseInt(mac.slice(0, 2), 16) & 2) > 0;
 
-const CLOSED = { off: 'This client is switched off, so it has no access until you switch it on.', ended: 'Access has ended for this client. Set a new end in its window first.', hours: 'This client has no access right now, because it is outside its hours.' };
+const CLOSED = { off: 'This client is switched off, so it has no access until you switch it on.', ended: 'Access has ended for this client. Set a new end in its window first.', hours: 'This client has no access right now, because it is outside its hours.', data: 'This client has reached its data limit, so it has no access until its next period starts.' };
 const V6 = 'If your home network has IPv6, turn it off on your router, or some traffic goes around the VPN.';
 
 /** What the MAC address asks of a device: it has to keep showing the one that was entered. */

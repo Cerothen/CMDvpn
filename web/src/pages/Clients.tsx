@@ -12,6 +12,7 @@ import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../ki
 import { act, Cancelled, saved, useForm } from '../kit/form';
 import { Copy, info, Line, Two } from '../kit/parts';
 import { about } from '../text';
+import { limitError, LimitFields, QuotaBar, toDraft, toLimit } from './Limits';
 import { saveSettings } from './Settings';
 
 const IP = /^(\d{1,3}\.){3}\d{1,3}$/, MAC = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
@@ -45,7 +46,8 @@ function matchText(ip: string, mac: string) {
 
 function ClientEditor({ id, onClose }: EditorProps) {
   const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), connect = useConnect(), confirm = useConfirm(), remove = useRemove();
-  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, until: old?.until ?? 0, hours: old?.hours ?? [] }, {
+  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit) }, {
+    limit: (d) => limitError(d.limit),
     name: (d) => (d.name.trim() ? '' : 'Give the client a name.'),
     ip: (d) => (!d.ip.trim() || IP.test(d.ip.trim()) ? '' : 'Enter an IP address such as 192.168.1.50.'),
     mac: (d) => (!d.mac.trim() || MAC.test(d.mac.trim()) ? '' : 'Enter a MAC address such as aa:bb:cc:dd:ee:ff.'),
@@ -55,7 +57,7 @@ function ClientEditor({ id, onClose }: EditorProps) {
   });
   const save = async () => {
     let made: { id: string; login: Login } | undefined;
-    if (!(await f.save(async (d) => { const r = await guarded<{ id: string; login: Login }>(old ? 'editClient' : 'addClient', { ...d, ...(old ? { id } : {}) }); if (!old) made = r; await refresh(); }))) return;
+    if (!(await f.save(async (d) => { const r = await guarded<{ id: string; login: Login }>(old ? 'editClient' : 'addClient', { ...d, limit: toLimit(d.limit), ...(old ? { id } : {}) }); if (!old) made = r; await refresh(); }))) return;
     saved(); onClose(); if (made) connect(made);
   };
   const renew = async () => {
@@ -80,6 +82,7 @@ function ClientEditor({ id, onClose }: EditorProps) {
             : <PasswordInput label="Proxy password" autoComplete="new-password" placeholder="Made for you" {...f.text('pass')} />}
         </SimpleGrid>
         <AccessFields until={f.d.until} hours={f.d.hours} set={f.set} errors={f.errors} zone={s.settings.timezone} />
+        <LimitFields kind="client" id={id} name={old?.name ?? ''} limit={old?.limit} quota={old?.quota} draft={f.d.limit} set={(limit) => f.set({ limit })} error={f.errors.limit} />
         <Switch label="Count the hostnames it looks up" description={!s.settings.stats.names ? 'Counting is off for every client, under Settings, Statistics.' : old?.names && !f.d.names ? 'Saving deletes the ones already counted for this client.' : undefined} checked={f.d.names} onChange={(e) => f.set({ names: e.currentTarget.checked })} />
       </Stack>
     </EditorWindow>
@@ -146,12 +149,12 @@ export function Clients() {
         actions={[{ label: 'How to connect', onClick: (c) => connect({ id: c.id }) }, { label: 'Statistics', onClick: (c) => editor.open('clientstats', c.id) }, { label: 'Delete', color: 'red', onClick: (c) => void remove([c]) }]}
         columns={[
           { key: 'name', title: 'Name', card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={[accessText(c), !c.ip && c.at.length ? `Now at ${c.at.join(', ')}` : ''].filter(Boolean).join(' · ')}>{c.name}</Two> },
-          { key: 'on', title: 'Access', card: 'badge', filter: 'select', value: (c) => ({ '': 'On', off: 'Off', ended: 'Ended', hours: 'Outside its hours' })[c.access.why], render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled && c.access.why !== 'ended'} aria-label={`Allow ${c.name}`} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
+          { key: 'on', title: 'Access', card: 'badge', filter: 'select', value: (c) => ({ '': 'On', off: 'Off', ended: 'Ended', hours: 'Outside its hours', data: 'Data limit reached' })[c.access.why], render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled && c.access.why !== 'ended'} aria-label={`Allow ${c.name}`} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
           { key: 'match', title: 'Known by', card: 'line', filter: 'text', value: (c) => [c.ip, c.mac].filter(Boolean).join(' ') || 'Proxy only', render: (c) => (c.ip || c.mac ? <Two sub={c.ip && c.mac}>{c.ip || c.mac}</Two> : <Badge variant="light" color="gray" size="sm" tt="none">Proxy only</Badge>) },
           { key: 'user', title: 'Proxy username', value: (c) => c.user, render: (c) => <Two sub={c.open ? `${c.open} open` : undefined}>{c.user}</Two> },
           { key: 'last', title: 'Last active', card: 'line', value: (c) => c.last, render: (c) => ago(c.last) },
           { key: 'vpn', title: 'VPN used', card: 'line', filter: 'select', value: (c) => s.profiles.find((p) => p.id === c.vpn)?.name ?? 'None today' },
-          { key: 'data', title: 'Traffic', card: 'line', value: (c) => c.up + c.down, render: (c) => <Two sub={`${size(c.up)} up`}>{size(c.down)} down</Two> },
+          { key: 'data', title: 'Traffic', card: 'line', value: (c) => c.up + c.down, render: (c) => <div style={{ whiteSpace: 'nowrap' }}><Two sub={`${size(c.up)} up`}>{size(c.down)} down</Two><QuotaBar limit={c.limit} quota={c.quota} /></div> },
         ]} />
       <Card withBorder>
         <Title order={5}>Connect a device</Title>

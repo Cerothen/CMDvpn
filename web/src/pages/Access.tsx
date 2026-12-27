@@ -14,6 +14,7 @@ const START: Hours = { days: [1, 2, 3, 4, 5, 6, 0], from: '08:00', to: '22:00' }
 export function accessText(c: Client) {
   const { why, next } = c.access;
   if (why === 'ended') return `Access ended ${time(c.until)}`;
+  if (why === 'data') return next ? `Data limit reached. Access opens ${time(next)}` : 'Data limit reached';
   if (why === 'hours') return next ? `Access opens ${time(next)}` : 'Outside its hours';
   return why === '' && next ? `Access until ${time(next)}` : undefined;
 }

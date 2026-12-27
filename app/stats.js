@@ -43,6 +43,7 @@ function createStats(dir, { write, keep, now = Date.now }) {
     quiet = n < 3 ? 4 : [...sum.keys()].sort((a, b) => sum[a] - sum[b] || Math.abs(a - 4) - Math.abs(b - 4))[0]; return quiet;
   }
 
+  const total = (x, kind, id) => { const o = x[kind][id]; return !o ? 0 : kind === 'vpn' ? o.rx + o.tx : o.up + o.down; };
   const api = {
     vpnAdd(id, k, n, name) { touch(); vpn(id, name)[k] += n; },
     peak(id, bps, name) { touch(); const v = vpn(id, name); v.peak = Math.max(v.peak, Math.round(bps)); },
@@ -56,6 +57,8 @@ function createStats(dir, { write, keep, now = Date.now }) {
       let s = c.spells.at(-1); if (!s || s.vpn !== vpnId || t - s.to > SPELL) { s = { vpn: vpnId, from: t, to: t, up: 0, down: 0 }; c.spells.push(s); if (c.spells.length > 300) c.spells.shift(); }
       s.to = t; s[k] += n;
     },
+    // What a VPN ('vpn') or client ('clients') moved since this time, by whole days.
+    sum(kind, id, from) { turn(); let n = 0; const first = dayOf(from); for (const f of fs.readdirSync(dir)) { const m = /^day-(.*)\.json$/.exec(f); if (m && m[1] >= first && m[1] < day) n += total(read(path.join(dir, f), blank()), kind, id); } return n + total(today, kind, id); },
     using(id) { const c = today.clients[id], s = c && c.spells.at(-1); return s ? s.vpn : ''; },
     host(id, name) { turn(); dirty.names = true; const c = names.clients[id] ||= {}, h = c[name] ||= [0, 0]; h[0]++; h[1] = now(); if (Object.keys(c).length > HOSTS * 2) trim(c); },
     session(o) { api.sessionEnd('switched'); open = { ...o, from: now(), to: now(), end: '' }; sessions.unshift(open); sessions.length = Math.min(sessions.length, 2000); dirty.sessions = true; },

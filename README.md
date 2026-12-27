@@ -111,6 +111,7 @@ then anything on your local networks can use the VPN. To keep one device out, sw
 - The switch beside a client turns its gateway and proxy access on or off together, and cuts open connections.
 - **Temporary access:** choose how long when you approve a device, or set **Access ends** in the client's window. The client stays in the list afterwards, so you can let it in again.
 - **Hours:** with **Only at certain hours**, a client has access on the days and at the times you choose, in the gateway's time zone.
+- **Data limit:** an amount over a period, such as 100 GB over 1 week. At the limit the client is blocked until the next period starts, unless you raise the limit or start its count again.
 - When access ends, open connections are cut within a few seconds, and automatic approval doesn't let the device back in. A device that also hides
   behind a new, random MAC address looks like a new one, so don't combine automatic approval with devices you want to keep out.
 - A client with an IP or MAC can't open the gateway's web page or SSH, even while switched off.
@@ -197,6 +198,15 @@ Switching blocks clients for a few seconds. A VPN you picked with **Use now** is
 **Keep the next VPN connected** is off by default. With it, the VPN that would be next is already connected, so it takes over within
 seconds when the one in use drops. Clients stay blocked in between, and can't use the spare before it has taken over. It needs a second VPN on another server, and one more
 simultaneous connection at your provider.
+
+### Data limits
+
+A VPN can have a data limit in its window, such as 1 TB over 1 month, counted from a day you choose, such as the day your provider bills you.
+
+- At its limit it is passed over until the next period starts, and clients move to the next VPN. If all are at their limit, clients stay blocked.
+- Downloads and uploads count together, and so do speed tests and the hot spare. A provider may count a little more, so set the limit slightly below theirs.
+- The gateway notices within seconds, so a little more than the limit can go through. A leak test that is running is finished first.
+- Clearing the statistics doesn't change the count. **Start count again** does.
 
 ### Switching everything off
 
