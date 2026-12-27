@@ -29,13 +29,18 @@ function setup(root, offline) {
   if (spawnSync('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']).status !== 0) throw new Error('the firewall did not load');
 }
 
-async function update({ pre = false, to = '', check = false, api = API, root = '/opt/vpngw', current = require('./version'), apply = setup, log = console.log } = {}) {
+// The release that would be installed. newer: whether it is newer than this one.
+async function find({ pre = false, to = '', api = API, current = require('./version') } = {}) {
   if (to && !plain(to)) throw new Error(`"${to}" is not a version. They look like v2026.12.27.1430.`);
   const releases = JSON.parse(await get(api, 'the list of releases'));
   const rel = to ? releases.find(r => !r.draft && plain(r.tag_name) === plain(to)) : newest(releases, pre);
   if (!rel) throw new Error(to ? `There is no release ${to}.` : pre ? 'There are no releases yet.' : 'There is no full release yet. Add --prerelease to include pre-releases.');
   const version = plain(rel.tag_name);
-  if (!to && plain(current) && version <= current) { log(`Version ${current} is up to date. The newest release is ${version}.`); return false; }
+  return { rel, version, newer: !plain(current) || version > current, notes: rel.body || '', prerelease: !!rel.prerelease };
+}
+async function update({ pre = false, to = '', check = false, api = API, root = '/opt/vpngw', current = require('./version'), apply = setup, log = console.log } = {}) {
+  const { rel, version, newer } = await find({ pre, to, api, current });
+  if (!to && !newer) { log(`Version ${current} is up to date. The newest release is ${version}.`); return false; }
   if (check) { log(`Version ${version} is available. This is ${current}.`); return false; }
 
   // Everything is downloaded and checked before anything changes.
@@ -80,4 +85,4 @@ if (require.main === module) {
   if (process.getuid() !== 0) { console.error('Run this as root.'); process.exit(1); }
   update(o).catch(e => { console.error(e.message); process.exit(1); });
 }
-module.exports = { newest, plain, update };
+module.exports = { find, newest, plain, update };

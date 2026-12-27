@@ -16,6 +16,15 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - Leak watch: every 5 minutes the gateway checks its kill switch, the backup block, its public address and DNS. It reloads a damaged kill switch.
 - VPNs can be switched off without removing them or changing the order.
 - After a failover, the gateway goes back up the list once the higher VPN has worked for 30 minutes. It can also do so once a day, or never.
+- DNS is part of a VPN's health. If a VPN's DNS server stops answering, another one is used through the same VPN before the gateway switches VPN.
+- **System > Updates** in the web page looks for and installs new versions.
+- **System > Export and import** saves all settings in one file and loads them into another container.
+- Leak tests on real gateways with real firewalls and tunnels, as part of CI.
+- Docker image and `compose.yaml`, as an alternative to a Proxmox container.
+- Apache 2.0 license.
+
+### Fixed
+- If a new version kept crashing, the old one that was put back could stay stopped.
 
 ### Changed
 - Speed tests run once a day, in the hour in which clients use the least, instead of every 6 hours.

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Tests real gateways with real firewalls and tunnels, against a made-up internet. Needs Linux with Docker, root and WireGuard in the kernel.
+# Usage: bash test/real/run.sh [SCENARIO...]     without names, all of them side by side
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+all=(wireguard openvpn failover dns restart speed update alarm docker)
+run=("${@:-${all[@]}}") image=cmdvpn-real-test logs=$(mktemp -d) id=$$
+export GATEWAY_IP=192.168.50.60 ROUTER_IP=192.168.50.1 SUBNET=192.168.50.0/24 HOST_INTERFACE=none WEB_PASSWORD=real-test-password
+compose() { docker compose -p "cmdvpn-real-$id" -f compose.yaml -f test/real/docker.yaml "$@"; }
+OUT=dist VERSION=0000.00.00.0000 bash build.sh >/dev/null
+docker build -q -t $image -f test/real/Dockerfile ${BASE:+--build-arg BASE=$BASE} . >/dev/null
+trap 'docker rm -f $(docker ps -aqf label=run=$id) >/dev/null 2>&1 || true; compose down -v >/dev/null 2>&1 || true' EXIT
+if [[ " ${run[*]} " = *" docker "* ]]; then
+  docker build -q -t cmdvpn-docker-test ${BASE:+--build-arg BASE=$BASE} . >/dev/null
+  docker build -q -t cmdvpn-docker-test:ci -f test/real/docker.Dockerfile . >/dev/null
+fi
+gateway() { # a Proxmox-like container with systemd, or the Docker version as compose.yaml runs it
+  if [ "$1" = docker ]; then compose up -d; else docker run -d --privileged --cgroupns=private --network none --restart=always --tmpfs /run --tmpfs /tmp --label run=$id -e GATEWAY="$1" $image; fi
+}
+pids=()
+for s in "${run[@]}"; do (
+  gateway "$s" >"$logs/$s" 2>&1
+  docker run --rm --privileged --pid=host --network none --tmpfs /tmp --label run=$id $image node /ci/world.js "$s" >>"$logs/$s" 2>&1 || { if [ "$s" = docker ]; then compose logs -n 60 >>"$logs/$s" 2>&1; echo "FAILED: docker" >>"$logs/$s"; fi; exit 1; }
+) & pids+=($!); done
+fail=0; for i in "${!pids[@]}"; do wait "${pids[$i]}" || fail=1; echo "::group::${run[$i]}: $(tail -1 "$logs/${run[$i]}")"; cat "$logs/${run[$i]}"; echo "::endgroup::"; done
+for s in "${run[@]}"; do tail -1 "$logs/$s"; done
+rm -rf "$logs"; exit $fail

@@ -36,17 +36,22 @@ if [ -x /usr/sbin/sshd ]; then
 fi
 systemctl disable --now openvpn >/dev/null 2>&1 || true
 
+# The Docker image uses the parts between >>> and <<< too. See docker/start.sh.
+# >>> users
 # One user per job. The controller joins the other groups so it can hand each service its own settings file.
 for u in net web socks ovpn test names; do
   id "vpngw-$u" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "vpngw-$u"
 done
 usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names vpngw-net
+# <<< users
 install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
 install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web
-echo 'd /run/vpngw 0711 vpngw-net vpngw-net' > /etc/tmpfiles.d/vpngw.conf
+# The web service may only write in "ask". What the updater reports back is root's.
+printf '%s\n' 'd /run/vpngw 0711 vpngw-net vpngw-net' 'd /run/vpngw-update 0755 root root' 'd /run/vpngw-update/ask 0700 vpngw-web vpngw-web' > /etc/tmpfiles.d/vpngw.conf
 chown -R root:root /opt/vpngw
 chmod -R go+rX,go-w /opt/vpngw
 
+# >>> lockdown
 # Loaded before the network starts: nothing gets out until the controller takes over.
 cat > /opt/vpngw/lockdown.nft <<'R'
 table inet vpngw {}
@@ -57,6 +62,7 @@ table inet vpngw {
  chain output { type filter hook output priority filter; policy drop; oifname "lo" accept; }
 }
 R
+# <<< lockdown
 nft -c -f /opt/vpngw/lockdown.nft
 
 SAFE='NoNewPrivileges=yes
@@ -94,6 +100,8 @@ Requires=vpngw-lockdown.service
 After=vpngw-lockdown.service network.target
 [Service]
 User=vpngw-net
+# In case something outside replaced the file while the container was off. Without this no VPN could connect.
+ExecStartPre=-+/bin/chown -h vpngw-net /etc/resolv.conf
 ExecStart=$NODE /opt/vpngw/app/net.js
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN
@@ -113,7 +121,7 @@ ExecStart=$NODE /opt/vpngw/app/web.js
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
-ReadWritePaths=/etc/vpngw-web
+ReadWritePaths=/etc/vpngw-web /run/vpngw-update/ask
 InaccessiblePaths=/etc/vpngw
 $SAFE
 [Install]
@@ -209,6 +217,26 @@ Type=oneshot
 ExecStart=/opt/vpngw/testlink.sh
 U
 
+# Updates asked for on the web page. The page can't install anything: it leaves a request, and this looks for the newest release itself.
+unit vpngw-updater <<U
+[Unit]
+Description=VPN gateway: look for or install an update asked for on the web page
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -w 60 /run/vpngw-update.lock $NODE /opt/vpngw/app/updater.js
+# Whatever goes wrong, the request must not start this again.
+ExecStopPost=/bin/rm -rf /run/vpngw-update/ask/request
+TimeoutStartSec=30min
+U
+cat > /etc/systemd/system/vpngw-updater.path <<'U'
+[Unit]
+Description=VPN gateway: watch for update requests from the web page
+[Path]
+PathExists=/run/vpngw-update/ask/request
+[Install]
+WantedBy=multi-user.target
+U
+
 # Debian security updates. They need internet, so they wait for the VPN and are tried four times a day.
 if [ -x /usr/bin/unattended-upgrade ]; then
   printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
@@ -220,6 +248,7 @@ if [ -x /usr/bin/unattended-upgrade ]; then
   printf '[Timer]\nOnCalendar=\nOnCalendar=*-*-* 1/6:00\nRandomizedDelaySec=30m\n' > /etc/systemd/system/apt-daily-upgrade.timer.d/vpngw.conf
 fi
 
+# >>> commands
 # Commands for use inside the container.
 cat > /usr/local/sbin/vpngw-password <<'C'
 #!/usr/bin/env bash
@@ -251,6 +280,7 @@ const ask = (n, b = {}) => new Promise((ok, no) => { const r = http.request({ so
 })().catch(e => { console.error(e.message); process.exit(1); });
 J
 C
+# <<< commands
 cat > /usr/local/sbin/vpngw-update <<'C'
 #!/bin/sh
 # Updates the gateway to the newest release. Only one can run at a time. See vpngw-update --help.
@@ -258,6 +288,7 @@ exec flock -n -E 75 /run/vpngw-update.lock /usr/local/bin/node /opt/vpngw/app/up
 C
 chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
 
+# >>> settings
 # First-run settings, and moving over an earlier version's.
 if [ ! -f /etc/vpngw/config.json ]; then
   $NODE - <<'J'
@@ -277,6 +308,7 @@ fi
 chown -R vpngw-net:vpngw-net /etc/vpngw
 chown -R vpngw-web:vpngw-web /etc/vpngw-web
 chmod 600 /etc/vpngw-web/*
+# <<< settings
 
 # The controller manages the DNS server, so stop Proxmox rewriting it.
 touch /etc/.pve-ignore.resolv.conf
@@ -290,8 +322,11 @@ if [ -f /etc/systemd/system/vpngw.service ]; then
 fi
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/vpngw.conf
-systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names
+systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-updater.path
 [ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
+# A version that kept crashing uses up systemd's restarts. Without this the old one couldn't start again when an update is undone.
+systemctl reset-failed 'vpngw-*' 2>/dev/null || true
 systemctl restart vpngw-lockdown
+systemctl restart vpngw-updater.path
 systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names
 if [ -f /etc/vpngw-web/auth.json ]; then systemctl restart vpngw-web; fi

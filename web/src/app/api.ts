@@ -19,7 +19,7 @@ export interface Status {
   lastLeak: { t: number; ok: boolean; leak: boolean } | null; speed: { running: string; next: number; pending: { name: string; at: number } | null };
   failback: { name: string; state: 'faster' | 'manual' | 'quiet' | 'daily' | 'steady' | 'waiting'; at: number } | null; watch: { t: number; ok: boolean; leak: boolean; checks: Check[] }; quietHour: string;
   lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[];
-  dns: { listen: string; upstream: string; source: string; seenAs: string; bootstrap: string[]; needed: boolean }; forwards: Forward[]; settings: Settings;
+  dns: { listen: string; upstream: string; source: string; silent: string; seenAs: string; bootstrap: string[]; needed: boolean }; forwards: Forward[]; settings: Settings;
 }
 export interface LeakRun { t: number; auto: boolean; vpn: string; ok: boolean; leak: boolean; list: TestResult[] }
 export interface WatchRun { t: number; leak: boolean; vpn: string; checks: Check[] }
@@ -35,6 +35,10 @@ export interface Overview {
 export interface VpnUse { days: { day: string; rx: number; tx: number; ms: number }[]; sessions: Session[]; ips: { ip: string; country: string; first: number; last: number; times: number }[]; total: Partial<Record<'rx' | 'tx' | 'ms' | 'connects' | 'drops' | 'fails', number>>; speeds: Speed[] }
 export interface ClientUse { days: { day: string; up: number; down: number }[]; hours: number[]; spells: { vpn: string; name: string; from: number; to: number; up: number; down: number }[]; hosts: Hosts }
 export interface SystemCheck { group: string; name: string; status: 'ok' | 'warn' | 'bad' | 'unknown'; detail: string; effect?: string; fix?: { where: string; commands: string[] } }
+export interface Updates {
+  version: string; docker: boolean; pre: boolean; running: boolean; step: string; at: number; lines: string[]; installed: boolean; error: string;
+  found: { version: string; newer: boolean; prerelease: boolean; notes: string } | null;
+}
 export interface Login { user: string; pass: string; address: string }
 export interface Oidc { enabled?: boolean; issuer?: string; baseUrl?: string; clientId?: string; users?: string[]; groups?: string[]; ip?: string; ca?: string; hasSecret?: boolean }
 
@@ -64,7 +68,10 @@ export async function api<T = object>(name: string, body: object = {}): Promise<
 }
 
 let source: EventSource | null = null, again = 0;
-function signedOut() { source?.close(); source = null; clearTimeout(again); set({ phase: 'out', status: null, offline: false }); }
+let replaced = false;
+/** An update also replaces this page and ends the session. Then load the new page, not only the sign-in form of the old one. */
+export const expectNewPage = () => { replaced = true; };
+function signedOut() { if (replaced) return location.reload(); source?.close(); source = null; clearTimeout(again); set({ phase: 'out', status: null, offline: false }); }
 /** Asks right away instead of waiting for the next live update. */
 export async function refresh() {
   try { set({ status: await api<Status>('status'), phase: 'in', offline: false }); } catch (e) { if ((e as ApiError).code !== 401) set({ offline: true }); }

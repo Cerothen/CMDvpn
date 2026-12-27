@@ -8,7 +8,7 @@ export const about = {
   proxyUser: 'What this client signs in to the SOCKS5 proxy with. Leave it blank to have one made.',
   lanNets: 'Other networks at home that may use this gateway, such as another VLAN. Traffic to them stays at home and skips the VPN.',
   homeIp: 'The public address of your internet connection. The leak tests compare with it to notice DNS lookups that come from home.',
-  vpnDns: 'Looks up names for your clients, always through the VPN. Left blank, the one your VPN provider gives is used.',
+  vpnDns: 'Looks up names for your clients, always through the VPN. Left blank, the one your VPN provider gives is used. If it stops answering, a backup is used until it works again.',
   bootDns: 'Only used to find the VPN server\'s own address before connecting. This is the one thing looked up outside the VPN.',
   proxyPort: 'Where apps reach the proxy on this gateway. From 1024 to 65535.',
   forwardPort: 'The port your VPN provider opened for you. Not every provider offers this.',
@@ -82,12 +82,20 @@ export const help: HelpTopic[] = [
     'Speed tests run once a day in the quietest hour unless you choose another time. If the VPN is down then, that day is left out.',
     'If the VPN in use is much slower than another, the gateway waits, tests both again and only then switches. Switching blocks clients for a few seconds.'] },
   { id: 'activity', title: 'Activity', text: ['The latest things the gateway did, newest first. Older entries are in the container\'s log: journalctl -u vpngw-net.'] },
-  { id: 'system', title: 'System', text: [
+  { id: 'system/status', title: 'System', text: [
     'Checks the tools the gateway uses, the container it runs in, the kill switch and its services.',
     'Each problem says what it affects and how to fix it. Commands are only shown here. Nothing is run for you, and nothing on the Proxmox host is ever changed.',
     'Replace CTID with the number of this container.'] },
+  { id: 'system/updates', title: 'Updates', text: [
+    'Looks for a newer version on GitHub, through the VPN, when you open the page. Nothing is installed until you press Install.',
+    'The download is checked against its checksum. If the new version doesn\'t start, the old one is put back.',
+    'You can do the same in the container with vpngw-update.'] },
+  { id: 'system/backup', title: 'Export and import', text: [
+    'The file holds your VPN keys and passwords and isn\'t encrypted, so keep it somewhere safe. Clients keep their proxy passwords.',
+    'Importing replaces everything except the web password and the statistics. On another network, check the clients\' IP addresses afterwards.'] },
   { id: 'settings/network', title: 'Network', text: ['Which networks at home may use the gateway, and your home address for the leak tests.', 'Changing the networks reconnects the VPN.'] },
   { id: 'settings/dns', title: 'DNS', text: [
+    'If the DNS server stops answering, a backup one is used through the same VPN: 1.1.1.1 or 9.9.9.9. If none answers, the next VPN takes over.',
     'The gateway forwards lookups through the VPN. It doesn\'t run a DNS server. For the statistics it counts which names clients look up, unless you turn that off under Statistics.',
     'Lookups that clients send to another DNS server at home are redirected through the VPN too.'] },
   { id: 'settings/proxy', title: 'SOCKS5 proxy', text: ['Lets a single app use the VPN. Each client signs in with its own login.', 'It handles TCP, not UDP, and is open to local devices that have a login.'] },

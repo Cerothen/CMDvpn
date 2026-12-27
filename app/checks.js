@@ -3,6 +3,7 @@
 // No side effects, so it can be tested. Nothing here is ever run: the page only shows the commands.
 const HOST = 'On the Proxmox host, with this container\'s number in place of CTID';
 const INSIDE = 'In the container';
+const COMPOSE = 'On the Docker host, in the folder with compose.yaml';
 const TOOLS = [
   ['nft', 'nftables', 'The kill switch. Without it nothing can connect'],
   ['ip', 'iproute2', 'Links and routes. Without it nothing can connect'],
@@ -16,7 +17,9 @@ const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-so
 // f: see facts() in real.js. types: the kinds of VPN in the list. tests: a leak test is running.
 function judge(f, { types = [], tests = false, names = false } = {}) {
   const out = [], add = (group, name, status, detail, more = {}) => out.push({ group, name, status, detail, ...more });
-  const fix = (where, ...commands) => ({ fix: { where, commands } });
+  const docker = f.container.kind === 'docker';
+  // In Docker nothing is installed or restarted by hand, so there the advice is the same for everything inside the container.
+  const fix = (where, ...commands) => ({ fix: docker ? { where: COMPOSE, commands: ['docker compose up -d --force-recreate', 'docker compose logs -n 50'] } : { where, commands } });
 
   for (const [cmd, pkg, use, type] of TOOLS) {
     const version = f.tools[cmd];
@@ -29,20 +32,21 @@ function judge(f, { types = [], tests = false, names = false } = {}) {
   add('Tools', 'Node.js', 'ok', f.node);
 
   const { container: c } = f;
-  add('Container', 'Environment', c.kind === 'lxc' ? 'ok' : 'warn', c.kind === 'lxc' ? `Proxmox container (LXC), ${c.unprivileged ? 'unprivileged' : 'privileged'}, ${f.os}` : `${c.kind || 'Not a container'}, ${f.os}`,
-    c.kind === 'lxc' ? {} : { effect: 'This version is made for a Proxmox container. Elsewhere it is untested' });
+  if (docker) add('Container', 'Environment', 'ok', `Docker, ${f.os}`);
+  else add('Container', 'Environment', c.kind === 'lxc' ? 'ok' : 'warn', c.kind === 'lxc' ? `Proxmox container (LXC), ${c.unprivileged ? 'unprivileged' : 'privileged'}, ${f.os}` : `${c.kind || 'Not a container'}, ${f.os}`,
+    c.kind === 'lxc' ? {} : { effect: 'This version is made for a Proxmox container or Docker. Elsewhere it is untested' });
   if (c.kind === 'lxc' && !c.unprivileged) add('Container', 'Privileges', 'warn', 'This container is privileged', { effect: 'A break-in here could reach the Proxmox host. The installer creates unprivileged containers', });
 
   add('Container', '/dev/net/tun', f.tun === 'ok' ? 'ok' : types.includes('openvpn') ? 'bad' : 'warn', { ok: 'Available', missing: 'Missing', denied: 'There, but may not be used' }[f.tun], f.tun === 'ok' ? {} : {
-    effect: 'OpenVPN VPNs can\'t connect. WireGuard is not affected', ...fix(HOST, 'pct set CTID --dev0 /dev/net/tun,mode=0666', 'pct reboot CTID') });
+    effect: `OpenVPN VPNs can\'t connect. WireGuard is not affected${docker ? '. compose.yaml needs /dev/net/tun under devices' : ''}`, ...fix(HOST, 'pct set CTID --dev0 /dev/net/tun,mode=0666', 'pct reboot CTID') });
 
   add('Container', 'WireGuard in the kernel', f.wireguard ? 'ok' : types.includes('wireguard') ? 'bad' : 'warn', f.wireguard ? 'Available' : 'The host\'s kernel did not provide it', f.wireguard ? {} : {
-    effect: 'WireGuard VPNs can\'t connect. OpenVPN is not affected', ...fix('On the Proxmox host. This only looks, and changes nothing', 'modinfo wireguard') });
+    effect: 'WireGuard VPNs can\'t connect. OpenVPN is not affected', ...(docker ? { fix: { where: 'On the Docker host. This only looks, and changes nothing', commands: ['modinfo wireguard'] } } : fix('On the Proxmox host. This only looks, and changes nothing', 'modinfo wireguard')) });
 
   if (f.tester === 'ok') add('Container', 'Separate test network', 'ok', 'The simulated client is isolated and linked');
   else if (f.tester === 'not isolated') add('Container', 'Separate test network', 'bad', 'The simulated client shares the real network', { effect: 'Leak tests can\'t run', ...fix(HOST, 'pct set CTID --features nesting=1', 'pct reboot CTID') });
   else if (tests) add('Container', 'Separate test network', 'unknown', 'Busy with a leak test. Check again when it has finished');
-  else add('Container', 'Separate test network', 'bad', f.tester === 'not linked' ? 'The simulated client has no link to the gateway' : 'The simulated client does not answer', { effect: 'Leak tests can\'t run', ...fix(INSIDE, 'systemctl restart vpngw-test', 'journalctl -u vpngw-testlink -n 20') });
+  else add('Container', 'Separate test network', 'bad', f.tester === 'not linked' ? 'The simulated client has no link to the gateway' : 'The simulated client does not answer', { effect: `Leak tests can\'t run${docker ? '. compose.yaml needs SYS_ADMIN under cap_add' : ''}`, ...fix(INSIDE, 'systemctl restart vpngw-test', 'journalctl -u vpngw-testlink -n 20') });
 
   add('Protection', 'Kill switch', f.guard ? 'ok' : 'bad', f.guard ? 'Loaded, with the backup block' : 'The full firewall rules are not loaded', f.guard ? {} : {
     effect: 'Point no device at this gateway until this is fixed', ...fix(INSIDE, 'systemctl restart vpngw-lockdown vpngw-net', 'journalctl -u vpngw-net -n 50') });

@@ -3,6 +3,7 @@ name: CI
 # Runs by hand, to save Actions minutes: Actions > CI > Run workflow, or
 # gh workflow run ci.yml --ref dev
 # release.yml also runs it before it builds a release.
+# GitHub counts every started minute of every job. So the short checks share a job, and the real gateways run side by side inside one.
 on:
   workflow_dispatch:
   workflow_call:
@@ -16,10 +17,12 @@ concurrency:
 
 jobs:
   test:
-    name: Tests
+    name: Tests, scripts and hygiene
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 20
       - uses: actions/setup-node@v7
         with:
           node-version: lts/* # what setup.sh installs in the container
@@ -27,6 +30,22 @@ jobs:
         run: bash test/run.sh
       - name: Release build and update tests
         run: node --test --test-reporter=spec test/update.test.js
+      - name: ShellCheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=error
+      - name: JavaScript syntax
+        run: for f in app/*.js test/*.js; do node --check "$f"; done
+      - name: Line endings
+        # The scripts break in the container with Windows line endings.
+        run: |
+          if git ls-files --eol | grep -E '^i/(crlf|mixed)'; then echo "::error::Windows line endings"; exit 1; fi
+      - name: No keys or VPN files
+        run: |
+          if git ls-files | grep -iE '\.(ovpn|conf|pem|key)$|(^|/)\.env$'; then echo "::error::Private files must not be committed"; exit 1; fi
+      - name: Commit messages
+        run: |
+          if git log -n 20 --format=%B | grep -iE '^co-authored-by:|generated (with|by)'; then
+            echo "::error::Attribution line in a commit message"; exit 1
+          fi
 
   web:
     name: Web interface
@@ -51,26 +70,13 @@ jobs:
             exit 1
           fi
 
-  lint:
-    name: Scripts and hygiene
+  real:
+    name: Real firewall and tunnels
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 20
-      - name: ShellCheck
-        run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=error
-      - name: JavaScript syntax
-        run: for f in app/*.js test/*.js; do node --check "$f"; done
-      - name: Line endings
-        # The scripts break in the container with Windows line endings.
+      - name: Leak tests on real gateways, side by side
         run: |
-          if git ls-files --eol | grep -E '^i/(crlf|mixed)'; then echo "::error::Windows line endings"; exit 1; fi
-      - name: No keys or VPN files
-        run: |
-          if git ls-files | grep -iE '\.(ovpn|conf|pem|key)$|(^|/)\.env$'; then echo "::error::Private files must not be committed"; exit 1; fi
-      - name: Commit messages
-        run: |
-          if git log -n 20 --format=%B | grep -iE '^co-authored-by:|generated (with|by)'; then
-            echo "::error::Attribution line in a commit message"; exit 1
-          fi
+          sudo modprobe wireguard
+          sudo bash test/real/run.sh

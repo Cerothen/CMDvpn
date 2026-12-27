@@ -9,6 +9,6 @@ exports.start = (d, port, extra = {}) => {
   const { hashPw } = require('../app/web'); if (!fs.existsSync(path.join(d, 'config.json'))) fs.writeFileSync(path.join(d, 'config.json'), '{}');
   exports.cert(d); fs.writeFileSync(path.join(d, 'auth.json'), JSON.stringify({ password: hashPw('demo-password') }));
   const sock = process.platform === 'win32' ? `\\\\.\\pipe\\vpngw-${path.basename(d)}` : path.join(d, 'c.sock');
-  const env = { ...process.env, VPNGW_MOCK: '1', VPNGW_DIR: d, VPNGW_RUN: d, VPNGW_SOCK: sock, WEB_DIR: d, WEB_PORT: port, WEB_HTTP_PORT: port + 1, WEB_HOST: '127.0.0.1', SOCKS_STATS: path.join(d, 'stats.json'), OVPN_STATUS: path.join(d, 'ovpn.json'), DNS_NAMES: path.join(d, 'dns-names.json'), SOCKS_NAMES: path.join(d, 'proxy-names.json'), ...extra };
+  const env = { ...process.env, VPNGW_MOCK: '1', VPNGW_DIR: d, VPNGW_RUN: d, VPNGW_SOCK: sock, WEB_DIR: d, WEB_PORT: port, WEB_HTTP_PORT: port + 1, WEB_HOST: '127.0.0.1', SOCKS_STATS: path.join(d, 'stats.json'), VPNGW_UPDATE: path.join(d, 'upd'), OVPN_STATUS: path.join(d, 'ovpn.json'), DNS_NAMES: path.join(d, 'dns-names.json'), SOCKS_NAMES: path.join(d, 'proxy-names.json'), ...extra };
   return ['net', 'web'].map(n => spawn(process.execPath, [path.join(__dirname, `../app/${n}.js`)], { env, stdio: process.env.SHOW ? 'inherit' : ['ignore', 'ignore', 'inherit'] }));
 };

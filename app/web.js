@@ -44,16 +44,21 @@ async function oidcPage(q, s) {
   }
 }
 const bad = (field, message) => Object.assign(new Error(message), { field }); // field: where the page shows it
-async function saveOidc(b) {
-  const old = oidcCfg() || {}, t = (v, field, n = 500) => { if (v !== undefined && (typeof v !== 'string' || v.length > n)) throw bad(field, 'A value is too long'); return (v || '').trim(); }, list = a => (Array.isArray(a) ? a : []).slice(0, 100).map(x => t(x, 'users', 200)).filter(Boolean);
-  if (!b.enabled) { if (old.issuer) fs.writeFileSync(OIDC, JSON.stringify({ ...old, enabled: false }), { mode: 0o600 }); await tell({ on: false }); return {}; }
+function checkOidc(b, old = {}) {
+  const t = (v, field, n = 500) => { if (v !== undefined && (typeof v !== 'string' || v.length > n)) throw bad(field, 'A value is too long'); return (v || '').trim(); }, list = a => (Array.isArray(a) ? a : []).slice(0, 100).map(x => t(x, 'users', 200)).filter(Boolean);
   const c = { enabled: true, issuer: t(b.issuer, 'issuer'), clientId: t(b.clientId, 'clientId'), secret: t(b.secret, 'secret') || old.secret || '', ip: t(b.ip, 'ip'), ca: t(b.ca, 'ca', 20000), baseUrl: t(b.baseUrl, 'baseUrl').replace(/\/+$/, ''), users: list(b.users), groups: list(b.groups) };
   let iss; try { iss = new URL(c.issuer); if (iss.protocol !== 'https:') throw 0; } catch { throw bad('issuer', 'The issuer must start with https://'); }
   try { const base = new URL(c.baseUrl); if (base.protocol !== 'https:' || base.pathname !== '/') throw 0; } catch { throw bad('baseUrl', 'This page\'s address must start with https:// and have nothing after the name'); }
   if (!c.clientId) throw bad('clientId', 'Enter the client ID');
   if (!c.secret) throw bad('secret', 'Enter the client secret');
   if (!c.users.length && !c.groups.length) throw bad('users', 'List at least one user or group. Otherwise anyone with an account at the provider could sign in');
-  await tell({ on: true, ip: c.ip, port: Number(iss.port || 443) });
+  return c;
+}
+async function saveOidc(b) {
+  const old = oidcCfg() || {};
+  if (!b.enabled) { if (old.issuer) fs.writeFileSync(OIDC, JSON.stringify({ ...old, enabled: false }), { mode: 0o600 }); await tell({ on: false }); return {}; }
+  const c = checkOidc(b, old);
+  await tell({ on: true, ip: c.ip, port: Number(new URL(c.issuer).port || 443) });
   try { await oidc.discover(c); } catch (e) { await tell(old.enabled ? { on: true, ip: old.ip, port: Number(new URL(old.issuer).port || 443) } : { on: false }); throw e; }
   fs.writeFileSync(OIDC, JSON.stringify(c), { mode: 0o600 }); return {};
 }
@@ -90,6 +95,21 @@ async function look() {
   }
   looking = false;
 }
+// Updates: this service can only ask. vpngw-updater, which runs as root, looks for the newest release itself and reports back.
+const UPD = process.env.VPNGW_UPDATE || '/run/vpngw-update', CHANNEL = path.join(DIR, 'updates.json'), VERSION = require('./version');
+const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const pre = () => !!(readJson(CHANNEL) || {}).pre;
+let asked = 0;
+function requestUpdate(what) {
+  const s = readJson(path.join(UPD, 'status.json')); if (s && s.running && Date.now() - s.started < 30 * 60000) throw new Error('An update or check is already running');
+  try { fs.writeFileSync(path.join(UPD, 'ask/request'), what + (pre() ? ' pre' : ''), { mode: 0o600 }); } catch { throw new Error('The updater is not set up. In the container, run: vpngw-update'); }
+  asked = Date.now();
+}
+function updates() {
+  const s = readJson(path.join(UPD, 'status.json')), waiting = asked && (!s || s.started < asked), late = waiting && Date.now() - asked > 90000;
+  return { version: VERSION, docker: !!process.env.VPNGW_DOCKER, pre: pre(), running: !!(s && s.running || waiting && !late), step: s ? s.step : '', at: s && s.at || 0, lines: s && s.lines || [], installed: !!(s && s.installed), found: s && s.found && s.pre === pre() ? { ...s.found, newer: s.found.newer && s.found.version !== VERSION } : null,
+    error: late ? 'The updater did not start. In the container, run: vpngw-update' : waiting ? '' : s && s.error || '' };
+}
 const from = q => (q.socket.remoteAddress || '').replace(/^::ffff:/, '');
 // For uptime monitors: 200 when the VPN is up and the last leak test found no leak, otherwise 503. Needs no sign-in.
 async function health(s) {
@@ -107,7 +127,7 @@ function handle(q, s) {
   // Requiring JSON means another website cannot submit a form here.
   if (!m || q.method !== 'POST' || !/^application\/json/.test(q.headers['content-type'] || '')) return send(404, { error: 'Not found' });
   let body = '', size = 0;
-  q.on('data', d => { size += d.length; if (size > 300000) return q.destroy(); body += d; });
+  q.on('data', d => { size += d.length; if (size > (m[1] === 'import' && authed(q) ? 2e7 : 300000)) return q.destroy(); body += d; });
   q.on('end', async () => {
     try {
       const b = JSON.parse(body || '{}'), ip = from(q);
@@ -128,7 +148,23 @@ function handle(q, s) {
       }
       if (m[1] === 'oidc') { const { secret, ...c } = oidcCfg() || {}; return send(200, { ...c, hasSecret: !!secret }); }
       if (m[1] === 'oidcSave') return send(200, await saveOidc(b));
-      if (m[1] === 'webAccess') return send(404, { error: 'Not found' });
+      if (m[1] === 'updates') return send(200, updates());
+      if (m[1] === 'updateCheck') { if (typeof b.pre === 'boolean') fs.writeFileSync(CHANNEL, JSON.stringify({ pre: b.pre }), { mode: 0o600 }); requestUpdate('check'); return send(200, updates()); }
+      if (m[1] === 'updateInstall') { if (process.env.VPNGW_DOCKER) throw new Error('In Docker, a new version comes as a new image'); requestUpdate('install'); return send(200, updates()); }
+      if (m[1] === 'export') {
+        if (!checkPw(String(b.password || '').slice(0, 200), current())) throw bad('password', 'Wrong password');
+        const r = await ask('exportSettings', '{}'); if (r.code !== 200) return send(r.code, r.body);
+        return send(200, { format: 'cmdvpn-settings', version: 1, from: VERSION, at: Date.now(), gateway: r.body, signOn: oidcCfg() });
+      }
+      if (m[1] === 'import') {
+        const f = b.data; if (!f || f.format !== 'cmdvpn-settings') throw new Error('That is not a settings file from this gateway');
+        if (f.version !== 1) throw new Error('This file is from a newer version. Update the gateway first');
+        const sso = f.signOn && f.signOn.enabled ? checkOidc(f.signOn) : null, r = await ask('importSettings', JSON.stringify({ gateway: f.gateway, from: ip, confirmSelf: b.confirmSelf === true })); if (r.code !== 200) return send(r.code, r.body);
+        if (!sso) { fs.rmSync(OIDC, { force: true }); return send(200, {}); }
+        // The provider isn't asked now, because the VPN is only just reconnecting. A mistake there still leaves the web password.
+        try { await tell({ on: true, ip: sso.ip, port: Number(new URL(sso.issuer).port || 443) }); fs.writeFileSync(OIDC, JSON.stringify(sso), { mode: 0o600 }); return send(200, {}); } catch (e) { fs.rmSync(OIDC, { force: true }); return send(200, { warning: `Everything but single sign-on was imported: ${e.message}` }); }
+      }
+      if (['webAccess', 'exportSettings', 'importSettings'].includes(m[1])) return send(404, { error: 'Not found' });
       b.from = ip; // lets the controller warn before someone locks out their own device
       const r = await ask(m[1], JSON.stringify(b)); send(r.code, r.body);
     } catch (e) { send(400, { error: e.message, field: e.field }); }
