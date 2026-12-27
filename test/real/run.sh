@@ -20,7 +20,7 @@ gateway() { # a Proxmox-like container with systemd, or the Docker version as co
 pids=()
 for s in "${run[@]}"; do (
   gateway "$s" >"$logs/$s" 2>&1
-  docker run --rm --privileged --pid=host --network none --tmpfs /tmp --label run=$id $image node /ci/world.js "$s" >>"$logs/$s" 2>&1 || { if [ "$s" = docker ]; then compose logs -n 60 >>"$logs/$s" 2>&1; echo "FAILED: docker" >>"$logs/$s"; fi; exit 1; }
+  docker run --rm --privileged --pid=host --network none --tmpfs /tmp --label run=$id $image node /ci/world.js "$s" >>"$logs/$s" 2>&1 || { if [ "$s" = docker ]; then compose ps -a >>"$logs/$s" 2>&1; compose logs -n 60 >>"$logs/$s" 2>&1; docker inspect -f '{{json .State}} {{.RestartCount}}' $(compose ps -aq) >>"$logs/$s" 2>&1; echo "FAILED: docker" >>"$logs/$s"; fi; exit 1; }
 ) & pids+=($!); done
 fail=0; for i in "${!pids[@]}"; do wait "${pids[$i]}" || fail=1; echo "::group::${run[$i]}: $(tail -1 "$logs/${run[$i]}")"; cat "$logs/${run[$i]}"; echo "::endgroup::"; done
 for s in "${run[@]}"; do tail -1 "$logs/$s"; done

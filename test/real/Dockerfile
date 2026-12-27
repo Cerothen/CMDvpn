@@ -10,6 +10,8 @@ RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY test/real/certs.sh /ci/certs.sh
 RUN bash /ci/certs.sh
+# The network card appears at once, but as on Proxmox it's the container's own network service that gives it an address.
+RUN printf '%s\n' '[Unit]' 'Wants=network-pre.target' 'After=network-pre.target' 'Before=network.target' '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'ExecStart=/bin/bash /ci/lan.sh' '[Install]' 'WantedBy=multi-user.target' > /etc/systemd/system/lan.service && ln -s ../lan.service /etc/systemd/system/multi-user.target.wants/lan.service
 COPY app /opt/vpngw/app
 COPY setup.sh /opt/vpngw/setup.sh
 COPY test/real /ci

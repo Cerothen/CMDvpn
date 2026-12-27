@@ -132,6 +132,7 @@ VPN's address, never your home one. `curl -6 -m 5 https://ifconfig.co` must fail
 
 - The firewall drops everything by default. Client traffic may only leave through the VPN interface.
 - A second, separate block checks every packet leaving the network port. **Caught by backup block** should stay at 0.
+- A lock in the routing: what devices send can only go into a VPN or to a local network, never to your router. It also holds in the moment a container is killed, when Linux drops the firewall just before the network card.
 - At boot, everything is blocked before the network starts. The rules stay loaded if the app crashes.
 - IPv6 is blocked.
 - DNS sent through the gateway to a DNS server on your local networks goes to the VPN's DNS server instead. If the VPN is

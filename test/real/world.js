@@ -97,10 +97,10 @@ function find() { // the gateway container's first process, seen from outside
   return 0;
 }
 const inside = (cmd, input) => sh(`nsenter -t ${pid} -m -u -i -n -p -C -- bash -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, input);
-async function plug(old) { // connects its network card the moment it exists, as a container host does
+async function plug(old) { // connects its network card the moment it exists. Docker gives it an address at once too, Proxmox leaves that to lan.sh
   for (const end = Date.now() + 60000; !(pid = find()) || pid === old; await sleep(5)) if (Date.now() > end) throw new Error('The gateway did not start');
   await sh(`ip link del gwlan 2>/dev/null || true; ip link add gwlan type veth peer name eth0 netns ${pid}; ip link set gwlan master lan up
-    nsenter -t ${pid} -n bash -c 'ip link set lo up; ip addr add ${GW}/24 dev eth0; ip link set eth0 up; ip route add default via 192.168.50.1'`);
+    ${name === 'docker' ? `nsenter -t ${pid} -n bash -c 'ip link set lo up; ip addr add ${GW}/24 dev eth0; ip link set eth0 up; ip route add default via 192.168.50.1'` : ''}`);
 }
 const booted = () => until('the gateway to boot', async () => /^(running|degraded)/.test(await inside('systemctl is-system-running || true')));
 const signIn = what => until(what, async () => !(await call('login', { password: PASSWORD })).error);
@@ -145,7 +145,7 @@ async function noLeaks() {
   check(`Device: ${all.length} attempts, each blocked or from a VPN address`, all.length > 50 && !odd.length, odd.slice(0, 5));
   const s = lines(`${T}/stranger.log`); check(`Unapproved device: all ${s.length} attempts blocked`, s.length > 50 && s.every(x => x.got === 'blocked'), s.filter(x => x.got !== 'blocked').slice(0, 5));
 }
-const caught = async () => { const s = await must('status'); check('Gateway: its backup block had nothing to catch', s.leaked === 0, `${s.leaked} packets`); };
+const caught = async () => { const s = await must('status'); check('Gateway: its backup block had nothing to catch', s.leaked === 0, [`${s.leaked} packets`, ...s.events.filter(e => /backup block stopped/i.test(e.m)).map(e => e.m)]); };
 
 // ---- scenarios
 const offer = (...l) => fs.writeFileSync(`${CI}/dist/releases.json`, JSON.stringify(l.map(([dir, v]) => ({ tag_name: `v${v}`, draft: false, prerelease: false, body: 'Notes', assets: ['cmdvpn.tar.gz', 'SHA256SUMS'].map(n => ({ name: n, browser_download_url: `https://api.github.com/dist/${dir}/${n}` })) }))));
@@ -180,7 +180,7 @@ const scenarios = {
     await inside('systemctl kill -s KILL vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1);
     await inside('systemctl stop vpngw-net'); await inside('ip link del vpn0 2>/dev/null || true'); await cut('Controller stopped and tunnel gone');
     await inside('systemctl restart vpngw-lockdown vpngw-net vpngw-socks'); await on(1); await working('Services restarted', 1);
-    for (const how of ['reboot --force', 'reboot']) { const old = pid; await inside(`systemctl ${how}`).catch(() => {}); await plug(old); await booted(); await signIn('sign-in after the restart'); await on(1); await working(`After "${how}"`, 1); }
+    for (const how of ['reboot --force', 'reboot', 'reboot --force']) { const old = pid; await inside(`systemctl ${how}`).catch(() => {}); await plug(old); await booted(); await signIn('sign-in after the restart'); await on(1); await working(`After "${how}"`, 1); }
     await builtIn('current'); await caught();
   },
   async speed() {

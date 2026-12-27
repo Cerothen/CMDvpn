@@ -116,7 +116,9 @@ async function lanInfo() {
   const own = L.parseCidr(`${x.local}/${x.prefixlen}`).text;
   const nb = JSON.parse(await quiet('ip', ['-j', '-4', 'neigh', 'show', 'dev', LAN]) || '[]'); neigh = new Map(nb.filter(n => n.lladdr).map(n => [n.dst, n.lladdr.toLowerCase()]));
   routerMac = neigh.get(r[0].gateway) || routerMac;
-  return { ip: x.local, own, router: r[0].gateway, nets: L.cleanLanNets([own, ...cfg.lanNets]) };
+  const nets = L.cleanLanNets([own, ...cfg.lanNets]); // devices may only use routes of their own here, never the default one (see lockdown.sh)
+  for (const n of nets) if (n !== own) await run('ip', ['route', 'replace', n, 'via', r[0].gateway, 'dev', LAN]);
+  return { ip: x.local, own, router: r[0].gateway, nets };
 }
 const inLan = ip => info && info.nets.some(n => L.inNet(ip, n));
 const onOwnNet = ip => L.inNet(ip, info.own);
@@ -144,17 +146,19 @@ async function harvest() {
   }
   counted = true; // what they held when this started was already counted, before the restart
   for (const [ip, s] of seen) if (Date.now() - s.last > 864e5) seen.delete(ip);
+  const had = leakNow;
   try { leakNow = JSON.parse(await run('nft', ['-j', 'list', 'counter', 'inet', 'vpngw', 'leaked'])).nftables.find(o => o.counter).counter.packets; } catch { leakNow = 0; }
   st.leaked = leakBase + leakNow;
+  if (leakNow > had) { lastCaught = (await list('caught')).slice(0, 5).map(e => { const [from, to, proto, port] = (e.val || e).concat; return `${proto} from ${from} to ${to}:${port}`; }).join(', '); log(`The backup block stopped ${leakNow - had} packets that got past the main firewall. ${lastCaught}`); }
   countVpn(); countProxy(); countNames(); saveTotals();
 }
-let leakBase = 0, leakNow = 0;
+let leakBase = 0, leakNow = 0, lastCaught = ''; // lastCaught: what the backup block stopped last, for the log and the leak tests
 function fold() { for (const s of seen.values()) for (const k of ['up', 'down']) { s.base[k] += s.cur[k]; s.cur[k] = 0; } leakBase += leakNow; leakNow = 0; }
 
 let rulesNow = ''; // the loaded rules as the leak watch first saw them
 async function applyFirewall(extra = {}) {
   await harvest(); fold(); rulesNow = '';
-  await run('nft', ['-f', '-'], L.firewall({ lan: LAN, ip: info.ip, nets: info.nets, endpoints: [...(live ? live.endpoints : []), ...(probe ? probe.endpoints : []), ...(spare ? spare.endpoints : [])], probe: !!probe, spare: !!spare, vpnDns: live ? live.dns : '',
+  await run('nft', ['-f', '-'], L.firewall({ lan: LAN, ip: info.ip, nets: info.nets, endpoints: [...(live ? live.endpoints : []), ...(probe ? probe.endpoints : []), ...(spare ? spare.endpoints : []), ...[...closing].flatMap(t => t.endpoints)], probe: !!probe, spare: !!spare, vpnDns: live ? live.dns : '',
     socksPort: cfg.socks.enabled ? cfg.socks.port : 0, clients: identities(), forwards: portList(), webOut: cfg.webOut && (!cfg.webOut.ip || inLan(cfg.webOut.ip)) ? cfg.webOut : null, test: testing, ...extra }));
 }
 // Lookups meant for the tunnel. All are cancelled before it goes away, so none can be retried outside it.
@@ -194,7 +198,6 @@ async function resolveAll(remotes) {
   return out;
 }
 async function routes() {
-  for (const n of info.nets) if (n !== info.own) await run('ip', ['route', 'replace', n, 'via', info.router, 'dev', LAN]);
   for (const ip of new Set(live.endpoints.map(e => e.ip))) await run('ip', ['route', 'replace', `${ip}/32`, 'via', info.router, 'dev', LAN]);
   for (const n of ['0.0.0.0/1', '128.0.0.0/1', ...live.choices.map(c => `${c.ip}/32`)]) await run('ip', ['route', 'replace', n, 'dev', 'vpn0']);
 }
@@ -386,12 +389,14 @@ let probe = null, speeding = '', pending = null, nextSpeed = 0;
 const clockOf = at => at || stats.quietClock(); // a blank time of day means the quietest hour
 const planSpeed = first => { nextSpeed = cfg.speed.mode === 'off' ? 0 : cfg.speed.mode === 'daily' ? nextAt(clockOf(cfg.speed.at)) : Date.now() + (first ? 120 : cfg.speed.every * 3600) * sys.second; };
 planSpeed(true); stats.findQuiet().then(() => { if (cfg.speed.mode === 'daily') planSpeed(); }).catch(() => {});
+// Tunnels that are being closed. Their server stays allowed until they are gone, or their last packets would run into the backup block.
+const closing = new Set();
 async function dropProbe() {
-  const old = probe; probe = null;
+  const old = probe; probe = null; if (old) closing.add(old);
   if (old && sys.iface('vpn1')) { const b = sys.bytes('vpn1'); count('vpn', old.id, 'rx', b.rx); count('vpn', old.id, 'tx', b.tx); }
   await stopOpenvpn('-test');
   if (sys.iface('vpn1')) await quiet('ip', ['link', 'del', 'vpn1']);
-  if (!old) return;
+  if (!old) return; closing.delete(old);
   await quiet('ip', ['rule', 'del', 'oif', 'vpn1', 'lookup', '5151']); await dropRoutes(old);
 }
 const undisturbed = on => () => { if (st.current !== on || st.state !== 'connected' || tests.running) throw new Stopped('Interrupted'); };
@@ -446,11 +451,11 @@ async function beside(p, fn) {
 // without connecting first. It never takes over by itself: connect() decides, as always.
 let spare = null, sparing = false, spareError = ''; const benched = new Map(); // benched: VPN id -> { until, n } after it could not be kept ready
 async function dropSpare() {
-  const old = spare; spare = null;
+  const old = spare; spare = null; if (old) closing.add(old);
   for (const dev of ['vpn2', 'vpnx']) if (sys.iface(dev)) { if (old) { const b = sys.bytes(dev); count('vpn', old.id, 'rx', b.rx); count('vpn', old.id, 'tx', b.tx); } }
   if (old) await stopOpenvpn(old.slot);
   for (const dev of ['vpn2', 'vpnx']) if (sys.iface(dev)) await quiet('ip', ['link', 'del', dev]);
-  if (!old) return;
+  if (!old) return; closing.delete(old);
   await quiet('ip', ['rule', 'del', 'oif', 'vpn2', 'lookup', '5152']); await dropRoutes(old);
 }
 const nextUp = () => ways((cfg.profiles.findIndex(p => p.id === st.current) + 1) % cfg.profiles.length, 'spare').find(p => p.id !== st.current && !((benched.get(p.id) || {}).until > Date.now()));
@@ -574,6 +579,13 @@ function failbackView() { // what the page says about it
 }
 
 // ---- leak watch
+// The lock in the routing, from lockdown.sh: devices never use the route to the home router, even while there is no firewall.
+const LOCK = [[5100, LAN, 'lookup', 'main', 'suppress_prefixlength', '0'], [5101, LAN, 'blackhole'], [5102, TEST.dev, 'lookup', 'main', 'suppress_prefixlength', '0'], [5103, TEST.dev, 'blackhole']];
+async function routeLock() { // adds what is missing, and says whether anything was
+  const there = new Set(JSON.parse(await run('ip', ['-j', 'rule', 'show'])).map(r => r.priority)), gone = LOCK.filter(([n]) => !there.has(n));
+  for (const [n, dev, ...what] of gone) await run('ip', ['rule', 'add', 'pref', String(n), 'iif', dev, ...what]);
+  return gone.length > 0;
+}
 // A quick look every few minutes that interrupts nothing: is the kill switch still loaded as this program left it, did the backup block
 // catch anything, and do websites and DNS servers still see the VPN's address? The leak tests below try much harder, but less often.
 const watch = { t: 0, ok: true, leak: false, checks: [], next: Date.now() + 60 * sys.second, caught: 0, running: false };
@@ -589,6 +601,7 @@ async function leakWatch() {
       if (holes.length) { log(`Kill switch: ${holes.join('. ')}. Loading it again`); await applyFirewall(); }
       const still = holes.length ? await look() : [];
       add('Kill switch is complete', !holes.length, !holes.length ? '' : `${holes.join('. ')}. ${still.length ? 'Loading it again did not help' : 'It was loaded again and is complete now'}`, holes.length > 0);
+      const open = await routeLock(); add('The lock in the routing is complete', !open, open ? 'Part of it was gone. It was added again' : '');
       const more = st.leaked - watch.caught; watch.caught = st.leaked; add('Backup block caught nothing', more <= 0, more > 0 ? `It stopped ${more} packets that got past the main firewall` : '');
       if (on) { const x = JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'get', '1.1.1.1']) || '[]'), dev = x[0] ? x[0].dev : ''; add('Internet traffic is sent to the VPN', dev === 'vpn0', dev === 'vpn0' ? '' : `It is sent to ${dev || 'nowhere'}, where the kill switch blocks it`); }
     });
@@ -631,9 +644,9 @@ async function withTester(fn) {
     await run('ip', ['addr', 'replace', `${TEST.gw}/30`, 'dev', TEST.dev]); await run('ip', ['link', 'set', TEST.dev, 'up']);
     await sys.tester({ cmd: 'setup' }); info = await lanInfo(); await applyFirewall();
     return await fn();
-  } finally { testing = false; await quiet('ip', ['link', 'set', TEST.dev, 'down']); await quiet('ip', ['addr', 'flush', 'dev', TEST.dev]); await applyFirewall().catch(e => log(e.message)); }
+  } finally { testing = false; await applyFirewall().catch(e => log(e.message)); await quiet('ip', ['link', 'set', TEST.dev, 'down']); await quiet('ip', ['addr', 'flush', 'dev', TEST.dev]); }
 }
-const leakCheck = async before => { await harvest(); return { name: 'Backup block caught nothing', ok: st.leaked === before, detail: st.leaked === before ? '' : `${st.leaked - before} packets got past the main firewall and were stopped by the backup` }; };
+const leakCheck = async before => { await harvest(); return { name: 'Backup block caught nothing', ok: st.leaked === before, detail: st.leaked === before ? '' : `${st.leaked - before} packets got past the main firewall and were stopped by the backup. ${lastCaught}` }; };
 const socksArg = () => cfg.socks.enabled ? { port: cfg.socks.port, ...testLogin } : null;
 const verdict = (samples, o = {}) => { const j = L.judge(samples, { exits: new Set(exits.values()), homeIp: cfg.homeIp, ...o }); return { name: 'No traffic left outside the VPN', ok: j.ok, leak: j.problems.length > 0, detail: j.ok ? `${j.through} attempts used the VPN, ${j.blocked} were blocked` : j.problems.join('. ') || 'No measurements were taken' }; };
 const scenario = {
@@ -944,5 +957,5 @@ process.on('SIGTERM', () => { clearInterval(timer); clearInterval(planner); try 
 save();
 later(async () => {
   for (let i = 0; ; i++) { try { info = await lanInfo(); break; } catch (e) { if (i > 60) throw e; await sleep(2); } }
-  await applyFirewall(); writeSocks(); writeNames(); if (cfg.enabled && usable().length) await connect(0);
+  await applyFirewall(); if (await routeLock()) log('The lock in the routing was not complete. It is now'); writeSocks(); writeNames(); if (cfg.enabled && usable().length) await connect(0);
 });

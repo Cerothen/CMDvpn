@@ -33,7 +33,7 @@ if [ "${1:-}" != services ]; then
   for i in /sys/class/net/*; do
     if [ -e "$i/device" ] || [ "${i##*/}" = docker0 ]; then fail "it must not use the host's network. Use compose.yaml, which gives it an address of its own"; fi
   done
-  nft -f $HERE/lockdown.nft || fail "it may not set up its firewall. compose.yaml has the rights it needs (cap_add)"
+  $HERE/lockdown.sh || fail "it may not set up its firewall. compose.yaml has the rights it needs (cap_add)"
   # Docker connects the network before anything here runs. With forwarding already on, devices would get out in that moment.
   [ "$(cat /proc/sys/net/ipv4/ip_forward)" = 0 ] || fail "forwarding was on before the firewall was. Set net.ipv4.ip_forward=0 under sysctls, as in compose.yaml. The gateway turns it on itself"
   # /proc/sys is read-only in Docker. The mounted copy only reaches this container's own network settings.
@@ -47,7 +47,7 @@ if [ "${1:-}" != services ]; then
   install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
   install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web
 
-  for ((i = 0; i < 100; i++)); do router=$(ip -4 route show default dev eth0 2>/dev/null | awk '{print $3; exit}'); [ -z "$router" ] || break; sleep .1; done
+  for ((i = 0; i < 100; i++)); do router=$(ip -4 route show default dev eth0 2>/dev/null | awk '{print $3; exit}') || true; [ -z "$router" ] || break; sleep .1; done
   [ -n "$router" ] || fail "it has no network. compose.yaml shows how to give it an address"
   # Docker's own DNS server would look things up outside the VPN, so it is never used. The router only looks up VPN servers' names.
   printf 'nameserver %s\n' ${VPN_LOOKUP_DNS:-$router} > /etc/resolv.conf

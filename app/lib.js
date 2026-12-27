@@ -138,7 +138,7 @@ function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], v
     'table inet vpngw {}', 'delete table inet vpngw', 'table inet vpngw {',
     fixed('ips', 'ipv4_addr', ips), fixed('macs', 'ether_addr', macs), fixed('pairs', PAIR, pairs.map(p => p.join(' . '))),
     fixed('pinned', 'ipv4_addr', pairs.map(p => p[0])), fixed('own_ips', 'ipv4_addr', ownIps), fixed('own_macs', 'ether_addr', ownMacs),
-    dyn('seen', PAIR), dyn('up', PAIR), dyn('down'), dyn('active'), ' counter leaked { }',
+    dyn('seen', PAIR), dyn('up', PAIR), dyn('down'), dyn('active'), ' set caught { type ipv4_addr . ipv4_addr . inet_proto . inet_service; size 64; flags dynamic; }', ' counter leaked { }',
     ' chain input {', '  type filter hook input priority filter; policy drop;', '  iifname "lo" accept',
     // Client devices may never reach the gateway's own web page or SSH, even when switched off or already connected.
     `  iifname ${I} ip saddr @own_ips tcp dport { 22, 80, 443 } drop`,
@@ -175,12 +175,13 @@ function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], v
     ...(probe ? ['  oifname "vpn1" meta skuid "vpngw-net" accept'] : []),
     // vpn2 is the hot spare. It is just as closed until it is renamed to vpn0, which is when it takes over.
     ...(spare ? ['  oifname "vpn2" meta skuid "vpngw-net" accept'] : []),
-    `  oifname ${I} ip daddr ${C} ct direction reply accept`,
+    // Answers go to the home network only there, and to the test client only over its own link.
+    `  oifname ${L} ip daddr ${N} ct direction reply accept`, ...(test ? [`  oifname "${TEST.dev}" ip daddr ${TEST.net} ct direction reply accept`] : []),
     `  oifname ${L} udp sport 68 udp dport 67 meta skuid 0 accept`,
     ...outside.map(r => `  oifname ${L} ${r}`), ' }',
     ' chain guard {', '  type filter hook postrouting priority 300; policy accept;', `  oifname != ${L} accept`,
     '  meta nfproto ipv6 counter name leaked drop', `  ip daddr ${N} accept`, '  udp sport 68 udp dport 67 accept',
-    ...outside.map(r => `  ${r}`), '  counter name leaked drop', ' }',
+    ...outside.map(r => `  ${r}`), '  meta l4proto { tcp, udp } update @caught { ip saddr . ip daddr . meta l4proto . th dport }', '  counter name leaked drop', ' }',
     ' chain prerouting {', '  type nat hook prerouting priority dstnat; policy accept;',
     ...(vpnDns ? ['udp', 'tcp'].map(p => `  iifname ${I} ip saddr ${C} ip daddr ${N} ${p} dport 53 dnat ip to ${vpnDns}`) : []),
     ...forwards.map(f => `  iifname "vpn0" ${f.proto} dport ${f.port} dnat ip to ${f.ip}:${f.toPort}`), ' }',

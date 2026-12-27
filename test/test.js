@@ -123,7 +123,7 @@ function client(port) {
   return { jar, req, call, until, on: () => until(s => s.state === 'connected' && !s.busy, 'connected'), tests: async which => { A.equal((await call('test', { which })).code, 200); const s = await until(x => !x.tests.running && !x.busy, 'tests finish'); return s.tests.list; } };
 }
 async function boot(t, before = () => {}) {
-  const d = U.temp(); before(d); const port = 30000 + Math.floor(Math.random() * 20000), ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
+  const d = U.temp(); before(d); const port = await U.ports(), ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
   for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0)) break; await wait(100); }
   const flag = (n, on = true) => on ? fs.writeFileSync(path.join(d, n), '') : fs.rmSync(path.join(d, n)); return { d, port, c, flag, ps };
 }
@@ -314,6 +314,7 @@ test('Going back up the list: once stable, once a day, or not at all, and never 
 test('Leak watch: quiet when sound, repairs a removed kill switch, and notices the home address', async t => {
   const { d, port, c, flag } = await boot(t), W = { ...SET, leakWatch: 1 }; await c.call('login', { password: 'demo-password' }); await c.call('settings', W); let s = await c.until(x => x.watch.t, 'runs without a VPN too'); A.ok(s.watch.ok);
   await add(c, 'nl'); await c.on(); s = await c.until(x => x.watch.checks.length >= 5, 'full look'); A.ok(s.watch.ok, JSON.stringify(s.watch)); A.equal(JSON.parse((await get(port + 1, '/health')).body).leakWatch, 'passed');
+  flag('unlocked'); s = await c.until(x => !x.watch.ok, 'missing routing lock'); A.ok(!s.watch.leak); A.match(s.watch.checks.find(x => !x.ok).detail, /was gone\. It was added again/); await c.until(x => x.watch.ok, 'added again');
   flag('holed'); s = await c.until(x => x.watch.leak, 'noticed'); A.match(s.watch.checks[0].detail, /not loaded\. It was loaded again/); A.equal((await get(port + 1, '/health')).code, 503); await c.until(x => x.watch.ok, 'and repaired'); A.equal((await get(port + 1, '/health')).code, 200);
   await c.call('settings', { ...W, homeIp: '198.51.100.24' }); s = await c.until(x => x.watch.leak, 'home address'); A.equal(s.watch.checks.filter(x => x.leak).length, 2); A.ok(JSON.parse((await c.call('history')).text).watch.length >= 2); await c.call('settings', { ...W, leakWatch: 0 }); s = await c.call('status'); A.ok(s.watch.ok && !s.watch.t); noLeaks(d);
 });
@@ -349,7 +350,7 @@ test('Interface files: the built page in app/ui is complete', async t => {
 });
 test('Interface files: sent from memory, never from outside their folder', async t => {
   const dir = U.temp(); fs.mkdirSync(path.join(dir, 'assets')); fs.writeFileSync(path.join(dir, 'index.html'), '<p>new page'); fs.writeFileSync(path.join(dir, 'assets/a-1.js'), 'let a'); fs.writeFileSync(path.join(dir, 'notes.txt'), 'private');
-  process.env.WEB_UI = dir; const b = boot(t); delete process.env.WEB_UI; const { c } = await b; const get = u => c.req('GET', u);
+  process.env.WEB_UI = dir; const { c } = await boot(t); delete process.env.WEB_UI; const get = u => c.req('GET', u);
   for (const u of ['/', '/vpns', '/settings/network', '/vpns?open=vpn:x']) { const r = await get(u); A.equal(r.code, 200, u); A.match(r.text, /new page/); A.doesNotMatch(r.headers['content-security-policy'], /script-src[^;]*unsafe/); }
   const js = await get('/assets/a-1.js'); A.equal(js.text, 'let a'); A.match(js.headers['cache-control'], /immutable/);
   for (const u of ['/notes.txt', '/../auth.json', '/assets/../../auth.json', '/%2e%2e/auth.json', '/api/status', '/assets/none.js', '/oidc/x']) A.equal((await get(u)).code, 404, u); A.equal((await get('/health')).code, 503);

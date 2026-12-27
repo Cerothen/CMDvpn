@@ -66,6 +66,19 @@ table inet vpngw {
  chain output { type filter hook output priority filter; policy drop; oifname "lo" accept; }
 }
 R
+# A second lock, in the routing: what devices send is never sent on to the home router, only into a VPN or to a local network. When a
+# container is killed, Linux removes its firewall a moment before its network card. The routing stays until the card is gone.
+cat > /opt/vpngw/lockdown.sh <<'S'
+#!/bin/sh
+set -eu
+nft -f /opt/vpngw/lockdown.nft
+lock() { [ -n "$(ip rule show pref "$1")" ] || ip rule add pref "$@"; }
+lock 5100 iif eth0 lookup main suppress_prefixlength 0
+lock 5101 iif eth0 blackhole
+lock 5102 iif vtest0 lookup main suppress_prefixlength 0
+lock 5103 iif vtest0 blackhole
+S
+chmod 755 /opt/vpngw/lockdown.sh
 # <<< lockdown
 nft -c -f /opt/vpngw/lockdown.nft
 
@@ -83,14 +96,14 @@ unit vpngw-lockdown <<'U'
 [Unit]
 Description=VPN gateway: block all traffic until the gateway is ready
 DefaultDependencies=no
-After=local-fs.target
-Before=network-pre.target shutdown.target
+RequiresMountsFor=/opt/vpngw
+Before=network-pre.target networking.service systemd-networkd.service systemd-sysctl.service shutdown.target
 Wants=network-pre.target
 Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /opt/vpngw/lockdown.nft
+ExecStart=/opt/vpngw/lockdown.sh
 # Forwarding only starts if the line above worked.
 ExecStart=/usr/sbin/sysctl -qw net.ipv4.ip_forward=1
 ExecStart=-/usr/sbin/sysctl -qw net.ipv6.conf.all.disable_ipv6=1

@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 t=$(mktemp -d); fail=0; i=0; pids=()
 for g in '^(VPN files|DNS|Second|Clients|Web|Leak judge|OIDC)' '^Kill switch' '^(SOCKS5|OpenVPN)' '^Gateway' '^Leak tests:' '^Speed' '^Scheduled' '^Totals' '^(Names|Statistics|Usage)' '^Switching VPNs' '^Going back' '^Best' '^Hot spare' '^Leak watch' '^(Backup DNS|Updates|Export)' '^(Saved|Editing|System|Live|Interface)'; do
-  i=$((i+1)); node --test --test-reporter=spec --test-name-pattern="$g" test/test.js > "$t/$i" 2>&1 & pids+=($!)
+  i=$((i+1)); PORTS=$((10000+i*500)) node --test --test-reporter=spec --test-name-pattern="$g" test/test.js > "$t/$i" 2>&1 & pids+=($!)
 done
 bash test/install.sh > "$t/install.out" 2>&1 & pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || fail=1; done

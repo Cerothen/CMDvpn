@@ -25,7 +25,7 @@ function run(fw, chain, p, fx = {}) {
     [/^ether saddr @(\w+)/, m => (fw.sets[m[1]] || []).includes(p.mac)],
     [/^tcp flags syn tcp option maxseg size set rt mtu/, () => true],
     [new RegExp(`^(tcp|udp) (dport|sport) ${V}`), m => p.proto === m[1] && inList(p[m[2]], m[3])],
-    [/^icmp type echo-request/, () => p.proto === 'icmp'],
+    [new RegExp(`^meta l4proto ${V}`), m => inList(p.proto, m[1])], [/^icmp type echo-request/, () => p.proto === 'icmp'],
     [/^ct direction (\w+)/, m => (p.dir || 'original') === m[1]], [/^ct state (\S+)/, m => m[1].split(',').includes(p.state || 'new')], [/^ct status dnat/, () => !!p.dnat],
     [/^meta nfproto ipv6/, () => !!p.v6], [new RegExp(`^meta skuid ${V}`), m => inList(p.uid, m[1])],
     [/^update @(\w+) \{ ([^}]*) \}/, m => { (fx[m[1]] ||= new Set()).add(/^ip daddr/.test(m[2]) ? p.d : p.s); return true; }],
