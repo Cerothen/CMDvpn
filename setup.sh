@@ -245,7 +245,7 @@ J
 elif [ ! -f /etc/vpngw-web/auth.json ]; then
   $NODE -e 'const fs=require("fs"),c=JSON.parse(fs.readFileSync("/etc/vpngw/config.json"));if(c.password)fs.writeFileSync("/etc/vpngw-web/auth.json",JSON.stringify({password:c.password}),{mode:0o600})'
 fi
-rm -f /root/web-password.txt /etc/vpngw/lockdown.nft /opt/vpngw/app/server.js
+rm -f /root/web-password.txt /etc/vpngw/lockdown.nft /opt/vpngw/app/server.js /opt/vpngw/app/index.html
 if [ ! -f /etc/vpngw-web/key.pem ]; then
   addr=$(ip -4 -o addr show dev eth0 scope global | awk '{sub("/.*","",$4); print $4; exit}')
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj "/CN=$(hostname)" \

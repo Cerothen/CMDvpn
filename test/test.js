@@ -239,6 +239,11 @@ test('Live updates: only for signed-in pages, only on change, and they end with 
   await till(() => got.length, 'first state'); A.equal(got[0].data.state, 'stopped'); await add(c, 'nl'); await till(() => got.some(g => g.event === 'status' && g.data.state === 'connected'), 'connected'); A.ok(!JSON.stringify(got).includes(U.K), 'keys never reach the browser');
   await c.call('logout'); await till(() => got.ended, 'closed'); A.equal(got.at(-1).event, 'signedout');
 });
+test('Interface files: the built page in app/ui is complete', async t => {
+  const { c } = await boot(t), r = await c.req('GET', '/'); A.equal(r.code, 200);
+  const files = [...r.text.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(m => m[1]); A.ok(files.some(f => f.endsWith('.js')) && files.some(f => f.endsWith('.css')));
+  for (const f of files) A.equal((await c.req('GET', f)).code, 200, f);
+});
 test('Interface files: sent from memory, never from outside their folder', async t => {
   const dir = U.temp(); fs.mkdirSync(path.join(dir, 'assets')); fs.writeFileSync(path.join(dir, 'index.html'), '<p>new page'); fs.writeFileSync(path.join(dir, 'assets/a-1.js'), 'let a'); fs.writeFileSync(path.join(dir, 'notes.txt'), 'private');
   process.env.WEB_UI = dir; const b = boot(t); delete process.env.WEB_UI; const { c } = await b; const get = u => c.req('GET', u);

@@ -12,8 +12,12 @@ command -v pct >/dev/null || die "run this on a Proxmox host"
 [ "$(id -u)" = 0 ] || die "run this as root"
 
 push_app() {
-  pct exec "$1" -- mkdir -p /opt/vpngw/app
-  for f in app/*.js app/index.html setup.sh; do pct push "$1" "$f" "/opt/vpngw/$f"; done
+  local f
+  [ -f app/ui/index.html ] || die "app/ui is missing. Copy the whole folder to this host"
+  # Built files get a new name whenever they change, so the old ones are cleared first.
+  pct exec "$1" -- rm -rf /opt/vpngw/app/ui
+  pct exec "$1" -- mkdir -p /opt/vpngw/app/ui/assets
+  for f in app/*.js app/ui/*.* app/ui/assets/*.* setup.sh; do pct push "$1" "$f" "/opt/vpngw/$f"; done
 }
 set_web_password() {
   local p=${WEB_PASSWORD:-} q

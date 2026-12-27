@@ -5,7 +5,7 @@ A small Debian 13 container that sends chosen devices' internet traffic through 
 - **Gateway:** set it as a device's gateway and all its internet traffic uses the VPN
 - **SOCKS5 proxy:** port 1080, with a separate login for each client
 - **Several VPNs:** any number, WireGuard and OpenVPN mixed. If one fails, the next in the list takes over
-- **Web page:** `https://GATEWAY_IP`, for status, VPNs, clients, leak tests, DNS and settings
+- **Web page:** `https://GATEWAY_IP`, for status, VPNs, clients, checks and settings. Works on a phone
 
 ## Install
 
@@ -23,13 +23,14 @@ Then, on the web page:
 
 1. Under **VPNs**, add your VPN files in the order they should be tried.
 2. Wait for **Connected**.
-3. Under **Network**, enter your home public IP. The leak tests need it to check where DNS lookups come from.
-4. Run all the **Leak tests** before pointing anything at it.
+3. Under **Settings > Network**, enter your home public IP. The leak tests need it to check where DNS lookups come from.
+4. Look at **System**. It lists anything missing in the container, with the command that fixes it.
+5. Run all the leak tests under **Checks** before pointing anything at it.
 
 ## Clients
 
 Nothing can use the VPN until it is a client. Add one yourself, or point a device at the gateway and approve it under
-**Unknown devices**. Approving fills in its IP and MAC address and creates its proxy login.
+**Waiting for approval**, on the dashboard or under **Clients**. Approving fills in its IP and MAC address and creates its proxy login.
 
 | Identified by | What it can use |
 |---|---|
@@ -48,7 +49,7 @@ Nothing can use the VPN until it is a client. Add one yourself, or point a devic
 - Keep the existing `hwaddr=` and `tag=` values if there are any. Leave out every `ip6` setting.
 - The device must be on the same network and VLAN as the gateway.
 - Use the gateway as its DNS server. With any other local DNS server, lookups go out over your home connection.
-- To open the device's web page from another VLAN, add that VLAN under **Network**.
+- To open the device's web page from another VLAN, add that VLAN under **Settings > Network**.
 
 ## Check it from a real client too
 
@@ -75,7 +76,7 @@ To close that off, block the device's own internet access in your router.
 
 ## Automatic checks
 
-Change these under **Automatic checks**. Neither interrupts clients. Results are kept on the **Leak tests** and **Speed tests** pages.
+Change these under **Checks > Schedule**. Neither interrupts clients. Results are kept under **Leak tests** and **Speed tests** there.
 
 - **Speed tests**, every 6 hours. Each VPN gets the same download of up to 50 MB. VPNs that aren't in use are tested through
   a separate tunnel that clients can't use.
@@ -98,7 +99,7 @@ deleted with the VPN or client. A crash can lose up to the last minute.
 
 ## Single sign-on (OIDC)
 
-At your provider, create a client with the redirect URL shown under **Single sign-on**, then fill in that page.
+At your provider, create a client with the redirect URL shown under **Settings > Single sign-on**, then fill in that page.
 
 - List the users or groups who may sign in. Nobody else can.
 - For a provider at home, enter the local IP of whatever answers HTTPS for its address, such as your reverse proxy.
@@ -141,4 +142,12 @@ Debian security updates install by themselves while the VPN is connected. Node.j
 | vpngw-test | vpngw-test | Simulated client for the leak tests |
 | vpngw-testlink | root | Connects the simulated client to the gateway each time vpngw-test starts, then exits |
 
-For development: `bash test/run.sh` runs the tests. `node test/demo.js` shows the page with made-up data.
+## Development
+
+    bash test/run.sh      # run the tests
+    node test/demo.js     # show the page with made-up data, at https://localhost:8123
+
+The web page's source is in `web/`, and its built files are in `app/ui`. After changing the source, build it and commit both.
+This needs Node.js and npm on your own computer. The gateway itself uses no npm packages.
+
+    cd web && npm ci && npm run build

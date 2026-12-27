@@ -58,10 +58,9 @@ async function saveOidc(b) {
   fs.writeFileSync(OIDC, JSON.stringify(c), { mode: 0o600 }); return {};
 }
 const tell = async o => { const r = await ask('webAccess', JSON.stringify(o)); if (r.code !== 200) throw bad('ip', r.body.error); };
-const page = fs.readFileSync(path.join(__dirname, 'index.html'));
-// The built interface, if there is one: read once at start and sent from memory, so a request can never name a file.
+// The built interface (source in web/): read once at start and sent from memory, so a request can never name a file.
 const UI = process.env.WEB_UI || path.join(__dirname, 'ui'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png' };
-const ui = !fs.existsSync(path.join(UI, 'index.html')) ? null : new Map(fs.readdirSync(UI, { recursive: true }).map(f => [f, TYPES[path.extname(f)]]).filter(x => x[1]).map(([f, type]) => {
+const ui = new Map(fs.readdirSync(UI, { recursive: true }).map(f => [f, TYPES[path.extname(f)]]).filter(x => x[1]).map(([f, type]) => {
   const raw = fs.readFileSync(path.join(UI, f)); return ['/' + f.split(path.sep).join('/'), { raw, type, zip: /^(text|image\/svg)/.test(type) ? zlib.gzipSync(raw) : null }]; }));
 function show(q, s) {
   const url = q.url.split('?')[0], own = /^\/(api|oidc)(\/|$)/.test(url), f = ui.get(url) || (!own && /^(\/[a-z-]+){0,2}\/?$/.test(url) ? ui.get('/index.html') : null); if (!f) return false;
@@ -100,10 +99,9 @@ async function health(s) {
 function handle(q, s) {
   const send = (c, o, h = {}) => { s.writeHead(c, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...h }); s.end(JSON.stringify(o)); };
   for (const [k, v] of [['X-Content-Type-Options', 'nosniff'], ['X-Frame-Options', 'DENY'], ['Referrer-Policy', 'no-referrer']]) s.setHeader(k, v);
-  if (q.method === 'GET' && q.url === '/' && !ui) { s.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" }); return s.end(page); }
   if (q.method === 'GET' && q.url === '/health') return health(s);
   if (q.method === 'GET' && q.url === '/api/events') return authed(q) ? watch(q, s) : send(401, { error: 'Sign in first' });
-  if (q.method === 'GET' && ui && show(q, s)) return;
+  if (q.method === 'GET' && show(q, s)) return;
   if (q.method === 'GET' && /^\/oidc\/(start|callback)(\?|$)/.test(q.url)) return oidcPage(q, s);
   const m = /^\/api\/(\w+)$/.exec(q.url);
   // Requiring JSON means another website cannot submit a form here.
