@@ -1,4 +1,4 @@
-import { Button, Card, createTheme, InputWrapper, Modal, NavLink, Popover, Tooltip, type MantineColorsTuple } from '@mantine/core';
+import { Button, Card, createTheme, InputWrapper, Modal, NavLink, Notification, Popover, Tooltip, type MantineColorsTuple } from '@mantine/core';
 
 export interface ThemeDef { id: string; name: string; scheme: 'light' | 'dark'; primary: string; page: string; surface: string }
 
@@ -51,6 +51,7 @@ export const mantineTheme = (t: ThemeDef) => createTheme({
     Card: Card.extend({ defaultProps: { radius: 'lg' } }),
     Modal: Modal.extend({ defaultProps: { radius: 'lg' }, styles: { title: { fontFamily: HEADING, fontWeight: 600 } } }),
     NavLink: NavLink.extend({ styles: { root: { borderRadius: 'var(--mantine-radius-md)' } } }),
+    Notification: Notification.extend({ defaultProps: { closeButtonProps: { 'aria-label': 'Close' } } }),
     InputWrapper: InputWrapper.extend({ defaultProps: { inputWrapperOrder: ['label', 'input', 'description', 'error'] } }),
     Popover: Popover.extend({ defaultProps: { zIndex: ABOVE_WINDOWS } }), // selects, menus and date pickers too
     Tooltip: Tooltip.extend({ defaultProps: { zIndex: ABOVE_WINDOWS } }),
