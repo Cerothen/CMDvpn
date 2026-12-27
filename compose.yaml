@@ -1,0 +1,64 @@
+# CMDvpn in Docker, on a Linux host. Put a file named .env beside this one:
+#
+#   GATEWAY_IP=192.168.1.60       a free address on your network, outside your router's DHCP range
+#   ROUTER_IP=192.168.1.1         your router
+#   SUBNET=192.168.1.0/24         your network
+#   HOST_INTERFACE=eth0           the Docker host's wired network port, from: ip route show default
+#   WEB_PASSWORD=...              10 or more characters. Only used the first time, so remove it afterwards
+#
+# Then: docker compose up -d, and open https://GATEWAY_IP
+services:
+  cmdvpn:
+    image: ghcr.io/cerothen/cmdvpn:${VERSION:-latest}
+    container_name: cmdvpn
+    hostname: cmdvpn
+    restart: unless-stopped
+    environment:
+      WEB_PASSWORD: ${WEB_PASSWORD:-}
+      # Looks up the names of VPN servers before the VPN is up. Your router if empty.
+      VPN_LOOKUP_DNS: ${VPN_LOOKUP_DNS:-}
+      TZ: ${TZ:-}
+    networks:
+      lan:
+        ipv4_address: ${GATEWAY_IP:?Set GATEWAY_IP in .env}
+    volumes:
+      - settings:/etc/vpngw
+      - web:/etc/vpngw-web
+      # Docker makes /proc/sys read-only. This lets the gateway change its own network settings, and not the host's.
+      - /proc/sys/net/ipv4:/run/sysctl
+    devices:
+      - /dev/net/tun
+    # Forwarding must be off when the container starts, so ignore the warning Docker gives about it.
+    sysctls:
+      net.ipv4.ip_forward: "0"
+    cap_drop: [ALL]
+    cap_add:
+      - NET_ADMIN         # firewall, routes and tunnels
+      - NET_RAW           # counting hostnames
+      - NET_BIND_SERVICE  # web page on ports 80 and 443
+      - SYS_ADMIN         # a separate network for the leak tests' simulated client. Given up once that exists
+      - SETUID            # running each service as its own user, with only the rights it needs
+      - SETGID
+      - SETPCAP
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs: [/run, /tmp]
+
+networks:
+  # Gives the gateway its own address on your network, like any other device.
+  lan:
+    driver: macvlan
+    driver_opts:
+      parent: ${HOST_INTERFACE:?Set HOST_INTERFACE in .env}
+    ipam:
+      config:
+        - subnet: ${SUBNET:?Set SUBNET in .env}
+          gateway: ${ROUTER_IP:?Set ROUTER_IP in .env}
+
+volumes:
+  settings:
+  web:
