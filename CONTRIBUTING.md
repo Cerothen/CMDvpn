@@ -1,0 +1,46 @@
+# Working on CMDvpn
+
+## Branches
+
+- `dev` is where work goes, and where pre-releases come from.
+- `main` holds full releases. It only ever moves by fast-forwarding it to `dev`, so never commit to it directly.
+
+## Before you push
+
+    bash test/run.sh                    # the gateway
+    node --test test/update.test.js     # the release build and vpngw-update
+
+After changing `web/`, build it and commit `app/ui` too: `cd web && npm ci && npm run build`
+
+CI runs these checks and a few more. Pushing doesn't start it, to save Actions minutes. Start it under
+**Actions > CI > Run workflow**. Every release runs it first, and isn't published if it fails.
+
+## Releases
+
+Versions are the date and time in UTC, such as `v2026.12.27.1430`. GitHub creates the tags.
+
+**Pre-release:** write `docs/releases/<version>.md` with short lists under **New**, **Improved** and **Fixed**, update
+`CHANGELOG.md`, and push both to `dev`.
+
+**Full release:** fast-forward `main` to `dev`:
+
+    git fetch origin
+    git push origin origin/dev:main
+
+It gets the current date and time as its version, and the newest pre-release's notes. To give it notes of its own, for
+example with everything since the last full release, commit them on `dev` and push both branches at once. That publishes one full
+release under the version of the notes, and no pre-release:
+
+    git push --atomic origin dev dev:main
+
+Don't put `[skip actions]` or `[skip ci]` in the last commit before a release, because GitHub then doesn't run it.
+
+Each release has the same three files, so their addresses don't change:
+
+| File | Newest full release |
+|---|---|
+| `cmdvpn.tar.gz` | `https://github.com/Cerothen/CMDvpn/releases/latest/download/cmdvpn.tar.gz` |
+| `install.sh` | `https://github.com/Cerothen/CMDvpn/releases/latest/download/install.sh` |
+| `SHA256SUMS` | `https://github.com/Cerothen/CMDvpn/releases/latest/download/SHA256SUMS` |
+
+For one version, including pre-releases, use `releases/download/<version>/` instead of `releases/latest/download/`.
