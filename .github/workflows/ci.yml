@@ -79,4 +79,6 @@ jobs:
       - name: Leak tests on real gateways, side by side
         run: |
           sudo modprobe wireguard
+          # Ubuntu's own profile for wg keeps it from reading its settings outside /etc/wireguard, in privileged containers too.
+          if [ -f /etc/apparmor.d/wg ]; then sudo apparmor_parser -R /etc/apparmor.d/wg; fi
           sudo bash test/real/run.sh
