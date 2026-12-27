@@ -124,7 +124,8 @@ const TEST = { net: '100.127.255.252/30', gw: '100.127.255.253', ip: '100.127.25
 // VPN stays "established" when the tunnel drops and would otherwise leave by the LAN port.
 // The "guard" chain is a second, independent block that also counts anything it catches.
 function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, test = false, probe = false, spare = false }) {
-  const set = a => `{ ${a.join(', ')} }`, L = `"${lan}"`;
+  // While rules are being replaced, Linux can look something up in a { } set that isn't filled yet. So a single value goes without one.
+  const braces = a => `{ ${a.join(', ')} }`, set = a => a.length === 1 ? a[0] : braces(a), L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
   const outside = [
     // OpenVPN runs as its own user, so nothing else (such as the proxy) may talk to its server directly. WireGuard's packets come from the kernel.
@@ -132,7 +133,7 @@ function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], v
     ...bootstrapDns.flatMap(d => ['udp', 'tcp'].map(p => `ip daddr ${d} ${p} dport 53 meta skuid "vpngw-net" accept`))];
   // ips, macs, pairs: enabled clients by what identifies them. ownIps, ownMacs: every defined client, enabled or not.
   const { ips = [], macs = [], pairs = [], ownIps = [], ownMacs = [] } = clients, PAIR = 'ipv4_addr . ether_addr';
-  const fixed = (n, t, a) => ` set ${n} { type ${t}; ${a.length ? `elements = ${set(a)}; ` : ''}}`;
+  const fixed = (n, t, a) => ` set ${n} { type ${t}; ${a.length ? `elements = ${braces(a)}; ` : ''}}`;
   const dyn = (n, t = 'ipv4_addr') => ` set ${n} { type ${t}; size 4096; flags dynamic,timeout; timeout 10m; }`;
   return [
     'table inet vpngw {}', 'delete table inet vpngw', 'table inet vpngw {',
@@ -180,7 +181,7 @@ function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], v
     `  oifname ${L} udp sport 68 udp dport 67 meta skuid 0 accept`,
     ...outside.map(r => `  oifname ${L} ${r}`), ' }',
     ' chain guard {', '  type filter hook postrouting priority 300; policy accept;', `  oifname != ${L} accept`,
-    '  meta nfproto ipv6 counter name leaked drop', `  ip daddr ${N} accept`, '  udp sport 68 udp dport 67 accept',
+    '  meta nfproto ipv6 counter name leaked drop', ...nets.map(n => `  ip daddr ${n} accept`), '  udp sport 68 udp dport 67 accept',
     ...outside.map(r => `  ${r}`), '  meta l4proto { tcp, udp } update @caught { ip saddr . ip daddr . meta l4proto . th dport }', '  counter name leaked drop', ' }',
     ' chain prerouting {', '  type nat hook prerouting priority dstnat; policy accept;',
     ...(vpnDns ? ['udp', 'tcp'].map(p => `  iifname ${I} ip saddr ${C} ip daddr ${N} ${p} dport 53 dnat ip to ${vpnDns}`) : []),

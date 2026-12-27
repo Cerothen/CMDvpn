@@ -130,8 +130,11 @@ function identities() {
 const portList = () => cfg.forwards.map(f => ({ ...f, ip: (cfg.clients.find(c => c.id === f.client && c.enabled) || {}).ip })).filter(f => f.ip && inLan(f.ip));
 const matches = (c, ip, mac) => (c.ip || c.mac) && (!c.ip || c.ip === ip) && (!c.mac || c.mac === mac);
 
+// One at a time: counters read while the firewall is being reloaded would be counted twice, or not at all.
+let turn = Promise.resolve();
+const inTurn = f => turn = turn.catch(() => {}).then(f), harvest = () => inTurn(collect);
 // Reads the firewall's per-device counters. They restart whenever the firewall is reloaded, so totals are kept here.
-async function harvest() {
+async function collect() {
   clock();
   const list = async name => { try { return ((JSON.parse(await run('nft', ['-j', 'list', 'set', 'inet', 'vpngw', name])).nftables.find(o => o.set) || { set: {} }).set.elem || []).map(x => x.elem || x); } catch { return []; } };
   for (const name of ['seen', 'up', 'down']) for (const e of await list(name)) {
@@ -156,11 +159,11 @@ let leakBase = 0, leakNow = 0, lastCaught = ''; // lastCaught: what the backup b
 function fold() { for (const s of seen.values()) for (const k of ['up', 'down']) { s.base[k] += s.cur[k]; s.cur[k] = 0; } leakBase += leakNow; leakNow = 0; }
 
 let rulesNow = ''; // the loaded rules as the leak watch first saw them
-async function applyFirewall(extra = {}) {
-  await harvest(); fold(); rulesNow = '';
+const applyFirewall = (extra = {}) => inTurn(async () => {
+  await collect(); fold(); rulesNow = '';
   await run('nft', ['-f', '-'], L.firewall({ lan: LAN, ip: info.ip, nets: info.nets, endpoints: [...(live ? live.endpoints : []), ...(probe ? probe.endpoints : []), ...(spare ? spare.endpoints : []), ...[...closing].flatMap(t => t.endpoints)], probe: !!probe, spare: !!spare, vpnDns: live ? live.dns : '',
     socksPort: cfg.socks.enabled ? cfg.socks.port : 0, clients: identities(), forwards: portList(), webOut: cfg.webOut && (!cfg.webOut.ip || inLan(cfg.webOut.ip)) ? cfg.webOut : null, test: testing, ...extra }));
-}
+});
 // Lookups meant for the tunnel. All are cancelled before it goes away, so none can be retried outside it.
 const lookups = new Set();
 function viaVpn(servers = [live.dns], timeout) { const r = sys.resolver(servers, timeout); lookups.add(r); return r; }
