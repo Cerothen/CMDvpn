@@ -4,11 +4,13 @@
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Cerothen/CMDvpn/main/install.sh)"
 # It does not change the Proxmox host's own settings.
 #
-# Options, given after the command above with a "_" in front, or straight after "bash install.sh":
+# Options, given straight after the command above or after "bash install.sh":
+#   --branch=dev    install the development version. Without it: main, which is the newest release
 #   --update CTID   on the Proxmox host: update that gateway, keeping its settings
 #   --update        in the container: the same
 #   --check         in the container: only run the checks
-# It installs the newest release. REF=v2026.12.27.1430 picks another one, and REF=dev the development version.
+# An update stays on the branch the gateway was installed from, unless --branch says otherwise.
+# REF=v2026.12.27.1430 installs one particular release.
 # Any question can be answered beforehand with a variable: MODE CTID NAME BRIDGE VLAN IP GW STORAGE TEMPLATE_STORAGE
 # ROOT_PASSWORD WEB_PASSWORD. YES=1 skips the last "Create it?" or "Install it here?".
 set -euo pipefail
@@ -17,6 +19,7 @@ TITLE="CMDvpn gateway"
 CT=""        # the container to work on from a Proxmox host. Empty means this machine
 OS_RELEASE=/etc/os-release
 SRC=""       # folder holding the gateway's files
+BRANCH=""    # where this gateway's updates come from. Kept in /opt/vpngw/source, which update.js reads too
 TMP=""; CREATED=""; STARTED=""; ROOT_NOTE=""
 
 # ---- messages and questions
@@ -119,35 +122,61 @@ ask_root_password() {
 }
 
 # ---- the gateway's files, and working on it from either side
-get_files() {
-  local me=${BASH_SOURCE[0]:-} url
-  if [ -n "$me" ] && [ -f "$me" ]; then
-    SRC=$(dirname "$(readlink -f "$me")")
-    if [ -f "$SRC/setup.sh" ] && [ -f "$SRC/app/net.js" ]; then
-      [ -f "$SRC/app/ui/index.html" ] || die "app/ui is missing. Copy the whole folder to this machine"
-      return
-    fi
-  fi
-  local ref=${REF:-} what base=https://github.com/$REPO/releases
-  [[ "$ref" =~ ^[A-Za-z0-9._/-]*$ ]] || die "REF is not valid"
+valid_branch() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] && [[ "$1" != *..* ]]; }
+installed_branch() { # prints the branch of the gateway being updated, if it is known
+  local repo b
+  read -r repo b < <(run cat /opt/vpngw/source 2>/dev/null) || true
+  if [ "${repo:-}" = "$REPO" ] && valid_branch "${b:-}"; then echo "$b"; fi
+}
+# The files next to this script, if it was run from the project's folder.
+beside_me() {
+  local me=${BASH_SOURCE[0]:-} dir
+  [ -n "$me" ] && [ -f "$me" ] || return 1
+  dir=$(dirname "$(readlink -f "$me")")
+  [ -f "$dir/setup.sh" ] && [ -f "$dir/app/net.js" ] || return 1
+  [ -f "$dir/app/ui/index.html" ] || die "app/ui is missing. Copy the whole folder to this machine"
+  SRC=$dir
+}
+download() {
+  local ref=${REF:-} what url base=https://github.com/$REPO/releases sha
+  [[ "$ref" =~ ^(v[0-9.]+)?$ ]] || die "REF must be a release, such as v2026.12.27.1430. For a branch, use --branch=$ref"
   TMP=$(mktemp -d); SRC=$TMP/files; mkdir "$SRC"
-  case "$ref" in
-    "") what="the newest release"; url=$base/latest/download;;
-    v[0-9]*) what=$ref; url=$base/download/$ref;;
-    *) what="the $ref branch"; url="";; # a branch has no release files, only its source
-  esac
+  if [ -n "$ref" ]; then what=$ref url=$base/download/$ref
+  elif [ "$BRANCH" = main ]; then what="the newest release" url=$base/latest/download
+  else what="the $BRANCH branch" url=""; fi # a branch has no release files, only its source
   step "Downloading $what"
-  if [ -n "$url" ]; then
-    fetch "$url/cmdvpn.tar.gz" "$TMP/cmdvpn.tar.gz" || die "could not download $url/cmdvpn.tar.gz"
+  if [ -n "$url" ] && fetch "$url/cmdvpn.tar.gz" "$TMP/cmdvpn.tar.gz"; then
     fetch "$url/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not download $url/SHA256SUMS"
     (cd "$TMP" && grep -E '^[0-9a-f]{64} [ *]cmdvpn\.tar\.gz$' SHA256SUMS | sha256sum -c --status) || die "the download does not match its checksum. Try again"
   else
-    url=https://codeload.github.com/$REPO/tar.gz/$ref
-    fetch "$url" "$TMP/cmdvpn.tar.gz" || die "could not download $url"
+    [ -z "$ref" ] || die "could not download $url/cmdvpn.tar.gz"
+    if [ -n "$url" ]; then warn "There is no release to download, so this uses the main branch itself"; what="the main branch"; fi
+    url=https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH
+    fetch "$url" "$TMP/cmdvpn.tar.gz" || die "could not download $url. Is there a branch called $BRANCH?"
+    # GitHub writes the commit at the start of the archive. It becomes the version, so an update can tell what is new.
+    sha=$({ gzip -dc "$TMP/cmdvpn.tar.gz" 2>/dev/null | head -c 1024 | tr '\0' '\n' | sed -n 's/.*comment=\([0-9a-f]\{40\}\).*/\1/p'; } || true)
   fi
   tar -xzf "$TMP/cmdvpn.tar.gz" -C "$SRC" --strip-components=1 --no-same-owner || die "the download is damaged. Try again"
-  [ -f "$SRC/setup.sh" ] && [ -f "$SRC/app/net.js" ] && [ -f "$SRC/app/ui/index.html" ] || die "$what doesn't hold a complete gateway"
+  [ -f "$SRC/setup.sh" ] && [ -f "$SRC/app/net.js" ] && [ -f "$SRC/app/ui/index.html" ] && [ -f "$SRC/install.sh" ] || die "$what doesn't hold a complete gateway"
+  [ -z "${sha:-}" ] || printf "module.exports = '%s %s';\n" "$BRANCH" "${sha:0:12}" > "$SRC/app/version.js"
   ok "Downloaded $what"
+}
+# Finds the gateway's files. If they have to be downloaded, the installer that came with them takes over, because another
+# branch or release can need other steps than this one.
+get_files() { # this script's own arguments, without --branch
+  local code=0
+  if [ -n "${CMDVPN_BRANCH:-}" ]; then # started by the lines below
+    BRANCH=$CMDVPN_BRANCH; valid_branch "$BRANCH" || die "that is not a branch name"
+    beside_me || die "the gateway's files are missing"; return
+  fi
+  if [ -z "$BRANCH${REF:-}" ]; then
+    BRANCH=$(installed_branch); BRANCH=${BRANCH:-main}
+    if beside_me || [ "${1:-}" = --check ]; then return; fi
+  fi
+  BRANCH=${BRANCH:-main}
+  download
+  env -u REF CMDVPN_BRANCH="$BRANCH" bash "$SRC/install.sh" "$@" || code=$?
+  exit "$code"
 }
 fetch() { # a minimal container may only have one of them
   if command -v curl >/dev/null; then curl -fsSL --retry 2 "$1" -o "$2"; else wget -qO "$2" "$1"; fi
@@ -162,6 +191,7 @@ put_app() {
   for f in app/*.js app/ui/*.* app/ui/assets/*.* setup.sh; do
     if [ -n "$CT" ]; then pct push "$CT" "$f" "/opt/vpngw/$f"; else install -m 644 "$f" "/opt/vpngw/$f"; fi
   done
+  run sh -c 'echo "$1" > /opt/vpngw/source' _ "$REPO $BRANCH"
   cd /
 }
 # Passwords are sent on stdin so they never show in the process list.
@@ -195,7 +225,6 @@ update_gateway() {
   run test -f /etc/vpngw-web/auth.json || web=1
   [ -z "$root" ] || ask_root_password
   [ -z "$web" ] || ask_web_password
-  get_files
   step "Updating"
   put_app
   # Packages and Node.js need internet, which the gateway only has while its VPN is up.
@@ -299,7 +328,6 @@ on_host() {
   echo "Network: $IP on $BRIDGE${VLAN:+, VLAN $VLAN}, router $GW"
   echo "This host's own settings are not changed. A Debian 13 template is downloaded to $TEMPLATE_STORAGE if it has none."
   confirm "Create it?"
-  get_files
 
   # Use a Debian 13 template that is already there. Otherwise download one.
   T=$(template)
@@ -434,7 +462,6 @@ in_container() {
   passwd -S root | grep '^root P' >/dev/null || root=1
   [ -z "$root" ] || ask_root_password
   ask_web_password
-  get_files
   step "Installing. This takes a few minutes"
   STARTED=1
   put_app
@@ -448,15 +475,27 @@ in_container() {
 }
 
 main() {
-  local place; place=$(where_am_i)
+  local place args=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --branch=*) BRANCH=${1#*=}; valid_branch "$BRANCH" || die "\"$BRANCH\" is not a branch name";;
+      --branch) die "write it as --branch=dev";;
+      *) args+=("$1");;
+    esac
+    shift
+  done
+  [ -z "$BRANCH" ] || [ -z "${REF:-}" ] || die "use either --branch or REF"
+  set -- ${args[@]+"${args[@]}"}
+  place=$(where_am_i)
   [ "$(id -u)" = 0 ] || die "run this as root"
   trap finish EXIT
   export LC_ALL=C.UTF-8
   case "$place" in
-    host) on_host "$@";;
-    lxc) in_container "$@";;
+    host) [ "${1:-}" != --update ] || ! [[ "${2:-}" =~ ^[1-9][0-9]+$ ]] || CT=$2; get_files "$@"; on_host "$@";;
+    lxc) get_files "$@"; in_container "$@";;
     *) die "this is $place. The gateway installs on a Proxmox host, or in an LXC container on one";;
   esac
 }
 # The whole file is read before anything runs, so a download that is cut off does nothing. Tests load it without running it.
-if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then main "$@" </dev/null; exit; fi
+# With bash -c, the first option lands in $0 unless something is put before it.
+if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then case "$0" in --*) set -- "$0" "$@";; esac; main "$@" </dev/null; exit; fi
