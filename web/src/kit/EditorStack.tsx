@@ -90,7 +90,7 @@ export function EditorWindow({ title, dirty, saving, readOnly, onSave, saveLabel
   const confirm = useConfirm();
   const live = useRef(level);
   live.current = level;
-  useEffect(() => live.current.setTitle(title), [title]);
+  useEffect(() => { live.current.setTitle(title); }, [title]);
   useEffect(() => {
     if (!dirty) return;
     live.current.setGuard(() => confirm({ title: 'Discard changes?', body: 'You have unsaved changes. They will be lost.', confirmLabel: 'Discard changes', danger: true }));

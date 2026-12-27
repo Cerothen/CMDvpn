@@ -153,7 +153,7 @@ function Choice() {
 export function Vpns() {
   const s = useStatus(), editor = useEditor(), [ids, setIds] = useState<string[] | null>(null);
   const known = s.profiles.map((p) => p.id).join();
-  useEffect(() => setIds(null), [known]); // the gateway's own order wins as soon as it is known
+  useEffect(() => { setIds(null); }, [known]); // the gateway's own order wins as soon as it is known
   const best = s.settings.order === 'best', place = (p: Vpn) => { const n = s.ranking.findIndex((r) => r.id === p.id); return n < 0 ? s.profiles.length : n; };
   const list = best ? [...s.profiles].sort((a, b) => place(a) - place(b)) : ids ? ids.flatMap((id) => s.profiles.find((p) => p.id === id) ?? []) : s.profiles;
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 4 } }), useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));

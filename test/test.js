@@ -348,6 +348,11 @@ test('Interface files: the built page in app/ui is complete', async t => {
   const files = [...r.text.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(m => m[1]); A.ok(files.some(f => f.endsWith('.js')) && files.some(f => f.endsWith('.css')));
   for (const f of files) A.equal((await c.req('GET', f)).code, 200, f);
 });
+test('Interface files: no effect hands React a value by accident', () => {
+  // React calls whatever an effect returns when the page changes. A browser that returns a promise from scrollIntoView then breaks the whole page.
+  const src = path.join(__dirname, '../web/src'), bad = fs.readdirSync(src, { recursive: true }).filter(f => /\.tsx?$/.test(f)).filter(f => /use(Layout|Insertion)?Effect\(\s*\(\)\s*=>\s*[^{\s]/.test(fs.readFileSync(path.join(src, f), 'utf8')));
+  A.deepEqual(bad, [], 'write useEffect(() => { ... })');
+});
 test('Interface files: sent from memory, never from outside their folder', async t => {
   const dir = U.temp(); fs.mkdirSync(path.join(dir, 'assets')); fs.writeFileSync(path.join(dir, 'index.html'), '<p>new page'); fs.writeFileSync(path.join(dir, 'assets/a-1.js'), 'let a'); fs.writeFileSync(path.join(dir, 'notes.txt'), 'private');
   process.env.WEB_UI = dir; const { c } = await boot(t); delete process.env.WEB_UI; const get = u => c.req('GET', u);

@@ -11,7 +11,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const dark = useMediaQuery('(prefers-color-scheme: dark)', undefined, { getInitialValueInEffect: false });
   const [chosen, setChosen] = useState(() => localStorage.getItem('theme') ?? ''), [tried, preview] = useState<string | null>(null);
   const th = themeById((tried ?? chosen) || undefined, !!dark), theme = useMemo(() => mantineTheme(th), [th]);
-  useEffect(() => applyThemeVars(th), [th]);
+  useEffect(() => { applyThemeVars(th); }, [th]);
   const api = useMemo(() => ({ chosen, preview, choose: (id: string) => { if (id) localStorage.setItem('theme', id); else localStorage.removeItem('theme'); setChosen(id); preview(null); } }), [chosen]);
   return <Ctx.Provider value={api}><MantineProvider theme={theme} forceColorScheme={th.scheme}>{children}</MantineProvider></Ctx.Provider>;
 }

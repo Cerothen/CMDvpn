@@ -109,7 +109,8 @@ export function PageView() {
   const nav = useNavigate(), topics = useHelp();
   const page = pageById(at.page ?? '');
   // On a phone the tabs scroll sideways: keep the open one in view.
-  useEffect(() => document.querySelector('[role=tab][data-active]')?.scrollIntoView({ block: 'nearest', inline: 'center' }), [at.page, at.tab]);
+  // The braces matter: newer browsers return a promise here, and React would call it as the effect's clean-up.
+  useEffect(() => { void document.querySelector('[role=tab][data-active]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [at.page, at.tab]);
   if (!page) return <Stack align="flex-start"><Title order={2}>Page not found</Title><Button onClick={() => void nav({ to: '/$page', params: { page: 'dashboard' } })}>Open the dashboard</Button></Stack>;
   const tabs = page.tabs ?? [], tab = tabs.find((x) => x.id === at.tab) ?? tabs[0], Body = tab?.render ?? page.render, topic = helpFor(page.id, tab?.id);
   return (

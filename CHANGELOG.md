@@ -5,6 +5,9 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+### Fixed
+- The web page no longer goes blank in newer browsers when you leave a page with tabs or change tabs.
+
 ## v2026.12.27.1729
 
 The first release. CMDvpn sends the devices you choose through a VPN, and blocks them whenever the VPN is down.
