@@ -70,3 +70,6 @@ exports.tester = async ({ cmd, socks }) => {
   if (cmd === 'probe') { const q = quick(socks); return { ...q, dns: q.udp, resolver: q.udp === 'answered' ? exit() : '', v6: 'blocked' }; }
   return {};
 };
+exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
+  container: { kind: 'lxc', unprivileged: true }, tun: flag('no-tun') ? 'missing' : 'ok', wireguard: true, tester: 'ok', guard: true, forward: true, ipv6: false, resolv: true,
+  services: { 'vpngw-net': true, 'vpngw-web': true, 'vpngw-socks': true, 'vpngw-ovpn': true, 'vpngw-test': true } });

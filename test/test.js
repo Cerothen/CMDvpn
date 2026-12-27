@@ -197,7 +197,7 @@ test('Scheduled leak checks, history, health address and data totals', async t =
   await c.call('settings', { ...SET, leakEvery: 1 }); const auto = async () => JSON.parse((await c.call('history')).text).leaks; let l = []; for (let i = 0; i < 120 && !l.length; i++) { await wait(100); l = await auto(); }
   A.ok(l.length && l[0].auto && l[0].ok && !l[0].leak, JSON.stringify(l[0])); A.equal((await c.call('status')).publicIp, '198.51.100.24', 'did not interrupt the VPN'); await c.until(x => !x.busy, 'idle'); noLeaks(d);
   let s = await c.call('status'); const a = s.clients[0]; A.ok(a.up > 0 && a.down === a.up * 8, JSON.stringify(a)); A.equal(s.profiles[0].rx, 734003200); A.equal(s.profiles[1].rx, 0);
-  await c.call('use', { id: s.profiles[1].id }); await c.until(x => x.publicIp === '198.51.100.88', 'second'); s = await c.call('status'); A.deepEqual(s.profiles.map(p => p.rx), [734003200, 734003200], 'counted for the VPN that carried it');
+  await c.call('use', { id: s.profiles[1].id }); s = await c.until(x => x.publicIp === '198.51.100.88' && x.profiles[1].rx, 'second, and counted'); A.deepEqual(s.profiles.map(p => p.rx), [734003200, 734003200], 'counted for the VPN that carried it');
   flag('weak-both'); await c.tests(['none']); h = await get(port + 1, '/health'); A.equal(h.code, 503); A.equal(JSON.parse(h.body).leakTest, 'leak'); A.ok(fs.existsSync(path.join(d, 'LEAKS')), 'the watcher sees a broken firewall too');
   await wait(1500); const kept = JSON.parse(fs.readFileSync(path.join(d, 'totals.json'), 'utf8')); A.ok(kept.clients[id].down >= a.down); A.ok(kept.vpn[s.profiles[0].id].rx >= 734003200);
 });
@@ -208,4 +208,41 @@ test('Totals and history survive a restart, without counting proxy traffic twice
   const life = async (n, want) => { stats(n); const ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); let v; for (let i = 0; i < 60; i++) { await wait(100); v = saved(); if (v && v.up === want) break; } await wait(300); A.deepEqual(saved(), { up: want, down: want * 2 }); await Promise.all(ps.map(p => new Promise(r => { p.on('exit', r); p.kill(); }))); };
   await life(1000, 1000); await life(1000, 1000); await life(1500, 1500); await life(200, 1700); // lower: the proxy itself restarted
   A.equal(JSON.parse(fs.readFileSync(path.join(d, 'history.json'), 'utf8')).leaks[0].t, 5);
+});
+test('Editing: a VPN can be renamed, replaced and reordered, and errors name their field', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await add(c, 'nl', 'ch'); let s = await c.on(); const [nl, ch] = s.profiles.map(p => p.id);
+  const dials = () => fs.readFileSync(path.join(d, 'calls'), 'utf8').split('link add vpn0').length - 1, before = dials();
+  let r = await c.call('editProfile', { id: nl, name: 'Amsterdam' }); A.equal(r.code, 200); A.equal(r.reconnecting, false); A.equal((await c.call('orderProfiles', { ids: [ch, nl] })).code, 200);
+  s = await c.on(); A.deepEqual(s.profiles.map(p => p.name), ['ch', 'Amsterdam']); A.equal(s.current, nl); A.equal(dials(), before, 'neither interrupts the VPN');
+  for (const ids of [[ch], [ch, ch], [ch, 'x'], 'x', undefined]) A.equal((await c.call('orderProfiles', { ids })).code, 400);
+  r = await c.call('editProfile', { id: nl, name: 'Geneva', text: U.wg('ch.example.com') }); A.equal(r.reconnecting, true); await c.until(x => x.publicIp === '198.51.100.88' && !x.busy, 'new file in use');
+  r = await c.call('editProfile', { id: ch, name: 'US', text: OV, user: 'me' }); A.deepEqual([r.code, r.field], [400, 'pass']); r = await c.call('editProfile', { id: ch, name: 'US', text: OV, user: 'me', pass: 'secret-word' }); A.equal(r.reconnecting, false, 'not the one in use');
+  s = await c.call('status'); A.deepEqual([s.profiles[0].type, s.profiles[0].user, s.profiles[0].needsAuth], ['openvpn', 'me', true]); A.ok(!s.text.includes('secret-word')); A.equal((await c.call('editProfile', { id: ch, name: 'US 2' })).code, 200, 'the password is kept');
+  A.equal(JSON.parse(fs.readFileSync(path.join(d, 'config.json'), 'utf8')).profiles[0].pass, 'secret-word');
+  const field = async (n, b) => (await c.call(n, b)).field; A.equal(await field('editProfile', { id: nl, name: '' }), 'name'); A.equal(await field('addProfile', { text: 'x' }), 'text'); A.equal(await field('addClient', { name: 'a', ip: '8.8.8.8' }), 'ip'); A.equal(await field('addClient', { name: 'a', mac: 'x' }), 'mac'); A.equal(await field('addClient', { name: 'a', pass: 'x' }), 'pass');
+  A.equal(await field('settings', { ...SET, lanNets: ['8.8.8.0/24'] }), 'lanNets'); A.equal(await field('settings', { ...SET, speed: { ...SET.speed, slower: 5 } }), 'slower'); A.equal(await field('password', { current: 'no' }), 'current'); A.equal(await field('oidcSave', { enabled: true, issuer: 'http://x' }), 'issuer');
+  // a corrected VPN is tried at once, not after the waiting time
+  flag('dead-203.0.113.10'); await c.until(x => x.state === 'down', 'down'); A.equal((await c.call('editProfile', { id: nl, name: 'NL', text: U.wg('nl.example.com') })).reconnecting, true); await c.until(x => x.publicIp === '198.51.100.24', 'connected with the corrected file'); noLeaks(d);
+});
+test('System: says what is wrong, what it affects and how to fix it', async t => {
+  const { judge } = require('../app/checks'), mock = (process.env.VPNGW_DIR = U.temp(), require('./mock')), f = await mock.facts(), one = (x, o, name) => judge({ ...f, ...x }, o).find(r => r.name === name);
+  A.ok(judge(f).every(r => r.status === 'ok'), JSON.stringify(judge(f).filter(r => r.status !== 'ok')));
+  const tools = { ...f.tools, openvpn: '' }; A.equal(one({ tools }, { types: ['wireguard'] }, 'openvpn').status, 'warn'); const o = one({ tools }, { types: ['openvpn'] }, 'openvpn'); A.equal(o.status, 'bad'); A.match(o.fix.commands[0], /install -y openvpn/);
+  A.match(one({ tun: 'missing' }, { types: ['openvpn'] }, '/dev/net/tun').fix.commands[0], /^pct set CTID --dev0/); A.match(one({ tester: 'not isolated' }, {}, 'Separate test network').fix.commands[0], /nesting=1/);
+  A.equal(one({ tester: 'silent' }, { tests: true }, 'Separate test network').status, 'unknown'); A.equal(one({ guard: false }, {}, 'Kill switch').status, 'bad'); A.equal(one({ services: {} }, {}, 'Web page').status, 'unknown'); A.equal(one({ services: { 'vpngw-web': false } }, {}, 'Web page').status, 'bad');
+  const { c, flag } = await boot(t); A.equal((await c.call('system')).code, 401); await c.call('login', { password: 'demo-password' }); flag('no-tun'); const r = await c.call('system'); A.equal(r.code, 200); A.equal(r.checks.find(x => x.name === '/dev/net/tun').status, 'warn');
+});
+test('Live updates: only for signed-in pages, only on change, and they end with the session', async t => {
+  const { port, c } = await boot(t); A.equal((await c.req('GET', '/api/events')).code, 401); await c.call('login', { password: 'demo-password' });
+  const got = [], open = () => new Promise(ok => { const q = https.get({ host: '127.0.0.1', port, path: '/api/events', rejectUnauthorized: false, headers: { cookie: `vpngw=${c.jar.vpngw}` } }, r => { let b = ''; r.on('data', x => { b += x; const p = b.split('\n\n'); b = p.pop(); for (const e of p) { const m = /^event: (\w+)\ndata: (.*)$/.exec(e); if (m) got.push({ event: m[1], data: JSON.parse(m[2]) }); } }); r.on('end', () => { got.ended = true; }); ok(r); }); q.on('error', () => {}); });
+  const r = await open(); A.equal(r.statusCode, 200); const till = async (f, what) => { for (let i = 0; i < 100 && !f(); i++) await wait(50); A.ok(f(), what); };
+  await till(() => got.length, 'first state'); A.equal(got[0].data.state, 'stopped'); await add(c, 'nl'); await till(() => got.some(g => g.event === 'status' && g.data.state === 'connected'), 'connected'); A.ok(!JSON.stringify(got).includes(U.K), 'keys never reach the browser');
+  await c.call('logout'); await till(() => got.ended, 'closed'); A.equal(got.at(-1).event, 'signedout');
+});
+test('Interface files: sent from memory, never from outside their folder', async t => {
+  const dir = U.temp(); fs.mkdirSync(path.join(dir, 'assets')); fs.writeFileSync(path.join(dir, 'index.html'), '<p>new page'); fs.writeFileSync(path.join(dir, 'assets/a-1.js'), 'let a'); fs.writeFileSync(path.join(dir, 'notes.txt'), 'private');
+  process.env.WEB_UI = dir; const b = boot(t); delete process.env.WEB_UI; const { c } = await b; const get = u => c.req('GET', u);
+  for (const u of ['/', '/vpns', '/settings/network', '/vpns?open=vpn:x']) { const r = await get(u); A.equal(r.code, 200, u); A.match(r.text, /new page/); A.doesNotMatch(r.headers['content-security-policy'], /script-src[^;]*unsafe/); }
+  const js = await get('/assets/a-1.js'); A.equal(js.text, 'let a'); A.match(js.headers['cache-control'], /immutable/);
+  for (const u of ['/notes.txt', '/../auth.json', '/assets/../../auth.json', '/%2e%2e/auth.json', '/api/status', '/assets/none.js', '/oidc/x']) A.equal((await get(u)).code, 404, u); A.equal((await get('/health')).code, 503);
 });

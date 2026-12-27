@@ -1,7 +1,7 @@
 'use strict';
 // HTTPS page and sign-in. Runs as vpngw-web, which cannot touch the network settings or read VPN keys;
 // it can only pass signed-in requests to the controller's socket.
-const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto = require('crypto');
 const DIR = process.env.WEB_DIR || '/etc/vpngw-web', SOCK = process.env.VPNGW_SOCK || '/run/vpngw/control.sock';
 const PORT = Number(process.env.WEB_PORT || 443), HTTP = Number(process.env.WEB_HTTP_PORT || 80), HOST = process.env.WEB_HOST || '0.0.0.0';
 const AUTH = path.join(DIR, 'auth.json'), OIDC = path.join(DIR, 'oidc.json'), oidc = require('./oidc');
@@ -43,19 +43,54 @@ async function oidcPage(q, s) {
     s.end(`<!doctype html><title>Sign-in failed</title><h1>Sign-in failed</h1><p>${esc(e.message)}</p><p><a href="/">Back to the gateway</a></p>`);
   }
 }
+const bad = (field, message) => Object.assign(new Error(message), { field }); // field: where the page shows it
 async function saveOidc(b) {
-  const old = oidcCfg() || {}, t = (v, n = 500) => { if (v !== undefined && (typeof v !== 'string' || v.length > n)) throw new Error('A value is too long'); return (v || '').trim(); }, list = a => (Array.isArray(a) ? a : []).slice(0, 100).map(x => t(x, 200)).filter(Boolean);
+  const old = oidcCfg() || {}, t = (v, field, n = 500) => { if (v !== undefined && (typeof v !== 'string' || v.length > n)) throw bad(field, 'A value is too long'); return (v || '').trim(); }, list = a => (Array.isArray(a) ? a : []).slice(0, 100).map(x => t(x, 'users', 200)).filter(Boolean);
   if (!b.enabled) { if (old.issuer) fs.writeFileSync(OIDC, JSON.stringify({ ...old, enabled: false }), { mode: 0o600 }); await tell({ on: false }); return {}; }
-  const c = { enabled: true, issuer: t(b.issuer), clientId: t(b.clientId), secret: t(b.secret) || old.secret || '', ip: t(b.ip), ca: t(b.ca, 20000), baseUrl: t(b.baseUrl).replace(/\/+$/, ''), users: list(b.users), groups: list(b.groups) };
-  let iss; try { iss = new URL(c.issuer); const base = new URL(c.baseUrl); if (iss.protocol !== 'https:' || base.protocol !== 'https:' || base.pathname !== '/') throw 0; } catch { throw new Error('The issuer and this page\'s address must both start with https://'); }
-  if (!c.clientId || !c.secret) throw new Error('Enter the client ID and secret');
-  if (!c.users.length && !c.groups.length) throw new Error('List at least one user or group. Otherwise anyone with an account at the provider could sign in');
+  const c = { enabled: true, issuer: t(b.issuer, 'issuer'), clientId: t(b.clientId, 'clientId'), secret: t(b.secret, 'secret') || old.secret || '', ip: t(b.ip, 'ip'), ca: t(b.ca, 'ca', 20000), baseUrl: t(b.baseUrl, 'baseUrl').replace(/\/+$/, ''), users: list(b.users), groups: list(b.groups) };
+  let iss; try { iss = new URL(c.issuer); if (iss.protocol !== 'https:') throw 0; } catch { throw bad('issuer', 'The issuer must start with https://'); }
+  try { const base = new URL(c.baseUrl); if (base.protocol !== 'https:' || base.pathname !== '/') throw 0; } catch { throw bad('baseUrl', 'This page\'s address must start with https:// and have nothing after the name'); }
+  if (!c.clientId) throw bad('clientId', 'Enter the client ID');
+  if (!c.secret) throw bad('secret', 'Enter the client secret');
+  if (!c.users.length && !c.groups.length) throw bad('users', 'List at least one user or group. Otherwise anyone with an account at the provider could sign in');
   await tell({ on: true, ip: c.ip, port: Number(iss.port || 443) });
   try { await oidc.discover(c); } catch (e) { await tell(old.enabled ? { on: true, ip: old.ip, port: Number(new URL(old.issuer).port || 443) } : { on: false }); throw e; }
   fs.writeFileSync(OIDC, JSON.stringify(c), { mode: 0o600 }); return {};
 }
-const tell = async o => { const r = await ask('webAccess', JSON.stringify(o)); if (r.code !== 200) throw new Error(r.body.error); };
+const tell = async o => { const r = await ask('webAccess', JSON.stringify(o)); if (r.code !== 200) throw bad('ip', r.body.error); };
 const page = fs.readFileSync(path.join(__dirname, 'index.html'));
+// The built interface, if there is one: read once at start and sent from memory, so a request can never name a file.
+const UI = process.env.WEB_UI || path.join(__dirname, 'ui'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png' };
+const ui = !fs.existsSync(path.join(UI, 'index.html')) ? null : new Map(fs.readdirSync(UI, { recursive: true }).map(f => [f, TYPES[path.extname(f)]]).filter(x => x[1]).map(([f, type]) => {
+  const raw = fs.readFileSync(path.join(UI, f)); return ['/' + f.split(path.sep).join('/'), { raw, type, zip: /^(text|image\/svg)/.test(type) ? zlib.gzipSync(raw) : null }]; }));
+function show(q, s) {
+  const url = q.url.split('?')[0], own = /^\/(api|oidc)(\/|$)/.test(url), f = ui.get(url) || (!own && /^(\/[a-z-]+){0,2}\/?$/.test(url) ? ui.get('/index.html') : null); if (!f) return false;
+  const zip = f.zip && /\bgzip\b/.test(q.headers['accept-encoding'] || '');
+  // Names under /assets/ contain a hash of their contents, so they never change.
+  s.writeHead(200, { 'Content-Type': f.type, 'Cache-Control': url.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-store', Vary: 'Accept-Encoding', ...(zip ? { 'Content-Encoding': 'gzip' } : {}),
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" });
+  s.end(zip ? f.zip : f.raw); return true;
+}
+// Live updates. One look at the controller a second serves every open page, and only changes are sent.
+const watchers = new Set(); let looking = false;
+function watch(q, s) {
+  if (watchers.size >= 50) { s.writeHead(503); return s.end(); }
+  s.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' }); s.write('retry: 3000\n\n');
+  const w = { q, s, last: null, quiet: 0 }; watchers.add(w); s.on('close', () => watchers.delete(w)); if (!looking) look();
+}
+async function look() {
+  looking = true;
+  while (watchers.size) {
+    const r = await ask('status', '{}').catch(() => null), data = r && r.code === 200 ? `event: status\ndata: ${JSON.stringify(r.body)}\n\n` : 'event: offline\ndata: {}\n\n';
+    for (const w of watchers) {
+      let ok = false; try { ok = authed(w.q); } catch { /* no password file: nobody is signed in */ }
+      if (!ok) { w.s.end('event: signedout\ndata: {}\n\n'); watchers.delete(w); continue; }
+      if (w.last !== data) { w.last = data; w.quiet = 0; w.s.write(data); } else if (++w.quiet >= 20) { w.quiet = 0; w.s.write(': still here\n\n'); }
+    }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  looking = false;
+}
 const from = q => (q.socket.remoteAddress || '').replace(/^::ffff:/, '');
 // For uptime monitors: 200 when the VPN is up and the last leak test found no leak, otherwise 503. Needs no sign-in.
 async function health(s) {
@@ -65,8 +100,10 @@ async function health(s) {
 function handle(q, s) {
   const send = (c, o, h = {}) => { s.writeHead(c, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...h }); s.end(JSON.stringify(o)); };
   for (const [k, v] of [['X-Content-Type-Options', 'nosniff'], ['X-Frame-Options', 'DENY'], ['Referrer-Policy', 'no-referrer']]) s.setHeader(k, v);
-  if (q.method === 'GET' && q.url === '/') { s.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" }); return s.end(page); }
+  if (q.method === 'GET' && q.url === '/' && !ui) { s.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" }); return s.end(page); }
   if (q.method === 'GET' && q.url === '/health') return health(s);
+  if (q.method === 'GET' && q.url === '/api/events') return authed(q) ? watch(q, s) : send(401, { error: 'Sign in first' });
+  if (q.method === 'GET' && ui && show(q, s)) return;
   if (q.method === 'GET' && /^\/oidc\/(start|callback)(\?|$)/.test(q.url)) return oidcPage(q, s);
   const m = /^\/api\/(\w+)$/.exec(q.url);
   // Requiring JSON means another website cannot submit a form here.
@@ -87,8 +124,8 @@ function handle(q, s) {
       if (!authed(q)) return send(401, { error: 'Sign in first' });
       if (m[1] === 'logout') { sessions.delete(cookie(q)); return send(200, {}); }
       if (m[1] === 'password') {
-        if (!checkPw(String(b.current || '').slice(0, 200), current())) throw new Error('Current password is wrong');
-        if (typeof b.next !== 'string' || b.next.length < 10 || b.next.length > 200) throw new Error('Use at least 10 characters');
+        if (!checkPw(String(b.current || '').slice(0, 200), current())) throw bad('current', 'Current password is wrong');
+        if (typeof b.next !== 'string' || b.next.length < 10 || b.next.length > 200) throw bad('next', 'Use at least 10 characters');
         fs.writeFileSync(AUTH, JSON.stringify({ password: hashPw(b.next) })); sessions.clear(); return send(200, {});
       }
       if (m[1] === 'oidc') { const { secret, ...c } = oidcCfg() || {}; return send(200, { ...c, hasSecret: !!secret }); }
@@ -96,7 +133,7 @@ function handle(q, s) {
       if (m[1] === 'webAccess') return send(404, { error: 'Not found' });
       b.from = ip; // lets the controller warn before someone locks out their own device
       const r = await ask(m[1], JSON.stringify(b)); send(r.code, r.body);
-    } catch (e) { send(400, { error: e.message }); }
+    } catch (e) { send(400, { error: e.message, field: e.field }); }
   });
 }
 module.exports = { hashPw };

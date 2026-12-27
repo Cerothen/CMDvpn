@@ -2,7 +2,7 @@
 // Controller: owns the tunnel, routes, firewall and saved VPNs. It has no network listener of its own;
 // the web service talks to it over a Unix socket. Runs as vpngw-net with only CAP_NET_ADMIN.
 const http = require('http'), fs = require('fs'), path = require('path'), net = require('net'), crypto = require('crypto');
-const L = require('./lib'), { hashLogin } = require('./socks'), { TEST } = L;
+const L = require('./lib'), checks = require('./checks'), { hashLogin } = require('./socks'), { TEST } = L;
 const MOCK = process.env.VPNGW_MOCK === '1', sys = MOCK ? require('../test/mock') : require('./real');
 const DIR = process.env.VPNGW_DIR || '/etc/vpngw', RUN = process.env.VPNGW_RUN || '/run/vpngw';
 const SOCKS_STATS = process.env.SOCKS_STATS || '/run/vpngw-socks/stats.json', OVPN_STATUS = process.env.OVPN_STATUS || '/run/vpngw-ovpn/status.json';
@@ -406,7 +406,10 @@ async function runTests(which, auto = false) {
 }
 
 // ---- API for the web service
-const str = (v, max = 200) => { if (typeof v !== 'string' || v.length > max || /[\0\r\n]/.test(v)) throw new Error('A value is missing, too long or has invalid characters'); return v.trim(); };
+// "field" names the form field an error belongs to, so the page can show it there.
+const bad = (field, message) => Object.assign(new Error(message), { field });
+const at = (field, fn) => { try { return fn(); } catch (e) { throw e.field ? e : bad(field, e.message); } };
+const str = (v, max = 200, field) => { if (typeof v !== 'string' || v.length > max || /[\0\r\n]/.test(v)) throw bad(field, 'A value is missing, too long or has invalid characters'); return v.trim(); };
 const byId = id => { const i = cfg.profiles.findIndex(p => p.id === id); if (i < 0) throw new Error('Unknown VPN'); return i; };
 const refresh = async () => { info = await lanInfo(); await applyFirewall(); };
 function people(proxy) {
@@ -424,24 +427,33 @@ function people(proxy) {
 }
 // Validates a client. "from" is the address of whoever is asking, set by the web service.
 function checkClient(b, old) {
-  const c = { name: str(b.name || '', 60), ip: str(b.ip || '', 15), mac: str(b.mac || '', 17).toLowerCase().replace(/-/g, ':') };
-  if (!c.name) throw new Error('Give the client a name');
-  if (c.ip && (!net.isIPv4(c.ip) || !inLan(c.ip) || c.ip === info.ip || c.ip === info.router)) throw new Error('The IP address must be another device on your local networks');
-  if (c.mac && (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(c.mac) || parseInt(c.mac.slice(0, 2), 16) & 1 || c.mac === '00:00:00:00:00:00')) throw new Error('The MAC address is not valid');
-  if (c.mac && c.mac === routerMac) throw new Error("That is your router's MAC address. It would match every device behind the router");
-  if (c.mac && c.ip && !onOwnNet(c.ip)) throw new Error("A MAC address only works on the gateway's own network. Leave it blank for this IP");
+  const c = { name: str(b.name || '', 60, 'name'), ip: str(b.ip || '', 15, 'ip'), mac: str(b.mac || '', 17, 'mac').toLowerCase().replace(/-/g, ':') };
+  if (!c.name) throw bad('name', 'Give the client a name');
+  if (c.ip && (!net.isIPv4(c.ip) || !inLan(c.ip) || c.ip === info.ip || c.ip === info.router)) throw bad('ip', 'The IP address must be another device on your local networks');
+  if (c.mac && (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(c.mac) || parseInt(c.mac.slice(0, 2), 16) & 1 || c.mac === '00:00:00:00:00:00')) throw bad('mac', 'The MAC address is not valid');
+  if (c.mac && c.mac === routerMac) throw bad('mac', "That is your router's MAC address. It would match every device behind the router");
+  if (c.mac && c.ip && !onOwnNet(c.ip)) throw bad('mac', "A MAC address only works on the gateway's own network. Leave it blank for this IP");
   for (const o of cfg.clients) if (o !== old) {
-    if (c.ip && o.ip === c.ip) throw new Error(`"${o.name}" already uses that IP address`);
-    if (c.mac && o.mac === c.mac) throw new Error(`"${o.name}" already uses that MAC address`);
+    if (c.ip && o.ip === c.ip) throw bad('ip', `"${o.name}" already uses that IP address`);
+    if (c.mac && o.mac === c.mac) throw bad('mac', `"${o.name}" already uses that MAC address`);
   }
   if (!b.confirmSelf && b.from && (c.ip === b.from || (c.mac && c.mac === neigh.get(b.from)))) throw Object.assign(new Error('That is the device you are using. It would be locked out of this page and SSH'), { self: true });
   return c;
 }
 function checkLogin(b, old) {
-  const user = str(b.user || '', 60), pass = str(b.pass || '', 200);
-  if (user && (user === testLogin.user || cfg.clients.some(c => c !== old && c.user === user))) throw new Error('That proxy username is already used');
-  if (pass && (pass.length < 8 || Buffer.byteLength(pass) > 255)) throw new Error('Use a proxy password of at least 8 characters');
+  const user = str(b.user || '', 60, 'user'), pass = str(b.pass || '', 200, 'pass');
+  if (user && (user === testLogin.user || cfg.clients.some(c => c !== old && c.user === user))) throw bad('user', 'That proxy username is already used');
+  if (pass && (pass.length < 8 || Buffer.byteLength(pass) > 255)) throw bad('pass', 'Use a proxy password of at least 8 characters');
   return { user, pass };
+}
+// A VPN file and its login. A blank file or password means "keep the one it has".
+function checkProfile(b, old = { name: '', text: '', user: '', pass: '' }) {
+  const text = b.text || old.text;
+  if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw bad('text', 'Choose a VPN file first');
+  const c = at('text', () => L.parseVpn(text)), user = b.user === undefined ? old.user : str(b.user, 200, 'user'), pass = str(b.pass || '', 200, 'pass') || old.pass;
+  if (c.needsAuth && !user) throw bad('user', 'This VPN file needs a username and password');
+  if (c.needsAuth && !pass) throw bad('pass', 'This VPN file needs a username and password');
+  return { c, text, user, pass };
 }
 const clientById = id => { const c = cfg.clients.find(x => x.id === id); if (!c) throw new Error('Unknown client'); return c; };
 const applyClients = async () => { save(); writeSocks(); await lock(refresh); };
@@ -453,7 +465,7 @@ const api = {
       lastLeak: hist.leaks[0] ? { t: hist.leaks[0].t, ok: hist.leaks[0].ok, leak: hist.leaks[0].leak } : null,
       speed: { running: speeding, next: cfg.speed.every ? nextSpeed : 0, pending: pending && nameOf(pending.id) ? { name: nameOf(pending.id), at: pending.at } : null },
       lan: info && { ip: info.ip, router: info.router, own: info.own }, ...people(proxy),
-      profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); return { id: p.id, name: p.name, type: c.type, server: c.remotes[0].host, current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ...totals.vpn[p.id] }; }),
+      profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); return { id: p.id, name: p.name, type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ...totals.vpn[p.id] }; }),
       dns: { listen: info ? info.ip : '', upstream: live ? live.dns : '', source: live ? live.source : '', seenAs: st.resolver, bootstrap: bootstrap(), needed: cfg.profiles.some(p => L.parseVpn(p.text).remotes.some(r => !net.isIPv4(r.host))) },
       forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, socks: { ...cfg.socks }, speed: cfg.speed, leakEvery: cfg.leakEvery } };
   },
@@ -466,12 +478,22 @@ const api = {
     speedCheck(false).catch(e => log(e.message)); return {};
   },
   async addProfile(b) {
-    if (typeof b.text !== 'string' || !b.text.trim() || b.text.length > 100000) throw new Error('Choose a VPN file first');
-    const c = L.parseVpn(b.text), name = str(b.name || '', 60) || c.remotes[0].host;
-    if (c.needsAuth && !(b.user && b.pass)) throw new Error('This VPN file needs a username and password');
-    cfg.profiles.push({ id: crypto.randomBytes(6).toString('hex'), name, text: b.text, user: str(b.user || ''), pass: str(b.pass || '') }); save();
+    const { c, ...p } = checkProfile(b), name = str(b.name || '', 60, 'name') || c.remotes[0].host;
+    cfg.profiles.push({ id: crypto.randomBytes(6).toString('hex'), name, ...p }); save();
     if (cfg.profiles.length === 1) { cfg.enabled = true; save(); gen++; later(() => connect(0)); }
     return { warnings: c.warnings };
+  },
+  async editProfile(b) {
+    const old = cfg.profiles[byId(b.id)], { c, ...p } = checkProfile(b, old), name = str(b.name || '', 60, 'name'); if (!name) throw bad('name', 'Give the VPN a name');
+    const again = p.text !== old.text || p.user !== old.user || p.pass !== old.pass; Object.assign(old, p, { name }); save(); log(`VPN "${name}" changed`);
+    if (again) { delete results[b.id]; exits.delete(b.id); }
+    const reconnecting = again && cfg.enabled && (st.current === b.id || st.state === 'down');
+    if (reconnecting) { rounds = 0; gen++; later(() => connect(Math.max(0, cfg.profiles.findIndex(x => x.id === b.id)))); }
+    return { warnings: c.warnings, reconnecting };
+  },
+  async orderProfiles(b) { // the whole list at once. It only changes what is tried next, never the VPN in use
+    const ids = Array.isArray(b.ids) ? b.ids : []; if (ids.length !== cfg.profiles.length || new Set(ids).size !== ids.length) throw new Error('The list of VPNs has changed. Try again');
+    cfg.profiles = ids.map(id => cfg.profiles[byId(id)]); save(); return {};
   },
   async moveProfile(b) { const i = byId(b.id), j = i + (b.up ? -1 : 1); if (j >= 0 && j < cfg.profiles.length) { [cfg.profiles[i], cfg.profiles[j]] = [cfg.profiles[j], cfg.profiles[i]]; save(); } return {}; },
   async removeProfile(b) { const i = byId(b.id), was = st.current === b.id; cfg.profiles.splice(i, 1); exits.delete(b.id); delete totals.vpn[b.id]; dirty = true; save(); if (was) { gen++; later(() => connect(cfg.profiles.length ? i % cfg.profiles.length : 0)); } return {}; },
@@ -495,27 +517,32 @@ const api = {
   async forward(b) {
     if (b.remove !== undefined) cfg.forwards = cfg.forwards.filter((_, i) => i !== b.remove);
     else {
-      if (!['tcp', 'udp'].includes(b.proto) || !L.portOk(b.port) || !L.portOk(b.toPort || b.port)) throw new Error('Choose TCP or UDP and ports from 1 to 65535');
-      if (!clientById(b.client).ip) throw new Error('Port forwarding needs a client with an IP address');
-      if (cfg.forwards.some(f => f.proto === b.proto && f.port === Number(b.port))) throw new Error('That port is already forwarded');
+      if (!['tcp', 'udp'].includes(b.proto) || !L.portOk(b.port)) throw bad('port', 'Choose TCP or UDP and a port from 1 to 65535');
+      if (!L.portOk(b.toPort || b.port)) throw bad('toPort', 'Choose a port from 1 to 65535');
+      if (!at('client', () => clientById(b.client)).ip) throw bad('client', 'Port forwarding needs a client with an IP address');
+      if (cfg.forwards.some(f => f.proto === b.proto && f.port === Number(b.port))) throw bad('port', 'That port is already forwarded');
       if (cfg.forwards.length >= 64) throw new Error('Too many forwarded ports');
       cfg.forwards.push({ proto: b.proto, port: Number(b.port), client: b.client, toPort: Number(b.toPort || b.port) });
     }
     save(); await lock(refresh); return {};
   },
   async settings(b) {
-    const ips = a => (Array.isArray(a) ? a : []).slice(0, 3).map(x => { if (!net.isIPv4(x)) throw new Error(`"${x}" is not an IPv4 address`); return x; });
-    const lanNets = L.cleanLanNets((Array.isArray(b.lanNets) ? b.lanNets : []).slice(0, 32)), dns = ips(b.dns ? [b.dns] : [])[0] || '', bootstrapDns = ips(b.bootstrapDns), homeIp = ips(b.homeIp ? [b.homeIp] : [])[0] || '';
-    if (dns && inLan(dns)) throw new Error('That DNS server is on your local network, so it would look names up outside the VPN. Use one on the internet, or leave it blank');
-    const s = b.socks || {}; if (!L.portOk(s.port) || Number(s.port) < 1024) throw new Error('Choose a proxy port from 1024 to 65535');
-    const whole = (v, lo, hi, what) => { if (v === '' || !Number.isInteger(Number(v)) || v < lo || v > hi) throw new Error(`${what} must be a whole number from ${lo} to ${hi}`); return Number(v); };
-    const speed = b.speed ? { every: whole(b.speed.every, 0, 168, 'Hours between speed tests'), auto: !!b.speed.auto, slower: whole(b.speed.slower, 10, 90, 'The speed difference'), delay: whole(b.speed.delay, 0, 1440, 'The delay') } : cfg.speed;
-    const leakEvery = b.leakEvery === undefined ? cfg.leakEvery : whole(b.leakEvery, 0, 168, 'Hours between leak checks');
+    const ips = (a, field) => (Array.isArray(a) ? a : []).slice(0, 3).map(x => { if (!net.isIPv4(x)) throw bad(field, `"${x}" is not an IPv4 address`); return x; });
+    const lanNets = at('lanNets', () => L.cleanLanNets((Array.isArray(b.lanNets) ? b.lanNets : []).slice(0, 32))), dns = ips(b.dns ? [b.dns] : [], 'dns')[0] || '', bootstrapDns = ips(b.bootstrapDns, 'bootstrapDns'), homeIp = ips(b.homeIp ? [b.homeIp] : [], 'homeIp')[0] || '';
+    if (dns && inLan(dns)) throw bad('dns', 'That DNS server is on your local network, so it would look names up outside the VPN. Use one on the internet, or leave it blank');
+    const s = b.socks || {}; if (!L.portOk(s.port) || Number(s.port) < 1024) throw bad('port', 'Choose a proxy port from 1024 to 65535');
+    const whole = (field, v, lo, hi, what) => { if (v === '' || !Number.isInteger(Number(v)) || v < lo || v > hi) throw bad(field, `${what} must be a whole number from ${lo} to ${hi}`); return Number(v); };
+    const speed = b.speed ? { every: whole('every', b.speed.every, 0, 168, 'Hours between speed tests'), auto: !!b.speed.auto, slower: whole('slower', b.speed.slower, 10, 90, 'The speed difference'), delay: whole('delay', b.speed.delay, 0, 1440, 'The delay') } : cfg.speed;
+    const leakEvery = b.leakEvery === undefined ? cfg.leakEvery : whole('leakEvery', b.leakEvery, 0, 168, 'Hours between leak checks');
     if (speed.every !== cfg.speed.every) nextSpeed = Date.now() + speed.every * 3600 * sys.second;
     const again = JSON.stringify([lanNets, dns]) !== JSON.stringify([cfg.lanNets, cfg.dns]);
     Object.assign(cfg, { lanNets, dns, bootstrapDns, homeIp, speed, leakEvery }); if (!speed.auto) pending = null; cfg.socks.enabled = !!s.enabled; cfg.socks.port = Number(s.port); save();
     if (again && cfg.enabled && cfg.profiles.length) { const i = Math.max(0, cfg.profiles.findIndex(p => p.id === st.current)); gen++; return { reconnecting: true, ...later(() => connect(i)) }; }
     await lock(async () => { await refresh(); writeSocks(); }); return {};
+  },
+  async system() { // tools, container and services, with what to do about each problem
+    const facts = await sys.facts({ wireguard: !!live && live.type === 'wireguard' });
+    return { at: Date.now(), checks: checks.judge(facts, { types: cfg.profiles.map(p => L.parseVpn(p.text).type), tests: tests.running }) };
   },
   async webAccess(b) { // where the web service may connect for OIDC sign-in
     if (!b.on) cfg.webOut = null;
@@ -532,10 +559,10 @@ const api = {
     Object.assign(tests, { running: true, step: 'Starting', list: [] }); return later(() => runTests(which));
   },
 };
-fs.rmSync(MOCK ? path.join(RUN, 'none') : SOCK, { force: true });
+if (!SOCK.startsWith('\\\\')) fs.rmSync(SOCK, { force: true }); // left over from the last run. Windows pipes have no file
 const server = http.createServer((q, s) => { let b = ''; q.on('data', d => { b += d; if (b.length > 400000) q.destroy(); }); q.on('end', async () => {
   const send = (c, o) => { s.writeHead(c, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(o)); };
-  try { const n = q.url.slice(1); if (!Object.hasOwn(api, n)) return send(404, { error: 'Not found' }); send(200, await api[n](JSON.parse(b || '{}'))); } catch (e) { send(e.self ? 409 : 400, { error: e.message }); }
+  try { const n = q.url.slice(1); if (!Object.hasOwn(api, n)) return send(404, { error: 'Not found' }); send(200, await api[n](JSON.parse(b || '{}'))); } catch (e) { send(e.self ? 409 : 400, { error: e.message, field: e.field }); }
 }); });
 server.listen(SOCK, () => { if (!MOCK) { fs.chownSync(SOCK, -1, sys.gid('vpngw-web')); fs.chmodSync(SOCK, 0o660); } });
 process.on('SIGTERM', () => { clearInterval(timer); clearInterval(planner); try { countVpn(); countProxy(); saveTotals(true); } catch { /* counted up to the last save */ } process.exit(0); }); // the firewall stays loaded
