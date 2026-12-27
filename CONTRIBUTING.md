@@ -45,6 +45,9 @@ release under the version of the notes, and no pre-release:
 
 Don't put `[skip actions]` or `[skip ci]` in the last commit before a release, because GitHub then doesn't run it.
 
+To move `main` without a release, do put `[skip ci]` in that last commit. New installs and `update` still get the newest release, not
+`main` itself. The next release then needs a new commit without it.
+
 Each release has the same four files, so their addresses don't change:
 
 | File | Newest full release |
