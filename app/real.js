@@ -1,6 +1,6 @@
 'use strict';
 // Everything the controller does to the actual system, in one place so tests can swap it out.
-const fs = require('fs'), net = require('net'), https = require('https'), http = require('http'), { execFile } = require('child_process');
+const fs = require('fs'), net = require('net'), https = require('https'), http = require('http'), { execFile } = require('child_process'), { webAddress } = require('./speed');
 exports.run = (cmd, args, input) => new Promise((ok, no) => {
   const p = execFile(cmd, args, { timeout: 30000, maxBuffer: 8e6 }, (e, out, err) => e ? no(new Error(`${cmd}: ${(err || e.message).trim().split('\n').pop()}`)) : ok(out));
   if (input !== undefined) p.stdin.end(input);
@@ -29,14 +29,42 @@ exports.setResolv = ip => fs.writeFileSync('/etc/resolv.conf', `nameserver ${ip}
 // Speed tests use curl because it can be tied to one tunnel ("if!vpn1"), whatever the routes say.
 const curl = (dev, args) => new Promise(ok => execFile('curl', ['-q', '-s', '-4', '--interface', `if!${dev}`, ...args], { timeout: 20000 }, (e, out) => ok(out || '')));
 exports.viaIp = async dev => (/^ip=(\S+)/m.exec(await curl(dev, ['--max-time', '6', 'https://1.1.1.1/cdn-cgi/trace'])) || [])[1] || '';
-exports.speed = async (dev, ip) => { // downloads up to 50 MB for up to 10 seconds
-  const before = exports.bytes(dev).rx, t = Date.now();
-  const out = await curl(dev, ['-o', '/dev/null', '--connect-timeout', '5', '--max-time', '10', '--resolve', `speed.cloudflare.com:443:${ip}`, '-w', '%{http_code} %{size_download} %{time_starttransfer} %{time_total} %{time_connect}', 'https://speed.cloudflare.com/__down?bytes=50000000']);
-  const [code, size, first, total, connect] = out.split(' ').map(Number), moved = exports.bytes(dev).rx - before;
-  if (code !== 200 || !(size > 0) || !(total > first)) throw new Error(code && code !== 200 ? `The speed test site refused this VPN (${code})` : 'The speed test download failed');
-  if (moved < size * 0.9) throw new Error('The speed test did not go through this VPN');
-  return { bps: size * 8 / (total - first), all: moved * 8000 / (Date.now() - t), ms: Math.round(connect * 1000) };
-};
+// lookup finds a host's address through the VPN in use. Neither tool may look anything up itself.
+exports.speed = (dev, site, lookup) => (site.kind === 'iperf3' ? iperf3 : download)(dev, site, lookup);
+const through = (dev, size, before) => { const moved = exports.bytes(dev).rx - before; if (moved < size * 0.9) throw new Error('The speed test did not go through this VPN'); return moved; };
+async function download(dev, site, lookup) { // for up to 10 seconds
+  let u = webAddress(site.url);
+  for (let hop = 0; hop < 4; hop++) {
+    const ip = await lookup(u.hostname), before = exports.bytes(dev).rx, t = Date.now(), part = site.whole ? [] : ['-r', `0-${site.size * 1e6 - 1}`];
+    const out = await curl(dev, ['-g', '-o', '/dev/null', '--proto', '=http,https', '--connect-timeout', '5', '--max-time', '10', ...part, '--resolve', `${u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}:${ip}`, '-w', '%{http_code} %{size_download} %{time_starttransfer} %{time_total} %{time_connect} %{redirect_url}', u.href]);
+    const [code, size, first, total, connect] = out.split(' ').map(Number), next = out.split(' ')[5];
+    if (code >= 300 && code < 400 && next) { u = webAddress(next); continue; }
+    if (code !== 200 && code !== 206 || !(size > 0) || !(total > first)) throw new Error(code && code !== 200 && code !== 206 ? `The speed test site refused this VPN (${code})` : 'The speed test download failed');
+    if (size < 1e6 && total < 9) throw new Error('The speed test file is too small to measure with');
+    const moved = through(dev, size, before);
+    return { bps: size * 8 / (total - first), all: moved * 8000 / (Date.now() - t), ms: Math.round(connect * 1000) };
+  }
+  throw new Error('The speed test site keeps sending the test on to another address');
+}
+async function iperf3(dev, site, lookup) {
+  const ip = await lookup(site.host), n = site.portTo - site.port + 1, first = Math.floor(Math.random() * n);
+  for (let i = 0; ; i++) { // one port serves one visitor at a time, so a busy one is not the end
+    const port = site.port + (first + i) % n, before = exports.bytes(dev).rx, t = Date.now();
+    const o = await new Promise(ok => execFile('iperf3', ['-c', ip, '-p', port, '-4', '-R', '-J', '-t', site.secs, '--connect-timeout', '4000', '--bind-dev', dev].map(String), { timeout: (site.secs + 10) * 1000, maxBuffer: 8e6 }, (e, out) => {
+      if (e && e.code === 'ENOENT') return ok({ error: 'iperf3 is not installed. The System page says how to add it', stop: true });
+      try { ok(JSON.parse(out)); } catch { ok({ error: 'no answer' }); }
+    }));
+    const sum = o.end && o.end.sum_received;
+    if (!o.error && sum && sum.bytes > 0) {
+      const moved = through(dev, sum.bytes, before), took = Date.now() - t;
+      const [connect] = (await curl(dev, ['-o', '/dev/null', '--max-time', '5', '-w', '%{time_connect}', 'https://1.1.1.1/cdn-cgi/trace'])).split(' ').map(Number); // iperf3 doesn't say
+      return { bps: sum.bits_per_second, all: moved * 8000 / took, ms: Math.round((connect || 0) * 1000) };
+    }
+    if (o.stop) throw new Error(o.error);
+    if (i + 1 < Math.min(n, 4)) continue;
+    throw new Error(/busy/.test(o.error || '') ? 'The iperf3 server is busy. Try again later' : 'The iperf3 server did not answer');
+  }
+}
 exports.loosePath = dev => { try { fs.writeFileSync(`${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${dev}/rp_filter`, '2'); } catch { /* already loose */ } };
 // What the System page needs to know. Only looks, apart from one test link that is removed again at once.
 let looking = null;
@@ -46,7 +74,7 @@ async function facts({ wireguard }) {
   // Some tools end with an error code after printing their version, so only the text counts.
   const version = (cmd, ...a) => new Promise(ok => execFile(cmd, a, { timeout: 5000 }, (e, out, err) => ok(e && e.code === 'ENOENT' ? '' : `${out}${err}`.trim().split('\n')[0].slice(0, 60) || 'Installed')));
   const works = (...a) => exports.run(...a).then(() => true, () => false);
-  const [nft, ip, wg, openvpn, curl, tcpdump] = await Promise.all([version('nft', '--version'), version('ip', '-V'), version('wg', '--version'), version('openvpn', '--version'), version('curl', '--version'), version('tcpdump', '--version')]);
+  const [nft, ip, wg, openvpn, curl, tcpdump, iperf3] = await Promise.all([version('nft', '--version'), version('ip', '-V'), version('wg', '--version'), version('openvpn', '--version'), version('curl', '--version'), version('tcpdump', '--version'), version('iperf3', '--version')]);
   const link = 'vpncheck'; let wire = wireguard;
   if (!wire && ip) { wire = await works('ip', ['link', 'add', link, 'type', 'wireguard']); if (wire) await works('ip', ['link', 'del', link]); }
   let tun = 'ok'; try { fs.accessSync('/dev/net/tun', fs.constants.R_OK | fs.constants.W_OK); } catch (e) { tun = e.code === 'ENOENT' ? 'missing' : 'denied'; }
@@ -58,7 +86,7 @@ async function facts({ wireguard }) {
     const running = fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).map(p => read(`/proc/${p}/cmdline`).split('\0')).filter(a => /\/node$/.test(a[0])).map(a => a[1]);
     for (const u of Object.keys(require('./checks').SERVICES)) services[u] = running.includes(`/opt/vpngw/app/${{ 'vpngw-test': 'tester' }[u] || u.slice(6)}.js`);
   }
-  return { tools: { nft, ip, wg, openvpn, curl, tcpdump }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
+  return { tools: { nft, ip, wg, openvpn, curl, tcpdump, iperf3 }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
     container: { kind: docker ? 'docker' : read('/run/systemd/container').trim(), unprivileged: !/^\s*0\s+0\s/m.test(read('/proc/self/uid_map')) }, tun, wireguard: wire, tester,
     guard: await works('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']), forward: read('/proc/sys/net/ipv4/ip_forward').trim() === '1',
     ipv6: read('/proc/sys/net/ipv6/conf/all/disable_ipv6').trim() === '0', resolv: docker || fs.existsSync('/etc/.pve-ignore.resolv.conf'), services };

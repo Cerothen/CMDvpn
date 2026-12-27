@@ -22,13 +22,13 @@ exports.bytes = () => ({ rx: 734003200, tx: 52428800 });
 exports.healthy = exports.healthySoon = async () => works();
 exports.publicIp = async () => { if (!works()) throw new Error('timeout'); return { ip: exit(), loc: 'NL' }; };
 const answers = (h, s) => works() && ['example.com', 'cloudflare.com'].includes(h) && !flag('dns-dead') && !flag('dns-' + s[0]) ? ['192.0.2.1'] : [];
-exports.resolver = servers => ({ cancel() { fs.appendFileSync(path.join(D, 'calls'), 'lookups cancelled\n'); }, resolve4: async h => ({ 'nl.example.com': ['203.0.113.9'], 'ch.example.com': ['203.0.113.10'], 'us.example.com': ['203.0.113.11'], 'speed.cloudflare.com': ['192.0.2.50'], 'home.example.com': flag('home-gone') ? [] : ['192.168.1.5', flag('home-moved') ? '198.51.100.24' : '203.0.113.77'], 'inside.example.com': ['192.168.1.5'] })[h] || answers(h, servers), resolve: async () => { if (!works()) throw new Error('x'); return [[exit()]]; } });
+exports.resolver = servers => ({ cancel() { fs.appendFileSync(path.join(D, 'calls'), 'lookups cancelled\n'); }, resolve4: async h => ({ 'nl.example.com': ['203.0.113.9'], 'ch.example.com': ['203.0.113.10'], 'us.example.com': ['203.0.113.11'], 'speed.cloudflare.com': ['192.0.2.50'], 'files.example.net': ['192.0.2.51'], 'speedtest.mtl2.ca.leaseweb.net': ['192.0.2.52'], 'speedtest.ams1.nl.leaseweb.net': ['192.0.2.53'], 'ash-speed.hetzner.com': ['192.0.2.54'], 'fsn1-speed.hetzner.com': ['192.0.2.55'], 'home.example.com': flag('home-gone') ? [] : ['192.168.1.5', flag('home-moved') ? '198.51.100.24' : '203.0.113.77'], 'inside.example.com': ['192.168.1.5'] })[h] || answers(h, servers), resolve: async () => { if (!works()) throw new Error('x'); return [[exit()]]; } });
 exports.setResolv = () => {}; exports.loosePath = () => {};
 const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' }, pause = () => new Promise(r => setTimeout(r, 15));
 const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;
 const at = dev => tun[dev];
 exports.viaIp = async dev => { await pause(); return may(dev) && !flag('dead-' + at(dev)) ? EXIT[at(dev)] : ''; };
-exports.speed = async dev => { const e = at(dev); await pause(); if (!may(dev) || flag('dead-' + e)) throw new Error('The speed test download failed'); const bps = flag('slow-' + e) ? 9e6 : 94e6; return { bps, all: bps, ms: 18 }; };
+exports.speed = async (dev, site, lookup) => { const e = at(dev); await lookup(site.host || new URL(site.url).hostname); fs.appendFileSync(path.join(D, 'calls'), `speed ${dev} ${site.name}\n`); await pause(); if (!may(dev) || flag('dead-' + e)) throw new Error('The speed test download failed'); const bps = flag('slow-' + e) ? 9e6 : site.kind === 'iperf3' ? 188e6 : 94e6; return { bps, all: bps, ms: 18 }; };
 // After every single system change, tries to get client data, client DNS and the gateway's own traffic out past the VPN.
 function audit(after) {
   if (!rules) return;
@@ -90,6 +90,6 @@ exports.tester = async ({ cmd, socks }) => {
   if (cmd === 'probe') { const q = quick(socks); return { ...q, dns: q.udp, resolver: q.udp === 'answered' ? exit() : '', v6: 'blocked' }; }
   return {};
 };
-exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1', tcpdump: 'tcpdump version 4.99.5' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
+exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1', tcpdump: 'tcpdump version 4.99.5', iperf3: flag('no-iperf3') ? '' : 'iperf 3.18' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
   container: { kind: 'lxc', unprivileged: true }, tun: flag('no-tun') ? 'missing' : 'ok', wireguard: true, tester: 'ok', guard: true, forward: true, ipv6: false, resolv: true,
   services: { 'vpngw-net': true, 'vpngw-web': true, 'vpngw-socks': true, 'vpngw-ovpn': true, 'vpngw-test': true, 'vpngw-names': true } });
