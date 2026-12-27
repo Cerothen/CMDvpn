@@ -2,7 +2,7 @@
 // Controller: owns the tunnel, routes, firewall and saved VPNs. It has no network listener of its own;
 // the web service talks to it over a Unix socket. Runs as vpngw-net with only CAP_NET_ADMIN.
 const http = require('http'), fs = require('fs'), path = require('path'), net = require('net'), crypto = require('crypto');
-const L = require('./lib'), access = require('./access'), { allowed } = access, checks = require('./checks'), { hashLogin } = require('./socks'), { createStats, nextAt } = require('./stats'), { vault } = require('./vault'), speedSites = require('./speed'), { TEST } = L;
+const L = require('./lib'), access = require('./access'), { allowed } = access, checks = require('./checks'), { hashLogin } = require('./socks'), { createStats, nextAt } = require('./stats'), { vault } = require('./vault'), speedSites = require('./speed'), { createBackups, same: sameAs } = require('./backups'), { TEST } = L;
 const MOCK = process.env.VPNGW_MOCK === '1', sys = MOCK ? require('../test/mock') : require('./real');
 const DIR = process.env.VPNGW_DIR || '/etc/vpngw', RUN = process.env.VPNGW_RUN || '/run/vpngw';
 const SOCKS_STATS = process.env.SOCKS_STATS || '/run/vpngw-socks/stats.json', OVPN_STATUS = process.env.OVPN_STATUS || '/run/vpngw-ovpn/status.json';
@@ -35,8 +35,11 @@ let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], lo
   ...JSON.parse(fs.readFileSync(CFG, 'utf8')) };
 const safe = vault(), SECRETS = ['text', 'user', 'pass']; // of each VPN and saved login. They are only encrypted in the file
 const each = (list, fn) => list.map(p => ({ ...p, ...Object.fromEntries(SECRETS.filter(k => p[k]).map(k => [k, fn(p[k])])) }));
-try { [cfg.profiles, cfg.logins] = [cfg.profiles, cfg.logins].map(l => each(l, safe.show)); } catch {
-  fs.copyFileSync(CFG, CFG + '.unreadable'); cfg.profiles = []; cfg.logins = []; // another key file may still open it
+// Every secret in the settings goes through here, on its way to a file (hide) and back (show). signOn: a copy of the web service's single sign-on settings, for the backups.
+const coded = fn => c => ({ ...c, profiles: each(c.profiles || [], fn), logins: each(c.logins || [], fn), ...(c.signOn ? { signOn: { ...c.signOn, secret: fn(c.signOn.secret) } } : {}) });
+const hidden = coded(safe.hide), shown = coded(safe.show);
+try { cfg = shown(cfg); } catch {
+  fs.copyFileSync(CFG, CFG + '.unreadable'); cfg.profiles = []; cfg.logins = []; delete cfg.signOn; // another key file may still open it
   log(`The saved VPNs and logins can't be read, because the key file is missing or was replaced. Add them again, or put the old key file back. They are kept in ${CFG}.unreadable`);
 }
 // A saved login can be used by several VPNs. Each keeps a copy, so whatever connects needs to know nothing about it, and an older version that is
@@ -102,7 +105,11 @@ function countNames() {
   }
 }
 const writeNames = () => put(path.join(RUN, 'names.json'), JSON.stringify({ on: cfg.stats.names }), 'vpngw-names');
-const save = () => put(CFG, JSON.stringify({ ...cfg, profiles: each(cfg.profiles, safe.hide), logins: each(cfg.logins, safe.hide) }, null, 1));
+const backups = createBackups(path.join(DIR, 'backups'), { write: put, hide: hidden, show: shown, log, fold: 10 * sys.second });
+// Also keeps a backup, if a setting changed. kind says why, see backups.js. write() alone is for what nobody chose: it goes into the next backup.
+// Otherwise devices that come and go would push out the changes people made.
+const write = () => put(CFG, JSON.stringify(hidden(cfg), null, 1));
+const save = kind => { write(); backups.note(cfg, kind); };
 
 // ---- state
 const st = { state: 'stopped', since: Date.now(), error: '', current: '', publicIp: '', country: '', resolver: '', leaked: 0 };
@@ -160,7 +167,7 @@ async function collect() {
     const s = seen.get(ip) || { mac: '', base: { up: 0, down: 0 }, cur: { up: 0, down: 0 }, last: 0 }; seen.set(ip, s);
     if (mac) s.mac = mac.toLowerCase();
     const known = s.mac && s.mac !== routerMac && onOwnNet(ip) && cfg.clients.find(x => x.ip === ip && !x.mac); // which device it is, for autoApprove()
-    if (known && known.lastMac !== s.mac && allowed(known)) { known.lastMac = s.mac; save(); }
+    if (known && known.lastMac !== s.mac && allowed(known)) { known.lastMac = s.mac; write(); }
     s.last = Math.max(s.last, Date.now() - (600 - (e.expires === undefined ? 600 : e.expires)) * 1000);
     if (name !== 'seen') {
       const b = e.counter ? e.counter.bytes : 0, c = cfg.clients.find(x => matches(x, ip, s.mac)); if (c && counted) count('clients', c.id, name, b >= s.cur[name] ? b - s.cur[name] : b);
@@ -795,7 +802,7 @@ const zoneOk = z => { if (typeof z !== 'string' || !/^[A-Za-z][\w+/-]{1,60}$/.te
 const refresh = async () => { info = await lanInfo(); await applyFirewall(); };
 // A client can't open the web page, so devices that someone manages the gateway from are never approved automatically.
 const isManager = (ip, mac) => cfg.managers.some(m => m === ip || m === mac);
-function noteManager(ip) { const m = neigh.get(ip) || ip; if (!net.isIPv4(ip) || cfg.managers.includes(m)) return; cfg.managers = [m, ...cfg.managers].slice(0, 20); save(); }
+function noteManager(ip) { const m = neigh.get(ip) || ip; if (!net.isIPv4(ip) || cfg.managers.includes(m)) return; cfg.managers = [m, ...cfg.managers].slice(0, 20); write(); }
 async function autoApprove() {
   if (!cfg.autoApprove || !info || tests.running) return; let any = false;
   for (const u of people([]).unknown) {
@@ -806,7 +813,7 @@ async function autoApprove() {
       cfg.clients.push({ id: crypto.randomBytes(6).toString('hex'), ...c, enabled: true, ...newLogin(c.name) }); any = true; log(`Approved "${c.name}" automatically${u.mac ? ` (${u.mac})` : ''}`);
     } catch { /* it stays in the list, for someone to look at */ }
   }
-  if (any) await applyClients();
+  if (any) await applyClients(write);
 }
 function people(proxy) {
   const clients = cfg.clients.map(c => {
@@ -930,7 +937,7 @@ function checkImport(g, o) {
 const sourceById = id => { const x = allSources().find(y => y.id === id); if (!x) throw new Error('That provider is no longer there'); return x; };
 const setSource = id => { cfg.speed = { ...cfg.speed, source: id }; pending = null; soon = 0; testSoon(1); }; // the order of the VPNs needs new results
 const clientById = id => { const c = cfg.clients.find(x => x.id === id); if (!c) throw new Error('Unknown client'); return c; };
-const applyClients = async () => { save(); writeSocks(); await lock(refresh); };
+const applyClients = async (keep = save) => { keep(); writeSocks(); await lock(refresh); };
 const loginView = l => ({ user: l.user, pass: l.plain, address: `${info.ip}:${cfg.socks.port}` });
 const api = {
   async status() {
@@ -959,7 +966,7 @@ const api = {
   async clientStats(b) { const c = clientById(b.id), d = span(b.days); return { ...await stats.client1(c.id, d), hosts: await stats.hosts(d, c.id) }; },
   async names(b) { return stats.hosts(span(b.days)); },
   async clearStats(b) { if (!['names', 'all'].includes(b.what)) throw new Error('Choose what to clear'); stats.clear(b.what); log(b.what === 'names' ? 'Hostname counts cleared' : 'Statistics cleared'); return {}; },
-  async timezone(b) { if (!cfg.timezone && zoneOk(b.zone)) { cfg.timezone = b.zone; useZone(); planSpeed(true); back.due = 0; save(); } return {}; }, // the page offers the browser's, once
+  async timezone(b) { if (!cfg.timezone && zoneOk(b.zone)) { cfg.timezone = b.zone; useZone(); planSpeed(true); back.due = 0; write(); } return {}; }, // the page offers the browser's, once
 
   async speedNow(b) { // id: only this VPN, also one that is switched off. source: another provider, just for this test
     if (speeding) throw new Error('A speed test is already running'); if (tests.running) throw new Error('Wait for the leak test to finish'); if (st.state !== 'connected') throw new Error('Connect a VPN first');
@@ -1040,10 +1047,10 @@ const api = {
   // One switch for every tunnel: the VPN in use, the hot spare and those being tested. It is saved, so a restart changes nothing.
   async connect() {
     if (cfg.enabled) { if (!cfg.profiles.length) throw new Error('Add a VPN first'); if (!usable().length) throw new Error('Switch a VPN on first'); } else log('All VPNs switched on');
-    cfg.enabled = true; save(); rounds = 0; gen++; return later(() => connect(0));
+    cfg.enabled = true; write(); rounds = 0; gen++; return later(() => connect(0));
   },
   async disconnect() {
-    cfg.enabled = false; save(); gen++; epoch++; pending = null; log('All VPNs switched off. Traffic stays blocked');
+    cfg.enabled = false; write(); gen++; epoch++; pending = null; log('All VPNs switched off. Traffic stays blocked');
     later(async () => { if (!cfg.enabled) await disconnect(); }); // cleans up, once whatever is running now has stopped
     for (const r of lookups) r.cancel(); lookups.clear(); countVpn(); for (const dev of TUNNELS) if (sys.iface(dev)) await quiet('ip', ['link', 'del', dev]); // but nobody waits for that
     return {};
@@ -1080,14 +1087,33 @@ const api = {
     if (again && cfg.enabled && usable().length) { const i = Math.max(0, cfg.profiles.findIndex(p => p.id === st.current)); gen++; return { reconnecting: true, ...later(() => connect(i, because || 'start', true)) }; }
     await lock(async () => { await refresh(); writeSocks(); }); if (home.host !== cfg.homeIp) await lookHome(); return {};
   },
-  async exportSettings() { const { webOut, managers, ...gateway } = cfg; return gateway; }, // with VPN keys: the web service asks for the password first
+  async exportSettings() { const { webOut, managers, signOn, ...gateway } = cfg; return gateway; }, // with VPN keys: the web service asks for the password first
   async importSettings(b) {
     if (tests.running) throw new Error('Wait for the leak test to finish');
     info = await lanInfo(); const next = checkImport(b.gateway, { from: b.from, confirmSelf: b.confirmSelf });
-    cfg = { ...cfg, ...next }; save(); rounds = 0; pending = null; for (const k of Object.keys(results)) delete results[k]; exits.clear();
+    cfg = { ...cfg, ...next }; save('import'); rounds = 0; pending = null; for (const k of Object.keys(results)) delete results[k]; exits.clear();
     useZone(); planSpeed(); restart(); benched.clear(); testSoon(1); writeNames(); stats.prune(); watch.next = Date.now(); if (!cfg.leakWatch) Object.assign(watch, { t: 0, ok: true, leak: false, checks: [] });
     log(`Settings imported: ${cfg.profiles.length} VPNs, ${cfg.logins.length} saved logins and ${cfg.clients.length} clients`); gen++;
     return later(() => cfg.enabled && usable().length ? connect(0, 'changed', false) : disconnect());
+  },
+  async backups() { return { list: backups.list(cfg) }; },
+  // Goes back to a backup. It passes the same checks as an imported file, and what it replaces is kept as a backup first. The VPN only reconnects
+  // if something it uses is different. "All VPNs" stays as it is. The answer has the single sign-on settings, for the web service.
+  async rollback(b) {
+    if (tests.running) throw new Error('Wait for the leak test to finish');
+    const { t, gateway } = backups.get(b.id); info = await lanInfo(); const next = checkImport(gateway, { from: b.from, confirmSelf: b.confirmSelf });
+    if (!b.confirmSelf && b.from && inLan(b.from) && !L.cleanLanNets([info.own, ...next.lanNets]).some(n => L.inNet(b.from, n))) throw Object.assign(new Error('The network you are on would lose access to this page'), { self: true });
+    delete next.webOut; delete next.enabled; save('before'); const old = cfg;
+    for (const p of next.profiles) { const was = old.profiles.find(x => x.id === p.id); if (was && signature(was) === signature(p)) { if (was.changed) p.changed = was.changed; } else { p.changed = Date.now(); delete results[p.id]; exits.delete(p.id); } }
+    for (const c of next.clients) { const was = old.clients.find(x => x.id === c.id && x.ip === c.ip && x.mac === c.mac); if (was && was.lastMac) c.lastMac = was.lastMac; } // see autoApprove()
+    cfg = { ...cfg, ...next, ...('signOn' in gateway ? { signOn: gateway.signOn } : {}) }; save('rollback'); log(`Settings rolled back to those of ${new Date(t).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short', hour12: false })}`);
+    rounds = 0; pending = null; soon = 0; useZone(); planSpeed(); restart(); benched.clear(); testSoon(1); writeNames(); stats.prune();
+    if (old.leakWatch !== cfg.leakWatch) { watch.next = Date.now(); if (!cfg.leakWatch) Object.assign(watch, { t: 0, ok: true, leak: false, checks: [] }); }
+    await refresh(); writeSocks(); if (home.host !== cfg.homeIp) lookHome().catch(() => {}); // who has access changes at once, also if a VPN is connecting now
+    const of = c => c.profiles.find(p => p.id === st.current), was = of(old), now = of(cfg), stays = was && now && isOn(now) && signature(was) === signature(now) && sameAs([old.lanNets, old.dns], [cfg.lanNets, cfg.dns]);
+    const reconnecting = cfg.enabled && !(stays && st.state === 'connected');
+    if (reconnecting) { gen++; later(() => connect(Math.max(0, cfg.profiles.indexOf(now)), now ? because || 'start' : 'changed', !!now)); }
+    return { reconnecting, signOn: gateway.signOn };
   },
   async system() { // tools, container and services, with what to do about each problem
     const facts = await sys.facts({ wireguard: !!live && live.type === 'wireguard' });
@@ -1100,8 +1126,10 @@ const api = {
       if (b.ip && (!net.isIPv4(b.ip) || !inLan(b.ip))) throw new Error("The provider's IP must be on your local networks. If it is on another VLAN, add that network under Network first");
       cfg.webOut = { ip: b.ip || '', port: Number(b.port) };
     }
-    save(); await lock(refresh); return {};
+    write(); await lock(refresh); return {};
   },
+  // The web service tells what its single sign-on settings are now. join: it isn't a change of its own, so it belongs to the newest backup.
+  async signOnNow(b) { cfg.signOn = b.signOn || null; if (b.join) { write(); backups.signOn(cfg.signOn); } else save(); return {}; },
   async test(b) {
     if (tests.running) throw new Error('A test is already running');
     const which = (Array.isArray(b.which) ? b.which : []).filter(k => Object.hasOwn(scenario, k)); if (!which.length) throw new Error('Choose a test');
@@ -1115,7 +1143,7 @@ const server = http.createServer((q, s) => { let b = ''; q.on('data', d => { b +
 }); });
 server.listen(SOCK, () => { if (!MOCK) { fs.chownSync(SOCK, -1, sys.gid('vpngw-web')); fs.chmodSync(SOCK, 0o660); } });
 process.on('SIGTERM', () => { clearInterval(timer); clearInterval(planner); clearInterval(doorman); try { clock(); countVpn(); countProxy(); countNames(); stats.sessionEnd('restart'); dirty = true; saveTotals(true); } catch { /* counted up to the last save */ } process.exit(0); }); // the firewall stays loaded
-save();
+if (backups.empty()) save('first'); else write();
 later(async () => {
   for (let i = 0; ; i++) { try { info = await lanInfo(); break; } catch (e) { if (i > 60) throw e; await sleep(2); } }
   await applyFirewall(); if (await routeLock()) log('The lock in the routing was not complete. It is now'); writeSocks(); writeNames(); if (cfg.enabled && usable().length) await connect(0); else await disconnect(); // a tunnel may be left from before

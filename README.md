@@ -254,9 +254,23 @@ down. The web password is still needed for exporting settings.
 Turn on **Include pre-releases** to get those too. Updates are downloaded through the VPN, and connections drop briefly.
 In Docker the page only tells you about new versions. See below for installing them.
 
-## Export and import
+## Backups
 
-**System > Export and import** saves your VPNs, saved logins, clients, schedules, networks and single sign-on in one file, for a new container or as a backup.
+**System > Backups** lists the settings as they were after each change, for the newest 30 changes. **Roll back** first shows what would be
+different, then puts that set back: VPNs, saved logins, clients, networks, single sign-on and the other settings. The settings it replaces are
+kept as a backup too, so you can undo it.
+
+- The VPN only reconnects if its own settings change. Client access changes at once.
+- The web password, statistics and the **All VPNs** switch stay as they are.
+- You are warned if the older settings would lock out the device you are using.
+- Changes within 10 seconds of each other share one backup. Devices that are approved automatically don't get one of their own.
+- What you delete stays in the backups until 30 newer changes push it out. Keys and passwords in them are encrypted.
+
+The backups are in `/etc/vpngw/backups`, so they are lost together with the container. Export a file for that.
+
+### Export and import
+
+**Export settings** on the same page saves your VPNs, saved logins, clients, schedules, networks and single sign-on in one file, for a new container or as a backup.
 Importing replaces everything set up there. The whole file is checked first, so a bad one changes nothing. Statistics, hostnames and
 the web password aren't in it.
 

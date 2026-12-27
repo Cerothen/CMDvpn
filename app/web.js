@@ -65,11 +65,11 @@ function checkOidc(b, old = {}) {
 }
 async function saveOidc(b) {
   const old = oidcCfg() || {}, off = passwordOff();
-  if (!b.enabled) { if (old.issuer) putOidc({ ...old, enabled: false }); await tell({ on: false }); return {}; }
+  if (!b.enabled) { if (old.issuer) putOidc({ ...old, enabled: false }); await tell({ on: false }); await report(); return {}; }
   const c = checkOidc(b, old);
   await tell({ on: true, ip: c.ip, port: Number(new URL(c.issuer).port || 443) });
   try { await oidc.discover(c); } catch (e) { await tell(old.enabled ? { on: true, ip: old.ip, port: Number(new URL(old.issuer).port || 443) } : { on: false }); throw e; }
-  putOidc(c); return { passwordsBack: off && !passwordOff() };
+  putOidc(c); await report(); return { passwordsBack: off && !passwordOff() };
 }
 // Off only from a session that came through OIDC with the present settings, and only while the provider answers.
 async function setPasswords(on, session) {
@@ -80,6 +80,16 @@ async function setPasswords(on, session) {
     fs.writeFileSync(PWOFF, session.oidc, { mode: 0o600 });
   } else passwordOn();
   console.log(`Password sign-in turned ${on ? 'on' : 'off'}`); return {};
+}
+// The controller keeps the settings backups, so it has to know the single sign-on settings too. join: this belongs to what was just saved there.
+const report = async join => { const c = oidcCfg(); if (c && c.issuer && !c.secret) return true; const r = await ask('signOnNow', JSON.stringify({ signOn: c, join })).catch(() => null); return !!r && r.code === 200; }; // without its secret (the key file was replaced) it isn't worth keeping
+// Puts back the single sign-on settings of a backup. If that fails, the present ones stay.
+async function restoreOidc(c) {
+  const now = oidcCfg(); if (c === undefined || (c && now ? print(c) === print(now) : !c && !now)) return '';
+  try {
+    const ok = c && { ...checkOidc(c), enabled: c.enabled === true };
+    await tell(ok && ok.enabled ? { on: true, ip: ok.ip, port: Number(new URL(ok.issuer).port || 443) } : { on: false }); if (ok) putOidc(ok); else dropOidc(); return '';
+  } catch (e) { await report(true); return `Everything but single sign-on was rolled back: ${e.message}`; }
 }
 const tell = async o => { const r = await ask('webAccess', JSON.stringify(o)); if (r.code !== 200) throw bad('ip', r.body.error); };
 // The built interface (source in web/): read once at start and sent from memory, so a request can never name a file.
@@ -181,11 +191,15 @@ function handle(q, s) {
         const f = b.data; if (!f || f.format !== 'cmdvpn-settings') throw new Error('That is not a settings file from this gateway');
         if (f.version !== 1) throw new Error('This file is from a newer version. Update the gateway first');
         const sso = f.signOn && f.signOn.enabled ? checkOidc(f.signOn) : null, r = await ask('importSettings', JSON.stringify({ gateway: f.gateway, from: ip, confirmSelf: b.confirmSelf === true })); if (r.code !== 200) return send(r.code, r.body);
-        if (!sso) { dropOidc(); return send(200, {}); }
+        if (!sso) { dropOidc(); await report(true); return send(200, {}); }
         // The provider isn't asked now, because the VPN is only just reconnecting. A mistake there still leaves the web password.
-        try { await tell({ on: true, ip: sso.ip, port: Number(new URL(sso.issuer).port || 443) }); putOidc(sso); return send(200, {}); } catch (e) { dropOidc(); return send(200, { warning: `Everything but single sign-on was imported: ${e.message}` }); }
+        try { await tell({ on: true, ip: sso.ip, port: Number(new URL(sso.issuer).port || 443) }); putOidc(sso); await report(true); return send(200, {}); } catch (e) { dropOidc(); await report(true); return send(200, { warning: `Everything but single sign-on was imported: ${e.message}` }); }
       }
-      if (['webAccess', 'exportSettings', 'importSettings'].includes(m[1])) return send(404, { error: 'Not found' });
+      if (m[1] === 'rollback') { // the answer has the client secret in it, so it isn't passed on
+        const r = await ask('rollback', JSON.stringify({ id: b.id, from: ip, confirmSelf: b.confirmSelf === true })); if (r.code !== 200) return send(r.code, r.body);
+        return send(200, { reconnecting: r.body.reconnecting, warning: await restoreOidc(r.body.signOn) || undefined });
+      }
+      if (['webAccess', 'exportSettings', 'importSettings', 'signOnNow'].includes(m[1])) return send(404, { error: 'Not found' });
       b.from = ip; // lets the controller warn before someone locks out their own device
       const r = await ask(m[1], JSON.stringify(b)); send(r.code, r.body);
     } catch (e) { send(400, { error: e.message, field: e.field }); }
@@ -194,6 +208,7 @@ function handle(q, s) {
 module.exports = { hashPw };
 if (require.main === module) {
   const web = https.createServer({ key: fs.readFileSync(path.join(DIR, 'key.pem')), cert: fs.readFileSync(path.join(DIR, 'cert.pem')), minVersion: 'TLSv1.2' }, handle);
+  (async () => { while (!await report(true)) await new Promise(r => setTimeout(r, 2000)); })(); // the controller may still be starting
   web.requestTimeout = 100000; web.listen(PORT, HOST, () => console.log(`Web page on port ${PORT}`));
   http.createServer((q, s) => { if (q.method === 'GET' && q.url === '/health') return health(s); const h = /^[A-Za-z0-9.-]+(:\d+)?$/.exec(q.headers.host || ''); s.writeHead(h ? 302 : 400, h ? { Location: `https://${h[0].split(':')[0]}${PORT === 443 ? '' : ':' + PORT}/` } : {}); s.end(); }).listen(HTTP, HOST);
 }

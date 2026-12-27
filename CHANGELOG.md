@@ -16,6 +16,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - **All VPNs** closes every tunnel at once and keeps them closed until you switch it back on. It replaces Disconnect, works during a leak test, and adding a VPN or importing settings no longer turns it back on.
 - Many VPN files can be added at once, with one saved login for all that need one. Files that can't be used, or that you already have, are named and left out.
 - Several VPNs can be selected in the list and deleted at once. If the one in use is among them, the gateway switches to another only once.
+- **System > Backups** keeps the settings after each change, for the newest 30 changes, and can roll back to any of them. It shows what would change first, and a rollback can be undone.
 
 ### Improved
 - The client window says that an IP address or a MAC address is enough, and that a device must match both if you enter both.

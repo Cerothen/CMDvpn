@@ -31,7 +31,7 @@ export const tree: PageGroup[] = [
   ] },
   { id: 'gateway', label: 'Gateway', pages: [
     { id: 'activity', label: 'Activity', icon: IconActivity, render: Activity },
-    { id: 'system', label: 'System', icon: IconServerCog, tabs: [{ id: 'status', label: 'Status', render: System }, { id: 'updates', label: 'Updates', render: Updates }, { id: 'backup', label: 'Export and import', render: Backup }] },
+    { id: 'system', label: 'System', icon: IconServerCog, tabs: [{ id: 'status', label: 'Status', render: System }, { id: 'updates', label: 'Updates', render: Updates }, { id: 'backup', label: 'Backups', render: Backup }] },
     { id: 'settings', label: 'Settings', icon: IconSettings, tabs: [
       { id: 'network', label: 'Network', render: Network }, { id: 'dns', label: 'DNS', render: Dns }, { id: 'proxy', label: 'SOCKS5 proxy', render: Proxy },
       { id: 'ports', label: 'Port forwarding', render: Ports }, { id: 'statistics', label: 'Statistics', render: Statistics }, { id: 'sso', label: 'Single sign-on', render: Sso }, { id: 'password', label: 'Password', render: Password }] },

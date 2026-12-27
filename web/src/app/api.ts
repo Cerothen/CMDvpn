@@ -46,6 +46,8 @@ export interface Updates {
   version: string; docker: boolean; pre: boolean; running: boolean; step: string; at: number; lines: string[]; installed: boolean; error: string;
   found: { version: string; newer: boolean; prerelease: boolean; notes: string } | null;
 }
+/** One automatic backup of the settings. what: the change that led to it. changes: what is different from now. */
+export interface SavedSet { id: number; t: number; kind: 'first' | 'change' | 'before' | 'rollback' | 'import'; what: string[]; readable: boolean; vpns: number; clients: number; changes: string[] }
 export interface Login { user: string; pass: string; address: string }
 export interface Oidc { enabled?: boolean; issuer?: string; baseUrl?: string; clientId?: string; users?: string[]; groups?: string[]; ip?: string; ca?: string; hasSecret?: boolean; passwords: boolean; viaSso: boolean }
 
