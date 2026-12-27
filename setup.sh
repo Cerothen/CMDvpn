@@ -233,7 +233,12 @@ const ask = (n, b = {}) => new Promise((ok, no) => { const r = http.request({ so
 })().catch(e => { console.error(e.message); process.exit(1); });
 J
 C
-chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-unlock
+cat > /usr/local/sbin/vpngw-update <<'C'
+#!/bin/sh
+# Updates the gateway to the newest release. Only one can run at a time. See vpngw-update --help.
+exec flock -n -E 75 /run/vpngw-update.lock /usr/local/bin/node /opt/vpngw/app/update.js "$@"
+C
+chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
 
 # First-run settings, and moving over an earlier version's.
 if [ ! -f /etc/vpngw/config.json ]; then

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Builds the files of a release into dist/. GitHub runs it for every release. To try it: bash build.sh
+#   cmdvpn.tar.gz   everything needed to install or update, in a folder named cmdvpn
+#   install.sh      the installer on its own
+#   SHA256SUMS      checksums of both
+# Options (environment): VERSION (default: dev), OUT (default: dist)
+set -euo pipefail
+cd "$(dirname "$0")"
+VERSION=${VERSION:-dev} OUT=${OUT:-dist}
+stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
+mkdir -p "$OUT" "$stage/cmdvpn"
+# Only files that are in the repository, so nothing private or left over gets in.
+git ls-files -z -- app install.sh setup.sh README.md | tar --null -T - -c | tar -x -C "$stage/cmdvpn"
+printf "module.exports = '%s';\n" "$VERSION" > "$stage/cmdvpn/app/version.js"
+tar -C "$stage" --owner=0 --group=0 --sort=name -czf "$OUT/cmdvpn.tar.gz" cmdvpn
+cp install.sh "$OUT/install.sh"
+(cd "$OUT" && sha256sum cmdvpn.tar.gz install.sh > SHA256SUMS)
+echo "Built version $VERSION in $OUT"

@@ -1,0 +1,20 @@
+name: Release (main)
+
+# Fast-forwarding main to dev publishes a full release. release.yml picks the version and notes.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      stable: true

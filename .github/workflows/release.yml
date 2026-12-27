@@ -1,0 +1,81 @@
+name: Release
+
+# Versions are dates: vYYYY.MM.DD.HHmm (UTC), such as v2026.12.27.1430. See CONTRIBUTING.md.
+# - Pre-release: push docs/releases/<tag>.md to dev. The workflow creates the tag and the release.
+#   Pushing a v* tag, or running this by hand with a tag, also publishes a pre-release.
+# - Full release: fast-forward main to dev. release-main.yml then calls this with stable: true.
+# - Dry run: run this by hand without a tag. The files are kept with the run for 3 days.
+# Every release has cmdvpn.tar.gz, install.sh and SHA256SUMS, always under those names.
+
+on:
+  push:
+    tags: ["v*"]
+    # Other pushes to dev don't run this.
+    branches: [dev]
+    paths: ["docs/releases/**"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish as a pre-release, such as v2026.12.27.1430. Empty = dry run"
+        required: false
+  workflow_call:
+    inputs:
+      stable:
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    name: Decide what to release
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.p.outputs.run }}
+      publish: ${{ steps.p.outputs.publish }}
+      prerelease: ${{ steps.p.outputs.prerelease }}
+      tag: ${{ steps.p.outputs.tag }}
+      notes: ${{ steps.p.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: p
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          STABLE: ${{ inputs.stable }}
+        run: bash .github/scripts/plan-release.sh | tee -a "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Build and publish
+    needs: [plan, ci]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      NOTES: ${{ needs.plan.outputs.notes }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: VERSION="${TAG#v}" bash build.sh
+      - name: Keep the files of a dry run
+        if: needs.plan.outputs.publish != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cmdvpn
+          path: dist/*
+          retention-days: 3
+      - name: Create the GitHub release
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish-release.sh
