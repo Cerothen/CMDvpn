@@ -124,7 +124,7 @@ function client(port) {
 }
 async function boot(t, before = () => {}) {
   const d = U.temp(); before(d); const port = await U.ports(), ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
-  for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0)) break; await wait(100); }
+  for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0) && await U.controllerUp(d)) break; await wait(100); }
   const flag = (n, on = true) => on ? fs.writeFileSync(path.join(d, n), '') : fs.rmSync(path.join(d, n)); return { d, port, c, flag, ps };
 }
 const add = async (c, ...hosts) => { for (const h of hosts) A.equal((await c.call('addProfile', { name: h, text: U.wg(h + '.example.com') })).code, 200); };
