@@ -5,6 +5,8 @@ t=$(mktemp -d); fail=0; i=0; pids=()
 for g in '^(VPN files|DNS|Second|Clients|Web|Leak judge|OIDC)' '^Kill switch' '^(SOCKS5|OpenVPN)' '^Gateway' '^Leak tests' '^Speed' '^Scheduled' '^Totals' '^(Editing|System|Live|Interface)'; do
   i=$((i+1)); node --test --test-reporter=spec --test-name-pattern="$g" test/test.js > "$t/$i" 2>&1 & pids+=($!)
 done
+bash test/install.sh > "$t/install.out" 2>&1 & pids+=($!)
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
-cat "$t"/* | grep -E '^(✔|✖)|Assertion|Error' | cut -c1-${WIDTH:-400}
-echo "passed: $(cat "$t"/* | grep -c '^✔')  expected: $(grep -c "^test('" test/test.js)"; rm -rf "$t"; exit $fail
+cat "$t"/[0-9]* | grep -E '^(✔|✖)|Assertion|Error' | cut -c1-${WIDTH:-400}
+grep -vE '^✔' "$t/install.out"
+echo "passed: $(cat "$t"/[0-9]* | grep -c '^✔')  expected: $(grep -c "^test('" test/test.js)"; rm -rf "$t"; exit $fail

@@ -6,7 +6,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 if [ "${1:-}" != --offline ]; then
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl xz-utils openssh-server unattended-upgrades >/dev/null
+  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl xz-utils libatomic1 openssh-server unattended-upgrades >/dev/null
   # Node.js LTS through nvm. It lives in /opt because the service users cannot read /root.
   NVM_VERSION=v0.42.0
   export NVM_DIR=/opt/nvm

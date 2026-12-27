@@ -9,14 +9,48 @@ A small Debian 13 container that sends chosen devices' internet traffic through 
 
 ## Install
 
-Copy this folder to a Proxmox host. There, as root:
+### On a Proxmox host
 
-    bash install.sh
+In the host's shell, as root:
 
-It doesn't change the host's own settings. It downloads a Debian 13 template if you have none, creates the container and
-does the rest inside it.
+    bash -c "$(curl -fsSL https://raw.githubusercontent.com/Cerothen/CMDvpn/main/install.sh)"
 
-It asks for an ID, a fixed IP, VLAN, storage, a root password for SSH and a password for the web page.
+It creates an unprivileged Debian 13 container and does the rest inside it. **Default** asks for a fixed IP, your router's
+IP, a root password for SSH and a password for the web page. **Advanced** also asks for the ID, name, bridge, VLAN and storage.
+
+It doesn't change the host's own settings. It downloads a Debian 13 template if you have none.
+
+### In a container you made yourself
+
+Run the same command in the container's console. If `curl` is missing there, use `wget`:
+
+    bash -c "$(wget -qO- https://raw.githubusercontent.com/Cerothen/CMDvpn/main/install.sh)"
+
+It recognises that it is in an LXC container and first checks that everything needed is set up. It shows how to fix
+anything that is missing, and changes nothing until you agree. To only run the checks, put `_ --check` after the command.
+
+Use a new container that does nothing else, because the gateway's firewall takes it over. It needs:
+
+- Debian 13 and a fixed IP on `eth0`, preferably unprivileged, with 512 MB of memory and a 4 GB disk
+- Nesting: `pct set CTID --features nesting=1`
+- `/dev/net/tun`, for OpenVPN: `pct set CTID --dev0 /dev/net/tun,mode=0666`
+
+Restart the container after changing either. Also set it to start at boot, which the host installer does for you.
+
+It won't install on anything else, such as a virtual machine or in Docker.
+
+### Without questions, or another version
+
+Every question can be answered beforehand. These go in front of the command:
+
+    YES=1 IP=192.168.1.60/24 GW=192.168.1.1 ROOT_PASSWORD=... WEB_PASSWORD=...
+
+The others are `CTID`, `NAME`, `BRIDGE`, `VLAN`, `STORAGE` and `TEMPLATE_STORAGE`. `REF=v2026.12.27.1430` installs that release,
+and `REF=dev` the development version. For that one, also use `dev` instead of `main` in the address. You can also copy this
+folder to the host or container and run `bash install.sh`.
+
+### First steps
+
 Your browser warns about the certificate because the gateway made its own.
 
 Then, on the web page:
@@ -114,19 +148,21 @@ At your provider, create a client with the redirect URL shown under **Settings >
 
 ## Maintenance
 
-On the Proxmox host:
-
-    bash install.sh --update CTID                     # update everything, keeping settings
-    pct exec CTID -- passwd root                      # change the SSH password
-    pct exec CTID -- journalctl -u 'vpngw-*' -n 50    # logs
-
 Inside the container:
 
+    vpngw-update                # install the newest release. The VPN must be connected
+    vpngw-update --check        # only say whether there is one. See --help for more
     vpngw-password              # set a new web password
     vpngw-unlock IP-or-name     # remove a client, if you locked your own device out
 
-Debian security updates install by themselves while the VPN is connected. Node.js and the gateway itself are updated by
-`--update`, which skips anything that needs internet if the VPN is down.
+On the Proxmox host:
+
+    bash -c "$(curl -fsSL https://raw.githubusercontent.com/Cerothen/CMDvpn/main/install.sh)" _ --update CTID
+    pct exec CTID -- passwd root                      # change the SSH password
+    pct exec CTID -- journalctl -u 'vpngw-*' -n 50    # logs
+
+Updates keep your settings. Connections drop briefly. Updating from the host also works while the VPN is down, but then
+leaves out Node.js and packages. Debian security updates install by themselves while the VPN is connected.
 
 **Updating from the first version:** every device is blocked until you make it a client. The page moves to HTTPS.
 
