@@ -108,6 +108,10 @@ then anything on your local networks can use the VPN. To keep one device out, sw
 | Neither | Proxy only, from any local device that has the login |
 
 - The switch beside a client turns its gateway and proxy access on or off together, and cuts open connections.
+- **Temporary access:** choose how long when you approve a device, or set **Access ends** in the client's window. The client stays in the list afterwards, so you can let it in again.
+- **Hours:** with **Only at certain hours**, a client has access on the days and at the times you choose, in the gateway's time zone.
+- When access ends, open connections are cut within a few seconds, and automatic approval doesn't let the device back in. A device that also hides
+  behind a new, random MAC address looks like a new one, so don't combine automatic approval with devices you want to keep out.
 - A client with an IP or MAC can't open the gateway's web page or SSH, even while switched off.
 - That block can't cover proxy-only clients, because they have no fixed address. The page marks them.
 - MAC addresses only work for devices on the gateway's own network, not behind a router.

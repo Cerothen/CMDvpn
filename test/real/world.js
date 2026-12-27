@@ -160,7 +160,12 @@ const scenarios = {
     await start({ ...await openvpn(1, { host: 'vpn1.test' }), pass: 'wrong' }, await openvpn(2, { proto: 'tcp' })); let s = await on(2);
     check('OpenVPN: a wrong password is named as the reason', /password/.test(s.profiles[0].result.error), s.profiles[0].result); await working('OpenVPN over TCP', 2);
     await must('addLogin', { name: 'Provider', user: 'user', pass: 'right', vpns: s.profiles.map(p => p.id) }); await use(0); await working('OpenVPN over UDP, with a saved login', 1);
-    check('OpenVPN: commands in the file did not run', !(await inside('ls /tmp')).includes('evil')); await builtIn('current', 'drop', 'switching', 'none'); await caught();
+    check('OpenVPN: commands in the file did not run', !(await inside('ls /tmp')).includes('evil')); await builtIn('current', 'drop', 'switching', 'none');
+    const c = (await must('status')).clients[0], ends = until => must('editClient', { id: c.id, name: c.name, ip: c.ip, user: c.user, until }); await ends(Date.now() + 12000); await must('test', { which: ['drop', 'switching'] }); await sleep(10500);
+    await cut('Access ended during a leak test', 3); await settled('the leak tests', x => !x.tests.running && !x.busy, 150); await ends(0); await working('Access given again', 1);
+    await must('test', { which: ['switching', 'drop'] }); await sleep(3000); await must('disconnect'); check('All VPNs off during a leak test: every tunnel is gone at once', !/vpn[012x]/.test(await inside('ip -br link'))); await cut('All VPNs off', 8);
+    await settled('everything to stop', x => x.state === 'stopped' && !x.busy && !x.tests.running); check('All VPNs off: OpenVPN is gone too', !(await inside('pgrep -x openvpn || true')).trim()); await inside('systemctl restart vpngw-net'); await cut('All VPNs off, and the controller restarted', 6);
+    check('All VPNs off: still off after the restart', !/vpn[012x]/.test(await inside('ip -br link')) && !(await must('status')).enabled); await must('connect'); await on(1); await working('All VPNs on again', 1); await caught();
   },
   async failover() {
     await start(await wireguard(1), await openvpn(2), await wireguard(3)); await on(1); await working('First', 1);

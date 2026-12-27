@@ -57,7 +57,7 @@ function FirstSteps({ s }: { s: Status }) {
 
 export function Dashboard() {
   const s = useStatus(), nav = useNavigate();
-  const vpn = s.profiles.find((p) => p.current), active = s.clients.filter((c) => c.enabled).length;
+  const vpn = s.profiles.find((p) => p.current), active = s.clients.filter((c) => c.access.open).length;
   return (
     <Stack>
       <Warnings s={s} />
@@ -84,7 +84,7 @@ export function Dashboard() {
       </Card>
       <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }}>
         <Tile label="VPNs" value={s.profiles.length} sub={plural(s.profiles.filter((p) => p.result && !p.result.ok).length, 'failed at the last try', 'failed at the last try')} page="vpns" />
-        <Tile label="Clients" value={s.clients.length} sub={`${active} switched on`} page="clients" />
+        <Tile label="Clients" value={s.clients.length} sub={`${active} with access now`} page="clients" />
         <Tile label="Last leak test" value={leakWord(s.lastLeak)} sub={s.lastLeak ? ago(s.lastLeak.t) : 'Run one before using the gateway'} page="checks" tab="leaks" />
         <Tile label="Leak watch" value={!s.settings.leakWatch ? 'Off' : !s.watch.t ? 'Not yet' : s.watch.leak ? 'Leak' : s.watch.ok ? 'No leaks' : 'Problem'} sub={!s.settings.leakWatch ? 'Turn it on under Checks, Schedule' : s.watch.t ? `Looked ${ago(s.watch.t).toLowerCase()}` : 'Looks soon after the gateway starts'} page="checks" tab="leaks" />
       </SimpleGrid>

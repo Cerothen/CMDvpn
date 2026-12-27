@@ -1,6 +1,7 @@
-import { Badge, Button, Card, Group, PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { Badge, Button, Card, Group, NativeSelect, PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { AccessFields, accessText, LONGER } from './Access';
 import { api, ApiError, refresh, useStatus, type Client, type Login, type Unknown } from '../app/api';
 import { ago, size } from '../app/format';
 import { useShowLogin } from '../app/ProxyLogin';
@@ -43,11 +44,13 @@ function matchText(ip: string, mac: string) {
 
 function ClientEditor({ id, onClose }: EditorProps) {
   const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), confirm = useConfirm(), remove = useRemove();
-  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true }, {
+  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, until: old?.until ?? 0, hours: old?.hours ?? [] }, {
     name: (d) => (d.name.trim() ? '' : 'Give the client a name.'),
     ip: (d) => (!d.ip.trim() || IP.test(d.ip.trim()) ? '' : 'Enter an IP address such as 192.168.1.50.'),
     mac: (d) => (!d.mac.trim() || MAC.test(d.mac.trim()) ? '' : 'Enter a MAC address such as aa:bb:cc:dd:ee:ff.'),
     pass: (d) => (!d.pass || d.pass.length >= 8 ? '' : 'Use at least 8 characters for the proxy password, or leave it blank.'),
+    until: (d) => (!d.until || d.until === old?.until || d.until > Date.now() ? '' : 'Choose a time in the future for the end of its access, or leave it blank.'),
+    hours: (d) => (d.hours.some((h) => !h.days.length) ? 'Choose at least one day for each line of hours.' : d.hours.some((h) => !h.from || !h.to) ? 'Enter both times for each line of hours.' : ''),
   });
   const save = async () => {
     let login: Login | undefined;
@@ -74,6 +77,7 @@ function ClientEditor({ id, onClose }: EditorProps) {
           {old ? <div><Text size="sm" fw={500}>Proxy password</Text><Button variant="light" onClick={() => void renew()}>Make new password</Button></div>
             : <PasswordInput label="Proxy password" autoComplete="new-password" placeholder="Made for you" {...f.text('pass')} />}
         </SimpleGrid>
+        <AccessFields until={f.d.until} hours={f.d.hours} set={f.set} errors={f.errors} zone={s.settings.timezone} />
         <Switch label="Count the hostnames it looks up" description={!s.settings.stats.names ? 'Counting is off for every client, under Settings, Statistics.' : old?.names && !f.d.names ? 'Saving deletes the ones already counted for this client.' : undefined} checked={f.d.names} onChange={(e) => f.set({ names: e.currentTarget.checked })} />
       </Stack>
     </EditorWindow>
@@ -82,11 +86,11 @@ function ClientEditor({ id, onClose }: EditorProps) {
 registerEditor('client', ClientEditor);
 
 function Waiting({ u }: { u: Unknown }) {
-  const [name, setName] = useState(''), [busy, setBusy] = useState(false), guarded = useGuarded(), show = useShowLogin();
+  const [name, setName] = useState(''), [long, setLong] = useState('0'), [busy, setBusy] = useState(false), guarded = useGuarded(), show = useShowLogin();
   const approve = async () => {
     setBusy(true);
     let no = false;
-    await act(async () => { try { const r = await guarded<{ login: Login }>('approve', { ip: u.ip, name: name.trim() }); await refresh(); show(r.login); } catch (e) { if (e instanceof Cancelled) no = true; else throw e; } });
+    await act(async () => { try { const r = await guarded<{ login: Login }>('approve', { ip: u.ip, name: name.trim(), until: Number(long) ? Date.now() + Number(long) : 0 }); await refresh(); show(r.login); } catch (e) { if (e instanceof Cancelled) no = true; else throw e; } });
     if (no) setName(name);
     setBusy(false);
   };
@@ -95,7 +99,7 @@ function Waiting({ u }: { u: Unknown }) {
       <Text size="sm">{[u.ip, u.mac || 'behind the router', `last tried ${ago(u.last).toLowerCase()}`].join(' · ')}</Text>
       {u.self && <Text size="sm" c="dimmed">This page was opened from this device. As a client it can't open it.</Text>}
       {u.clash ? <Text size="sm" c="dimmed">Uses the IP address of "{u.clash}" with a different MAC address</Text> : (
-        <Group gap="xs" wrap="nowrap"><TextInput size="xs" aria-label={`Name for ${u.ip}`} placeholder="Name, such as TV" maxLength={60} value={name} onChange={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') void approve(); }} /><Button size="compact-sm" loading={busy} onClick={() => void approve()}>Approve</Button></Group>
+        <Group gap="xs"><TextInput size="xs" aria-label={`Name for ${u.ip}`} placeholder="Name, such as TV" maxLength={60} value={name} onChange={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') void approve(); }} /><NativeSelect size="xs" aria-label={`How long ${u.ip} gets access`} data={[{ value: '0', label: 'No end' }, ...LONGER.map(([ms, label]) => ({ value: String(ms), label: `For ${label}` }))]} value={long} onChange={(e) => setLong(e.currentTarget.value)} /><Button size="compact-sm" loading={busy} onClick={() => void approve()}>Approve</Button></Group>
       )}
     </Group>
   );
@@ -124,8 +128,12 @@ function AutoApprove() {
 }
 
 export function Clients() {
-  const s = useStatus(), editor = useEditor(), remove = useRemove();
-  const turn = (list: Client[], on: boolean) => act(async () => { try { for (const c of list) await api('enableClient', { id: c.id, on }); } finally { await refresh(); } });
+  const s = useStatus(), editor = useEditor(), remove = useRemove(), confirm = useConfirm();
+  const turn = async (list: Client[], on: boolean) => {
+    const over = on ? list.filter((c) => c.access.why === 'ended' || (c.until && c.until <= Date.now())) : [];
+    if (over.length && !(await confirm({ title: over.length === 1 ? `Give "${over[0].name}" access again?` : `Give ${over.length} clients access again?`, body: `Temporary access has ended for: ${over.map((c) => c.name).join(', ')}. Switching on gives access with no end. To set a new end, open the client instead.`, confirmLabel: 'Switch on' }))) return;
+    await act(async () => { try { for (const c of list) await api('enableClient', { id: c.id, on }); } finally { await refresh(); } });
+  };
   return (
     <Stack>
       <Group justify="space-between"><Text size="sm" c="dimmed">Only these can use the VPN.</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('client', null)}>New client</Button></Group>
@@ -135,8 +143,8 @@ export function Clients() {
         bulk={[{ label: 'Switch on', onClick: (c) => void turn(c, true) }, { label: 'Switch off', onClick: (c) => void turn(c, false) }]}
         actions={[{ label: 'Statistics', onClick: (c) => editor.open('clientstats', c.id) }, { label: 'Delete', color: 'red', onClick: (c) => void remove([c]) }]}
         columns={[
-          { key: 'name', title: 'Name', card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={!c.ip && c.at.length ? `Now at ${c.at.join(', ')}` : undefined}>{c.name}</Two> },
-          { key: 'on', title: 'Access', card: 'badge', filter: 'select', value: (c) => (c.enabled ? 'On' : 'Off'), render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled} aria-label={`Allow ${c.name}`} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
+          { key: 'name', title: 'Name', card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={[accessText(c), !c.ip && c.at.length ? `Now at ${c.at.join(', ')}` : ''].filter(Boolean).join(' · ')}>{c.name}</Two> },
+          { key: 'on', title: 'Access', card: 'badge', filter: 'select', value: (c) => ({ '': 'On', off: 'Off', ended: 'Ended', hours: 'Outside its hours' })[c.access.why], render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled && c.access.why !== 'ended'} aria-label={`Allow ${c.name}`} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
           { key: 'match', title: 'Known by', card: 'line', filter: 'text', value: (c) => [c.ip, c.mac].filter(Boolean).join(' ') || 'Proxy only', render: (c) => (c.ip || c.mac ? <Two sub={c.ip && c.mac}>{c.ip || c.mac}</Two> : <Badge variant="light" color="gray" size="sm" tt="none">Proxy only</Badge>) },
           { key: 'user', title: 'Proxy username', value: (c) => c.user, render: (c) => <Two sub={c.open ? `${c.open} open` : undefined}>{c.user}</Two> },
           { key: 'last', title: 'Last active', card: 'line', value: (c) => c.last, render: (c) => ago(c.last) },

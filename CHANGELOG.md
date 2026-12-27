@@ -11,7 +11,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - Speed test providers: choose among built-in ones, or add your own file address or iperf3 server under **Checks > Speed test providers**. The results of the main one decide which VPN is best.
 - Speed tests of a single VPN, from its menu or under **Checks > Speed tests**, with any provider.
 - The home public IP for the leak tests can be a hostname, for connections whose address changes. It is looked up through the VPN before each test.
-
+- Clients can have access that ends at a time you choose, or only at certain hours of the week. Open connections are cut when it ends.
 - **All VPNs** closes every tunnel at once and keeps them closed until you switch it back on. It replaces Disconnect, works during a leak test, and adding a VPN or importing settings no longer turns it back on.
 
 ### Fixed

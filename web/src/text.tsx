@@ -6,6 +6,8 @@ export const about = {
   savedLogin: 'Several VPNs from one provider often share a username and password. Save them once, and change them in one place.',
   clientIp: 'The device\'s address on your network. Give the device a fixed address, or the client stops matching when it changes.',
   clientMac: 'The device\'s hardware address. Only works on the gateway\'s own network, not for devices behind another router.',
+  until: 'Access ends by itself at this time, and open connections are cut. The client stays in the list, so you can give it access again. Leave it blank for no end.',
+  hours: 'Outside these hours the client has no internet through this gateway, and open connections are cut when they end.',
   proxyUser: 'What this client signs in to the SOCKS5 proxy with. Leave it blank to have one made.',
   lanNets: 'Other networks at home that may use this gateway, such as another VLAN. Traffic to them stays at home and skips the VPN.',
   homeIp: 'The public address of your internet connection. The leak tests compare with it to notice DNS lookups that come from home. A hostname is looked up through the VPN before each test. It must lead straight to your home, not to a proxy such as Cloudflare\'s, and whatever keeps it up to date must not use the VPN.',
@@ -83,6 +85,7 @@ export const help: HelpTopic[] = [
     'Nothing can use the VPN until it is a client. Add one yourself, or point a device at the gateway and approve it here.',
     'A client is known by its IP address, its MAC address or both. If you give both, both must match. With neither, it can only use the SOCKS5 proxy, from any local device that has the login.',
     'The switch turns gateway and proxy access on or off together, and cuts open connections.',
+    'Access can also end at a time you choose, or only be open at certain hours. Set that in the client\'s window, or choose how long when you approve a device. When access ends, open connections are cut within a few seconds, and automatic approval doesn\'t let the device back in.',
     'With "Approve new devices automatically", any device that uses the gateway becomes a client by itself, known by its MAC address. Devices this page was opened from are left out, because they would lose access to it. To keep a device out, switch it off: a deleted one is approved again when it comes back.',
     'A client with an IP or MAC address can\'t open this page or SSH, even while switched off. That can\'t be done for proxy-only clients, because they have no fixed address.'] },
   { id: 'connect', title: 'Connecting a device', text: [
