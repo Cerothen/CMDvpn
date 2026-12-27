@@ -855,6 +855,16 @@ function checkProfile(b, old = { name: '', text: '', user: '', pass: '' }, login
   if (c.needsAuth && !pass) throw bad('pass', 'This VPN file needs a username and password');
   return { c, text, login: undefined, user, pass };
 }
+const MAX_VPNS = 100; // an exported file holds as many
+const filesOf = b => { if (!Array.isArray(b.files) || !b.files.length || b.files.some(x => !x || typeof x !== 'object')) throw bad('files', 'Choose VPN files first'); return b.files; };
+function addVpns(list) { // returns what was read from each file
+  if (cfg.profiles.length + list.length > MAX_VPNS) throw new Error(`There is room for ${MAX_VPNS} VPNs, and you have ${cfg.profiles.length}`);
+  const ready = list.map(b => { try { const { c, ...p } = checkProfile(b); return { c, p: { id: crypto.randomBytes(6).toString('hex'), name: str(b.name || '', 60, 'name') || c.remotes[0].host, ...p } }; } catch (e) {
+    if (list.length > 1 && e.field !== 'login') e.message = `"${b.name}": ${e.message}`; throw e; } });
+  const first = !usable().length; cfg.profiles.push(...ready.map(x => x.p)); save(); soon = 0; testSoon(1); if (list.length > 1) log(`${list.length} VPNs added`);
+  if (first && cfg.enabled) { gen++; later(() => connect(0)); }
+  return ready.map(x => x.c);
+}
 function checkSaved(b, old = { pass: '' }, others = cfg.logins) {
   const name = str(b.name || '', 60, 'name'), user = str(b.user || '', 200, 'user'), pass = str(b.pass || '', 200, 'pass') || old.pass;
   if (!name) throw bad('name', 'Give the login a name'); if (others.some(l => l !== old && l.name.toLowerCase() === name.toLowerCase())) throw bad('name', 'Another saved login already has that name');
@@ -909,7 +919,7 @@ function checkImport(g, o) {
   const speedSources = each(g.speedSources, 50, 'Speed test provider', (x, out) => { const i = id(x, out); if (speedSites.BUILTIN.some(y => y.id === i)) throw new Error('Its ID is not valid'); return { id: i, ...speedSites.clean(x) }; });
   const settings = checkSettings({ ...g, speed: { source: speedSites.MAIN, ...g.speed } }, [...speedSites.BUILTIN, ...speedSources]); // older files name no provider
   const logins = each(g.logins, 100, 'Saved login', (x, out) => ({ id: id(x, out), ...checkSaved(x, undefined, out) }));
-  const profiles = each(g.profiles, 100, 'VPN', (x, out) => { const { c, ...p } = checkProfile(x, undefined, logins); return { id: id(x, out), name: str(x.name || '', 60) || c.remotes[0].host, ...p, ...(x.enabled === false ? { enabled: false } : {}) }; });
+  const profiles = each(g.profiles, MAX_VPNS, 'VPN', (x, out) => { const { c, ...p } = checkProfile(x, undefined, logins); return { id: id(x, out), name: str(x.name || '', 60) || c.remotes[0].host, ...p, ...(x.enabled === false ? { enabled: false } : {}) }; });
   const clients = each(g.clients, 250, 'Client', (x, out) => {
     if (!/^[0-9a-f]{1,64}$/.test(x.salt) || !/^[0-9a-f]{64}$/.test(x.hash)) throw new Error('Its proxy login is not valid');
     const { user } = checkLogin({ user: x.user }, null, out); if (!user) throw new Error('It has no proxy username');
@@ -971,12 +981,19 @@ const api = {
     cfg.speedSources = cfg.speedSources.filter(y => y !== x); if (cfg.speed.source === x.id) setSource(speedSites.MAIN); save(); return {};
   },
   async mainSource(b) { const x = sourceById(b.id); if (x.id !== cfg.speed.source) { setSource(x.id); save(); log(`Speed tests now use "${x.name}"`); } return {}; },
-  async addProfile(b) {
-    const { c, ...p } = checkProfile(b), name = str(b.name || '', 60, 'name') || c.remotes[0].host;
-    cfg.profiles.push({ id: crypto.randomBytes(6).toString('hex'), name, ...p }); save(); soon = 0; testSoon(1);
-    if (usable().length === 1 && cfg.enabled) { gen++; later(() => connect(0)); }
-    return { warnings: c.warnings };
+  async addProfile(b) { return { warnings: addVpns([b])[0].warnings }; },
+  // Many files at once. This looks at them without adding any, so that the page can say which ones can't be used, and whether they need a login.
+  async checkProfiles(b) {
+    const have = new Map(cfg.profiles.map(p => [p.text.trim(), p.name]));
+    return { room: MAX_VPNS - cfg.profiles.length, files: filesOf(b).map(x => {
+      try {
+        const text = typeof x.text === 'string' ? x.text : '', c = L.parseVpn(text), twin = have.get(text.trim()); if (text.length > 100000) throw new Error('That file is too large for a VPN file');
+        if (twin !== undefined) return { error: `This is the same file as "${twin}"` };
+        have.set(text.trim(), str(x.name || '', 60) || c.remotes[0].host); return { type: c.type, server: c.remotes[0].host, needsAuth: !!c.needsAuth, warnings: c.warnings };
+      } catch (e) { return { error: e.message }; }
+    }) };
   },
+  async addProfiles(b) { return { added: addVpns(filesOf(b).map(x => ({ name: x.name, text: x.text, login: b.login }))).length }; }, // all of them or none
   async editProfile(b) {
     const old = cfg.profiles[byId(b.id)], { c, ...p } = checkProfile(b, old), name = str(b.name || '', 60, 'name'); if (!name) throw bad('name', 'Give the VPN a name');
     const again = p.text !== old.text || p.user !== old.user || p.pass !== old.pass; Object.assign(old, p, { name }); save(); log(`VPN "${name}" changed`);
@@ -1011,7 +1028,13 @@ const api = {
     return {};
   },
   async moveProfile(b) { const i = byId(b.id), j = i + (b.up ? -1 : 1); if (j >= 0 && j < cfg.profiles.length) { [cfg.profiles[i], cfg.profiles[j]] = [cfg.profiles[j], cfg.profiles[i]]; save(); } return {}; },
-  async removeProfile(b) { const i = byId(b.id), was = st.current === b.id; cfg.profiles.splice(i, 1); exits.delete(b.id); delete totals.vpn[b.id]; dirty = true; save(); if (was) { gen++; later(() => connect(cfg.profiles.length ? i % cfg.profiles.length : 0, 'failover')); } return {}; },
+  async removeProfile(b) { return api.removeProfiles({ ids: [b.id] }); },
+  async removeProfiles(b) { // all of them or none, with at most one switch to another VPN
+    if (!Array.isArray(b.ids) || !b.ids.length) throw new Error('Choose the VPNs to delete'); const gone = new Set(b.ids); for (const id of gone) byId(id);
+    const at = cfg.profiles.findIndex(p => p.id === st.current), was = gone.has(st.current), next = [...cfg.profiles.slice(at + 1), ...cfg.profiles.slice(0, at + 1)].find(p => !gone.has(p.id));
+    cfg.profiles = cfg.profiles.filter(p => !gone.has(p.id)); for (const id of gone) { exits.delete(id); delete totals.vpn[id]; } dirty = true; save(); if (gone.size > 1) log(`${gone.size} VPNs deleted`);
+    if (was) { gen++; later(() => connect(Math.max(0, cfg.profiles.indexOf(next)), 'failover')); } return {};
+  },
   async use(b) { const i = byId(b.id); if (!isOn(cfg.profiles[i])) throw new Error('Switch this VPN on first'); if (!cfg.enabled) throw new Error('All VPNs are switched off. Switch them on first'); rounds = 0; gen++; return later(() => connect(i, 'manual')); },
   async auto() { because = 'start'; restart(); testSoon(1); return {}; }, // no longer stay on a VPN that was picked by hand
   // One switch for every tunnel: the VPN in use, the hot spare and those being tested. It is saved, so a restart changes nothing.
@@ -1086,7 +1109,7 @@ const api = {
   },
 };
 if (!SOCK.startsWith('\\\\')) fs.rmSync(SOCK, { force: true }); // left over from the last run. Windows pipes have no file
-const server = http.createServer((q, s) => { let b = ''; q.on('data', d => { b += d; if (b.length > (q.url === '/importSettings' ? 2e7 : 400000)) q.destroy(); }); q.on('end', async () => {
+const server = http.createServer((q, s) => { let b = ''; q.on('data', d => { b += d; if (b.length > (['/importSettings', '/checkProfiles', '/addProfiles'].includes(q.url) ? 2e7 : 400000)) q.destroy(); }); q.on('end', async () => {
   const send = (c, o) => { s.writeHead(c, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(o)); };
   try { const n = q.url.slice(1); if (!Object.hasOwn(api, n)) return send(404, { error: 'Not found' }); const o = JSON.parse(b || '{}'); for (const ip of [].concat(o.from || [])) noteManager(ip); send(200, await api[n](o)); } catch (e) { send(e.self ? 409 : 400, { error: e.message, field: e.field }); }
 }); });

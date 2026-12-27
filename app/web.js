@@ -146,7 +146,7 @@ function handle(q, s) {
   // Requiring JSON means another website cannot submit a form here.
   if (!m || q.method !== 'POST' || !/^application\/json/.test(q.headers['content-type'] || '')) return send(404, { error: 'Not found' });
   let body = '', size = 0;
-  q.on('data', d => { size += d.length; if (size > (m[1] === 'import' && authed(q) ? 2e7 : 300000)) return q.destroy(); body += d; });
+  q.on('data', d => { size += d.length; if (size > (['import', 'checkProfiles', 'addProfiles'].includes(m[1]) && authed(q) ? 2e7 : 300000)) return q.destroy(); body += d; });
   q.on('end', async () => {
     try {
       const b = JSON.parse(body || '{}'), ip = from(q);

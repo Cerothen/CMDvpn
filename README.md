@@ -86,8 +86,8 @@ Your browser warns about the certificate because the gateway made its own.
 
 Then, on the web page:
 
-1. Under **VPNs**, add your VPN files in the order they should be tried.
-   If several share a username and password, set it once under **VPNs > Saved logins** and choose it for each.
+1. Under **VPNs**, add your VPN files. You can drop in many at once, up to 100 in all, and choose one saved login for all of them.
+   Under **My order**, put them in the order they should be tried.
 2. Wait for **Connected**.
 3. Under **Settings > Network**, enter your home public IP, or a dynamic DNS name if it changes. The leak tests need it to check where DNS
    lookups come from. The name must lead straight to your home, not to a proxy, and the device that updates it must not use the VPN.

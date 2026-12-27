@@ -58,6 +58,8 @@ export const help: HelpTopic[] = [
     'All VPNs closes every tunnel at once: the one in use, the hot spare and any being tested. Clients stay blocked, and nothing connects again until you switch it on, not even after a restart.',
     'Use the switch to leave a VPN out without removing it or changing the order. It isn\'t connected, tested or used for failover until you switch it on again.',
     'Changing the order doesn\'t interrupt the VPN in use. Press Use now to go to another one yourself.',
+    'To add many VPNs at once, drop all their files in the window, or select several when choosing. Unzip them first. The files that need a username and password all get the saved login you choose.',
+    'To delete several, tick them in the list and press Delete. If the one in use is among them, another takes over.',
     'You can rename a VPN at any time. Replacing the file or login of the one in use reconnects it.',
     'A saved VPN file is never shown again, because it holds your keys. To change it, add the new file.'] },
   { id: 'vpns/logins', title: 'Saved logins', text: [
