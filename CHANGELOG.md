@@ -6,9 +6,11 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 ## Unreleased
 
 ### New
+- Password sign-in can be turned off when single sign-on is on. `vpngw-password-on` in the container turns it back on.
 - The home public IP for the leak tests can be a hostname, for connections whose address changes. It is looked up through the VPN before each test.
 
 ### Fixed
+- Importing settings now encrypts the single sign-on client secret, as saving it on the page already did.
 - The web page no longer goes blank in newer browsers when you leave a page with tabs or change tabs.
 
 ## v2026.12.27.1729

@@ -302,6 +302,15 @@ t=$(mktemp); trap 'rm -f "$t"' EXIT
 printf %s "$p" | /usr/local/bin/node -e 'console.log(JSON.stringify({password:require("/opt/vpngw/app/web.js").hashPw(require("fs").readFileSync(0,"utf8"))}))' > "$t"
 install -m 600 -o vpngw-web -g vpngw-web "$t" /etc/vpngw-web/auth.json
 echo "Web password changed."
+if [ -e /etc/vpngw-web/password-off ]; then echo "Signing in with a password is turned off. To allow it again: vpngw-password-on"; fi
+C
+cat > /usr/local/sbin/vpngw-password-on <<'C'
+#!/usr/bin/env bash
+# Allows signing in to the web page with the password again, for when single sign-on doesn't work. Takes effect at once.
+set -euo pipefail
+if [ -e /etc/vpngw-web/password-off ]; then rm -f /etc/vpngw-web/password-off; echo "Password sign-in is on again."
+else echo "Password sign-in was already on."; fi
+echo "Forgot the password? Set a new one: vpngw-password"
 C
 cat > /usr/local/sbin/vpngw-unlock <<'C'
 #!/usr/bin/env bash
@@ -324,7 +333,7 @@ cat > /usr/local/sbin/vpngw-update <<'C'
 # Updates the gateway from the branch it was installed from. Only one can run at a time. See update --help.
 exec flock -n -E 75 /run/vpngw-update.lock /usr/local/bin/node /opt/vpngw/app/update.js "$@"
 C
-chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
+chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-password-on /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
 # "pct exec CTID -- update" only looks in /usr/bin and the like.
 ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update
 

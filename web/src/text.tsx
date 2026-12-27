@@ -107,8 +107,9 @@ export const help: HelpTopic[] = [
   { id: 'settings/proxy', title: 'SOCKS5 proxy', text: ['Lets a single app use the VPN. Each client signs in with its own login.', 'It handles TCP, not UDP, and is open to local devices that have a login.'] },
   { id: 'settings/ports', title: 'Port forwarding', text: ['Sends incoming connections on a VPN port to one of your clients. It only works if your VPN provider gives you an incoming port.', 'The client needs an IP address.'] },
   { id: 'settings/sso', title: 'Single sign-on', text: [
-    'Lets you sign in with an OIDC provider, such as Authentik, Authelia or Keycloak. Your web password keeps working, in case the provider is down.',
+    'Lets you sign in with an OIDC provider, such as Authentik, Authelia or Keycloak. Your web password keeps working too, unless you turn it off.',
+    'To turn the password off, first sign in through the provider. If the provider stops working later, run vpngw-password-on in the container. Changing these settings also turns it back on.',
     'At the provider, create a client with the redirect address shown on the page.'] },
-  { id: 'settings/password', title: 'Web password', text: ['Changing it signs everyone out.', 'If you forget it, run vpngw-password in the container.'] },
+  { id: 'settings/password', title: 'Web password', text: ['Changing it signs everyone out.', 'If you forget it, run vpngw-password in the container.', 'Exporting settings asks for it, even when signing in with it is turned off.'] },
 ];
 export const helpFor = (page: string, tab?: string) => help.find((h) => h.id === `${page}/${tab}`) ?? help.find((h) => h.id === page || h.id.startsWith(`${page}/`));

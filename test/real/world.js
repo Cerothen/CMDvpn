@@ -215,6 +215,7 @@ const scenarios = {
     await start(await wireguard(1, { host: 'vpn1.test' }), await openvpn(2)); await on(1); await working('Docker', 1);
     const wrong = (await must('system')).checks.filter(c => c.status !== 'ok' && c.name !== 'WireGuard in the kernel'); check('Docker: the System page finds nothing wrong', !wrong.length, wrong);
     await builtIn('current', 'drop', 'switching', 'none'); await use(1); await working('OpenVPN', 2); await use(0);
+    await inside('touch /etc/vpngw-web/password-off; vpngw-password-on; [ ! -e /etc/vpngw-web/password-off ]');
     await inside('pkill -KILL -u vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1);
     for (const signal of ['KILL', 'TERM']) { const old = pid; await sh(`kill -${signal} ${pid}`); await plug(old); await signIn('sign-in after the restart'); await on(1); await working(`Restarted after ${signal}`, 1); }
     offer(['good', '2099.01.01.0000']); await must('updateCheck'); const u = await until('the new version to be found', async () => { const x = await call('updates'); return !x.running && x.found && x; });

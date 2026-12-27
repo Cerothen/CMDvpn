@@ -42,7 +42,7 @@ export interface Updates {
   found: { version: string; newer: boolean; prerelease: boolean; notes: string } | null;
 }
 export interface Login { user: string; pass: string; address: string }
-export interface Oidc { enabled?: boolean; issuer?: string; baseUrl?: string; clientId?: string; users?: string[]; groups?: string[]; ip?: string; ca?: string; hasSecret?: boolean }
+export interface Oidc { enabled?: boolean; issuer?: string; baseUrl?: string; clientId?: string; users?: string[]; groups?: string[]; ip?: string; ca?: string; hasSecret?: boolean; passwords: boolean; viaSso: boolean }
 
 /** `field` names the form field the gateway did not accept. */
 export class ApiError extends Error {

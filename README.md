@@ -212,7 +212,14 @@ At your provider, create a client with the redirect URL shown under **Settings >
 - List the users or groups who may sign in. Nobody else can.
 - For a provider at home, enter the local IP of whatever answers HTTPS for its address, such as your reverse proxy.
 - Without a local IP, the provider is reached through the VPN, so sign-in fails while the VPN is down.
-- The web password always works as a fallback.
+- The web password keeps working as a fallback, unless you turn it off.
+
+To allow only single sign-on, sign in with it once, then turn off **Allow signing in with the password** on the same page. The gateway only
+accepts that from someone who came in through the provider, so you can't lock yourself out with settings that never worked. Changing the
+provider's settings or turning single sign-on off turns the password back on.
+
+If the provider is down later, run `vpngw-password-on` in the container. Without a local IP for the provider, this also happens when the VPN is
+down. The web password is still needed for exporting settings.
 
 ## Limits
 
@@ -254,6 +261,7 @@ Inside the container:
     update --check              # only say whether there is one. See --help for more
     update --branch=dev         # switch to the development version, or back with --branch=main
     vpngw-password              # set a new web password
+    vpngw-password-on           # allow signing in with the password again, if single sign-on doesn't work
     vpngw-unlock IP-or-name     # remove a client, if you locked your own device out
 
 On the Proxmox host:
@@ -271,6 +279,7 @@ On the Docker host, in the folder with `compose.yaml`:
 
     docker compose pull && docker compose up -d         # install the newest version. Settings are kept
     docker compose exec cmdvpn vpngw-password           # set a new web password
+    docker compose exec cmdvpn vpngw-password-on        # allow signing in with the password again, if single sign-on doesn't work
     docker compose exec cmdvpn vpngw-unlock IP-or-name  # remove a client, if you locked your own device out
     docker compose logs -n 50                           # logs
 

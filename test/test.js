@@ -173,6 +173,19 @@ test('OIDC: full sign-in against a test provider, and refusals', async t => {
   const e = client(port); who = { preferred_username: 'eve<b>' }; const no = await signIn(e); A.equal(no.code, 403); A.ok(!no.text.includes('<b>')); A.equal((await e.call('status')).code, 401); who = { preferred_username: 'jo' };
   const x = client(port); A.equal((await signIn(x, u => u + 'z')).code, 403, 'wrong state'); const victim = client(port); const a = await x.req('GET', '/oidc/start'); A.equal((await victim.req('GET', `/oidc/callback?code=c1&state=${new URL(a.headers.location).searchParams.get('state')}`)).code, 403, 'state from another browser');
   await c.call('oidcSave', { enabled: false }); A.equal((await b.call('status')).code, 401, 'turning it off ends those sessions'); A.equal((await c.call('status')).code, 200);
+  // Only OIDC. Passwords come back with the command, and by themselves whenever the settings are not the ones that worked.
+  const file = path.join(d, 'password-off'), put = (o = {}) => fs.writeFileSync(path.join(d, 'oidc.json'), JSON.stringify({ ...ok, ip: '127.0.0.1', ...o })), login = async () => (await client(port).call('login', { password: 'demo-password' })).code;
+  A.equal((await b.call('passwordSignIn', { on: false })).code, 401); put(); A.match((await c.call('passwordSignIn', { on: false })).error, /First sign in/); A.equal(await login(), 200);
+  await signIn(b); A.equal((await b.call('passwordSignIn', {})).code, 400); const off = () => b.call('passwordSignIn', { on: false }), pw = async () => (await e.call('methods')).password; let o = await off(); A.equal(o.code, 200, o.text);
+  A.equal(await login(), 403); A.equal(await pw(), false); A.equal((await c.call('status')).code, 401, 'ends password sessions'); A.equal((await b.call('status')).code, 200); A.equal((await signIn(client(port))).code, 302);
+  for (const [what, change] of Object.entries({ changed: () => put({ clientId: 'other' }), 'turned off': () => put({ enabled: false }), 'not there': () => fs.rmSync(path.join(d, 'oidc.json')), 'without its key': () => put({ secret: 'enc:1:AAAA' }) })) { change(); A.equal(await login(), 200, 'OIDC ' + what); put(); }
+  A.equal(await login(), 403); A.equal((await b.call('passwordSignIn', { on: true })).code, 200); A.equal(await login(), 200); await off();
+  if (process.platform !== 'win32') { // the real command, with this test's folder
+    const run = name => { const s = fs.readFileSync(path.join(__dirname, '../setup.sh'), 'utf8').split(`cat > /usr/local/sbin/${name} <<'C'\n`)[1].split('\nC\n')[0]; return require('child_process').execFileSync('bash', ['-c', s.replaceAll('/etc/vpngw-web', d)], { encoding: 'utf8' }); };
+    A.equal(await login(), 403); A.match(run('vpngw-password-on'), /is on again/); A.equal(await login(), 200); A.match(run('vpngw-password-on'), /already on/); await off();
+  }
+  await b.call('oidcSave', { enabled: false }); A.ok(!fs.existsSync(file), 'turning OIDC off forgets it'); A.equal(await login(), 200); put(); A.equal(await login(), 200, 'and turning it on again does not bring it back');
+  await signIn(b); idp.close(); idp.closeAllConnections(); A.equal((await off()).code, 400, 'not while the provider is down'); A.equal(await login(), 200);
 });
 const noLeaks = d => { A.ok(fs.statSync(path.join(d, 'audits')).size > 20, 'leaks were looked for'); A.ok(!fs.existsSync(path.join(d, 'LEAKS')), fs.existsSync(path.join(d, 'LEAKS')) && fs.readFileSync(path.join(d, 'LEAKS'), 'utf8').slice(0, 600)); };
 const SET = { lanNets: ['192.168.71.0/24'], dns: '', bootstrapDns: [], homeIp: '', socks: { enabled: true, port: 1080 }, leakEvery: 0, leakWatch: 0, failback: { mode: 'off' }, order: 'mine', spare: false, speed: { mode: 'off', every: 6, slower: 50, delay: 1 } };
@@ -394,5 +407,5 @@ test('Export and import: moves everything to another gateway, and a bad file cha
     r = await b.c.call('import', { data: edit(f) }); A.equal(r.code, 400, what); A.equal(JSON.stringify(conf(b)), before, what); }
   A.match((await b.c.call('import', { data: edit(g => { g.profiles[1].text = 'x'; }) })).error, /^VPN "ch": /);
   r = await b.c.call('import', { data: edit((g, x) => { x.signOn = { enabled: true, issuer: 'https://auth.example.com', clientId: 'app', secret: 'shh', baseUrl: 'https://gw.example.com', users: ['jo'], groups: [] }; }) }); A.equal(r.code, 200, r.text); A.ok(!r.warning, r.warning); await b.c.on();
-  const x = conf(a), y = conf(b); A.deepEqual(y.webOut, { ip: '', port: 443 }); delete x.webOut; delete y.webOut; A.deepEqual(y, x); A.equal((await b.c.call('methods')).oidc, true); A.equal((await b.c.call('status')).publicIp, '198.51.100.24'); A.equal((await b.c.call('login', { password: 'demo-password' })).code, 200, 'the web password stays'); noLeaks(b.d);
+  const x = conf(a), y = conf(b); A.deepEqual(y.webOut, { ip: '', port: 443 }); delete x.webOut; delete y.webOut; A.deepEqual(y, x); A.equal((await b.c.call('methods')).oidc, true); A.match(JSON.parse(fs.readFileSync(path.join(b.d, 'oidc.json'), 'utf8')).secret, /^enc:/); A.equal((await b.c.call('status')).publicIp, '198.51.100.24'); A.equal((await b.c.call('login', { password: 'demo-password' })).code, 200, 'the web password stays'); noLeaks(b.d);
 });

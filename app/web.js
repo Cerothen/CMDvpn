@@ -5,19 +5,24 @@ const http = require('http'), https = require('https'), fs = require('fs'), path
 const DIR = process.env.WEB_DIR || '/etc/vpngw-web', SOCK = process.env.VPNGW_SOCK || '/run/vpngw/control.sock';
 const PORT = Number(process.env.WEB_PORT || 443), HTTP = Number(process.env.WEB_HTTP_PORT || 80), HOST = process.env.WEB_HOST || '0.0.0.0';
 const AUTH = path.join(DIR, 'auth.json'), OIDC = path.join(DIR, 'oidc.json'), oidc = require('./oidc');
-const safe = require('./vault').vault(), putOidc = c => fs.writeFileSync(OIDC, JSON.stringify({ ...c, secret: safe.hide(c.secret) }), { mode: 0o600 });
+const safe = require('./vault').vault(), putOidc = c => { fs.writeFileSync(OIDC, JSON.stringify({ ...c, secret: safe.hide(c.secret) }), { mode: 0o600 }); if (!passwordOff()) passwordOn(); };
 const oidcCfg = () => {
   let c; try { c = JSON.parse(fs.readFileSync(OIDC, 'utf8')); } catch { return null; }
   try { return { ...c, secret: safe.show(c.secret) }; } catch { return { ...c, secret: '', enabled: false }; } // the key file was replaced: sign in with the password and enter the secret again
 };
 const print = c => crypto.createHash('sha256').update(JSON.stringify(c)).digest('hex'); // OIDC sessions end when its settings change
+// Turns password sign-in off. It holds the print of the OIDC settings that were proven to work, so with any others, or without OIDC, passwords
+// work again by themselves. "vpngw-password-on" deletes it. Read each time, so that takes effect at once.
+const PWOFF = path.join(DIR, 'password-off'), passwordOn = () => fs.rmSync(PWOFF, { force: true });
+const passwordOff = () => { const c = oidcCfg(); if (!c || !c.enabled) return false; try { return fs.readFileSync(PWOFF, 'utf8') === print(c); } catch { return false; } };
+const dropOidc = () => { fs.rmSync(OIDC, { force: true }); passwordOn(); };
 const flows = new Map();
 const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(pw, salt, 32).toString('hex')}`;
 const checkPw = (pw, h) => crypto.timingSafeEqual(Buffer.from(hashPw(pw, h.split(':')[0])), Buffer.from(h));
 const current = () => JSON.parse(fs.readFileSync(AUTH, 'utf8')).password; // read each time, so "vpngw-password" takes effect at once
 const sessions = new Map(), tries = new Map();
 const cookie = q => (/(?:^|;\s*)vpngw=([a-f0-9]{64})/.exec(q.headers.cookie || '') || [])[1];
-const authed = q => { const t = cookie(q), s = t && sessions.get(t); if (!s || s.exp < Date.now() || s.pw !== current() || (s.oidc && s.oidc !== print(oidcCfg()))) { if (t) sessions.delete(t); return false; } return true; };
+const authed = q => { const t = cookie(q), s = t && sessions.get(t); if (!s || s.exp < Date.now() || s.pw !== current() || (s.oidc ? s.oidc !== print(oidcCfg()) : passwordOff())) { if (t) sessions.delete(t); return false; } return true; };
 const ask = (name, body) => new Promise((ok, no) => {
   const r = http.request({ socketPath: SOCK, path: '/' + name, method: 'POST', timeout: 90000 }, s => { let b = ''; s.on('data', d => { b += d; }); s.on('end', () => { try { ok({ code: s.statusCode, body: JSON.parse(b) }); } catch (e) { no(e); } }); });
   r.on('timeout', () => r.destroy()); r.on('error', () => no(new Error('The gateway controller is not responding. Traffic stays blocked or on the current VPN'))); r.end(body);
@@ -59,12 +64,22 @@ function checkOidc(b, old = {}) {
   return c;
 }
 async function saveOidc(b) {
-  const old = oidcCfg() || {};
+  const old = oidcCfg() || {}, off = passwordOff();
   if (!b.enabled) { if (old.issuer) putOidc({ ...old, enabled: false }); await tell({ on: false }); return {}; }
   const c = checkOidc(b, old);
   await tell({ on: true, ip: c.ip, port: Number(new URL(c.issuer).port || 443) });
   try { await oidc.discover(c); } catch (e) { await tell(old.enabled ? { on: true, ip: old.ip, port: Number(new URL(old.issuer).port || 443) } : { on: false }); throw e; }
-  putOidc(c); return {};
+  putOidc(c); return { passwordsBack: off && !passwordOff() };
+}
+// Off only from a session that came through OIDC with the present settings, and only while the provider answers.
+async function setPasswords(on, session) {
+  if (typeof on !== 'boolean') throw new Error('Say whether to turn it on or off');
+  if (!on) {
+    if (!session.oidc) throw new Error('First sign in with single sign-on. That proves that it works');
+    await oidc.discover(oidcCfg()); if (session.oidc !== print(oidcCfg())) throw new Error('The single sign-on settings have just changed. Sign in again');
+    fs.writeFileSync(PWOFF, session.oidc, { mode: 0o600 });
+  } else passwordOn();
+  console.log(`Password sign-in turned ${on ? 'on' : 'off'}`); return {};
 }
 const tell = async o => { const r = await ask('webAccess', JSON.stringify(o)); if (r.code !== 200) throw bad('ip', r.body.error); };
 // The built interface (source in web/): read once at start and sent from memory, so a request can never name a file.
@@ -138,11 +153,12 @@ function handle(q, s) {
       if (m[1] === 'login') {
         const t = tries.get(ip) || { n: 0, until: 0 };
         if (t.until > Date.now()) return send(429, { error: 'Too many attempts. Try again in a minute' });
+        if (passwordOff()) return send(403, { error: 'Password sign-in is turned off. Use single sign-on' });
         const pw = current();
         if (!checkPw(String(b.password || '').slice(0, 200), pw)) { if (++t.n >= 5) { t.n = 0; t.until = Date.now() + 60000; } if (tries.size > 5000) tries.clear(); tries.set(ip, t); return send(401, { error: 'Wrong password' }); }
         tries.delete(ip); return send(200, {}, { 'Set-Cookie': newSession() });
       }
-      if (m[1] === 'methods') { const c = oidcCfg(); return send(200, { oidc: !!(c && c.enabled) }); }
+      if (m[1] === 'methods') { const c = oidcCfg(); return send(200, { oidc: !!(c && c.enabled), password: !passwordOff() }); }
       if (!authed(q)) return send(401, { error: 'Sign in first' });
       if (m[1] === 'logout') { sessions.delete(cookie(q)); return send(200, {}); }
       if (m[1] === 'password') {
@@ -150,8 +166,9 @@ function handle(q, s) {
         if (typeof b.next !== 'string' || b.next.length < 10 || b.next.length > 200) throw bad('next', 'Use at least 10 characters');
         fs.writeFileSync(AUTH, JSON.stringify({ password: hashPw(b.next) })); sessions.clear(); return send(200, {});
       }
-      if (m[1] === 'oidc') { const { secret, ...c } = oidcCfg() || {}; return send(200, { ...c, hasSecret: !!secret }); }
+      if (m[1] === 'oidc') { const { secret, ...c } = oidcCfg() || {}; return send(200, { ...c, hasSecret: !!secret, passwords: !passwordOff(), viaSso: !!sessions.get(cookie(q)).oidc }); }
       if (m[1] === 'oidcSave') return send(200, await saveOidc(b));
+      if (m[1] === 'passwordSignIn') return send(200, await setPasswords(b.on, sessions.get(cookie(q))));
       if (m[1] === 'updates') return send(200, updates());
       if (m[1] === 'updateCheck') { if (typeof b.pre === 'boolean') fs.writeFileSync(CHANNEL, JSON.stringify({ pre: b.pre }), { mode: 0o600 }); requestUpdate('check'); return send(200, updates()); }
       if (m[1] === 'updateInstall') { if (process.env.VPNGW_DOCKER) throw new Error('In Docker, a new version comes as a new image'); requestUpdate('install'); return send(200, updates()); }
@@ -164,9 +181,9 @@ function handle(q, s) {
         const f = b.data; if (!f || f.format !== 'cmdvpn-settings') throw new Error('That is not a settings file from this gateway');
         if (f.version !== 1) throw new Error('This file is from a newer version. Update the gateway first');
         const sso = f.signOn && f.signOn.enabled ? checkOidc(f.signOn) : null, r = await ask('importSettings', JSON.stringify({ gateway: f.gateway, from: ip, confirmSelf: b.confirmSelf === true })); if (r.code !== 200) return send(r.code, r.body);
-        if (!sso) { fs.rmSync(OIDC, { force: true }); return send(200, {}); }
+        if (!sso) { dropOidc(); return send(200, {}); }
         // The provider isn't asked now, because the VPN is only just reconnecting. A mistake there still leaves the web password.
-        try { await tell({ on: true, ip: sso.ip, port: Number(new URL(sso.issuer).port || 443) }); fs.writeFileSync(OIDC, JSON.stringify(sso), { mode: 0o600 }); return send(200, {}); } catch (e) { fs.rmSync(OIDC, { force: true }); return send(200, { warning: `Everything but single sign-on was imported: ${e.message}` }); }
+        try { await tell({ on: true, ip: sso.ip, port: Number(new URL(sso.issuer).port || 443) }); putOidc(sso); return send(200, {}); } catch (e) { dropOidc(); return send(200, { warning: `Everything but single sign-on was imported: ${e.message}` }); }
       }
       if (['webAccess', 'exportSettings', 'importSettings'].includes(m[1])) return send(404, { error: 'Not found' });
       b.from = ip; // lets the controller warn before someone locks out their own device

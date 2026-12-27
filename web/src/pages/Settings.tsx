@@ -1,5 +1,6 @@
 import { Alert, Button, Card, Group, NumberInput, PasswordInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api, refresh, useStatus, type Oidc, type Settings, type Status } from '../app/api';
 import { useConfirm } from '../kit/Confirm';
 import { act, saved, useForm, useUnsaved } from '../kit/form';
@@ -121,7 +122,26 @@ export function Statistics() {
 export function Sso() {
   const { data, error } = useQuery({ queryKey: ['oidc'], queryFn: () => api<Oidc>('oidc') });
   if (error) return <Alert color="red">{error.message}</Alert>;
-  return data ? <SsoForm o={data} /> : null;
+  return data ? <Stack><SsoForm o={data} />{data.enabled && <PasswordSwitch o={data} />}</Stack> : null;
+}
+function PasswordSwitch({ o }: { o: Oidc }) {
+  const confirm = useConfirm(), queries = useQueryClient(), [busy, setBusy] = useState(false);
+  const change = async (on: boolean) => {
+    if (!on && !(await confirm({ title: 'Turn off password sign-in?', danger: true, confirmLabel: 'Turn off', listTitle: 'Before you do', list: [
+      'Everyone who signed in with the password is signed out.',
+      ...(o.ip ? [] : ['The provider is reached through the VPN. While the VPN is down or off, nobody can sign in here.']),
+      'If single sign-on stops working, run vpngw-password-on in the container to get back in.'] }))) return;
+    setBusy(true);
+    await act(async () => { await api('passwordSignIn', { on }); saved(on ? 'Password sign-in is on' : 'Password sign-in is off'); });
+    await queries.invalidateQueries({ queryKey: ['oidc'] }); setBusy(false);
+  };
+  return (
+    <Card withBorder>
+      <Title order={5} mb="xs">Password</Title>
+      <Switch label="Allow signing in with the password" checked={o.passwords} disabled={busy || (o.passwords && !o.viaSso)} onChange={(e) => void change(e.currentTarget.checked)}
+        description={!o.passwords ? 'Only single sign-on is allowed. Changing the settings above turns the password back on.' : o.viaSso ? 'Turn this off to allow only single sign-on.' : 'To turn this off, sign out and come back with single sign-on. That proves that it works.'} />
+    </Card>
+  );
 }
 function SsoForm({ o }: { o: Oidc }) {
   const queries = useQueryClient();
@@ -134,15 +154,15 @@ function SsoForm({ o }: { o: Oidc }) {
   });
   useUnsaved(f.dirty);
   const save = async (d: typeof f.d) => {
-    await api('oidcSave', { ...d, users: list(d.users), groups: list(d.groups) });
-    saved(d.enabled ? 'Saved. The provider answered correctly' : 'Saved. Single sign-on is off');
+    const r = await api<{ passwordsBack?: boolean }>('oidcSave', { ...d, users: list(d.users), groups: list(d.groups) });
+    saved(r.passwordsBack ? 'Saved. Password sign-in is on again until you turn it off with the new settings' : d.enabled ? 'Saved. The provider answered correctly' : 'Saved. Single sign-on is off');
     await queries.invalidateQueries({ queryKey: ['oidc'] });
   };
   const off = !f.d.enabled;
   return (
     <Card withBorder>
       <Stack gap="sm" maw={716}>
-        <Text size="sm" c="dimmed">Sign in with your own OIDC provider. Your web password keeps working, in case the provider is down.</Text>
+        <Text size="sm" c="dimmed">Sign in with your own OIDC provider, next to the web password or instead of it.</Text>
         <Switch label="Allow single sign-on" checked={f.d.enabled} onChange={(e) => f.set({ enabled: e.currentTarget.checked })} />
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput {...info('Issuer', about.issuer)} placeholder="https://auth.example.com" disabled={off} {...f.text('issuer')} />
