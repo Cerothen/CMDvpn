@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 import { Activity } from '../pages/Activity';
 import { Logins } from '../pages/Logins';
 import { Leaks, Schedule, Speeds } from '../pages/Checks';
+import { Providers } from '../pages/Providers';
 import { Clients } from '../pages/Clients';
 import { Dashboard } from '../pages/Dashboard';
 import { Dns, Network, Password, Proxy, Sso, Statistics } from '../pages/Settings';
@@ -26,7 +27,7 @@ export const tree: PageGroup[] = [
     { id: 'vpns', label: 'VPNs', icon: IconWorld, tabs: [{ id: 'list', label: 'List', render: Vpns }, { id: 'logins', label: 'Saved logins', render: Logins }, { id: 'back', label: 'Switching', render: Switching }] },
     { id: 'clients', label: 'Clients', icon: IconDevices, render: Clients },
     { id: 'statistics', label: 'Statistics', icon: IconChartBar, tabs: [{ id: 'overview', label: 'Overview', render: StatsOverview }, { id: 'vpns', label: 'VPNs', render: StatsVpns }, { id: 'clients', label: 'Clients', render: StatsClients }, { id: 'names', label: 'Hostnames', render: StatsNames }] },
-    { id: 'checks', label: 'Checks', icon: IconShieldCheck, tabs: [{ id: 'leaks', label: 'Leak tests', render: Leaks }, { id: 'speeds', label: 'Speed tests', render: Speeds }, { id: 'schedule', label: 'Schedule', render: Schedule }] },
+    { id: 'checks', label: 'Checks', icon: IconShieldCheck, tabs: [{ id: 'leaks', label: 'Leak tests', render: Leaks }, { id: 'speeds', label: 'Speed tests', render: Speeds }, { id: 'providers', label: 'Speed test providers', render: Providers }, { id: 'schedule', label: 'Schedule', render: Schedule }] },
   ] },
   { id: 'gateway', label: 'Gateway', pages: [
     { id: 'activity', label: 'Activity', icon: IconActivity, render: Activity },

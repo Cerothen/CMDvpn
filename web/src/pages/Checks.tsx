@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Card, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api, refresh, useStatus, type Check, type History, type LeakRun, type Settings, type Speed, type TestResult } from '../app/api';
+import { api, refresh, useStatus, type Check, type History, type LeakRun, type Settings, type Speed, type Status, type TestResult } from '../app/api';
 import { ago, dateTime, time } from '../app/format';
 import { useConfirm } from '../kit/Confirm';
 import { DataTable } from '../kit/DataTable';
@@ -8,6 +9,7 @@ import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../ki
 import { act, useForm, useUnsaved } from '../kit/form';
 import { info } from '../kit/parts';
 import { about } from '../text';
+import { loads } from './Providers';
 import { between, SaveBar, saveSettings, type Num } from './Settings';
 import { AtTime } from './Switching';
 
@@ -92,16 +94,22 @@ export function Leaks() {
   );
 }
 
+/** Why no speed test can start now, or nothing. */
+export const noSpeedTest = (s: Status) => (s.speed.running ? 'A speed test is running' : s.state !== 'connected' ? 'Connect a VPN first' : s.tests.running ? 'Wait for the leak test to finish' : '');
 export function Speeds() {
   const s = useStatus(), sp = s.speed, { data, isLoading } = useHistory();
-  const why = sp.running ? 'A speed test is running' : s.state !== 'connected' ? 'Connect a VPN first' : s.tests.running ? 'Wait for the leak test to finish' : '';
+  const why = noSpeedTest(s), main = s.settings.speed.source, [vpn, setVpn] = useState(''), [source, setSource] = useState('');
+  const from = sp.sources.find((x) => x.id === source) ?? sp.sources.find((x) => x.id === main), one = s.profiles.find((p) => p.id === vpn);
   return (
     <Stack>
       {sp.pending && <Alert color="yellow" title="The VPN in use is slow">It may switch to "{sp.pending.name}" after another test at {time(sp.pending.at)}.</Alert>}
       <Card withBorder>
-        <Group justify="space-between">
-          <div><Title order={5}>Run a test</Title><Text size="sm" c="dimmed">Downloads up to 50 MB through each VPN, without interrupting clients.</Text></div>
-          <Button loading={!!sp.running} disabled={!!why} title={why || undefined} onClick={() => void act(async () => { await api('speedNow'); await refresh(); })}>Test speeds</Button>
+        <Title order={5}>Run a test</Title>
+        <Text size="sm" c="dimmed">{from ? `${loads(from)} through ${one ? `"${one.name}"` : 'each VPN'}, without interrupting clients.` : ''}{from && from.id !== main ? ' The result is only for you to see. It doesn\'t change which VPN is best.' : ''}</Text>
+        <Group align="flex-end" mt="xs">
+          <Select label="VPN" allowDeselect={false} w={{ base: '100%', xs: 220 }} data={[{ value: '', label: 'All that are switched on' }, ...s.profiles.map((p) => ({ value: p.id, label: p.name }))]} value={one ? vpn : ''} onChange={(v) => setVpn(v ?? '')} />
+          <Select label="Provider" allowDeselect={false} w={{ base: '100%', xs: 220 }} data={sp.sources.map((x) => ({ value: x.id, label: x.id === main ? `${x.name} (main)` : x.name }))} value={from?.id ?? null} onChange={(v) => setSource(v ?? '')} />
+          <Button loading={!!sp.running} disabled={!!why} title={why || undefined} onClick={() => void act(async () => { await api('speedNow', { ...(one ? { id: one.id } : {}), ...(from ? { source: from.id } : {}) }); await refresh(); })}>{one ? 'Test speed' : 'Test speeds'}</Button>
         </Group>
         <Text size="sm" c="dimmed" mt="xs" role="status">{sp.running ? `Testing "${sp.running}"…` : why ? `${why}.` : sp.next ? `The next test runs by itself: ${time(sp.next)}.` : 'Automatic speed tests are off.'}</Text>
       </Card>
@@ -109,7 +117,8 @@ export function Speeds() {
         columns={[
           { key: 'name', title: 'VPN', card: 'title', filter: 'select', value: (r) => r.name },
           { key: 'mbps', title: 'Speed', card: 'badge', value: (r) => r.mbps ?? -1, render: (r) => (r.error ? <Badge variant="light" color="red" tt="none">Failed</Badge> : `${r.mbps} Mbps`) },
-          { key: 'ms', title: 'Delay', card: 'line', value: (r) => r.ms ?? -1, render: (r) => (r.error ? 'None' : `${r.ms} ms`) },
+          { key: 'via', title: 'Provider', card: 'line', filter: 'select', value: (r) => r.via ?? 'Cloudflare' },
+          { key: 'ms', title: 'Delay', card: 'line', value: (r) => r.ms ?? -1, render: (r) => (r.error || !r.ms ? 'None' : `${r.ms} ms`) },
           { key: 't', title: 'When', card: 'line', value: (r) => r.t, render: (r) => dateTime(r.t) },
           { key: 'error', title: 'Note', card: 'line', value: (r) => r.error ?? '', render: (r) => <Text size="sm" style={{ whiteSpace: 'normal' }}>{r.error || (r.auto ? 'By schedule' : 'By you')}</Text> },
         ]} />

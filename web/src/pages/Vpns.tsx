@@ -12,6 +12,7 @@ import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../ki
 import { act, failed, saved, useForm } from '../kit/form';
 import { Info, info, Two } from '../kit/parts';
 import { about } from '../text';
+import { noSpeedTest } from './Checks';
 import { saveSettings } from './Settings';
 
 const KIND = { wireguard: 'WireGuard', openvpn: 'OpenVPN' };
@@ -103,7 +104,7 @@ function reason(r?: Status['ranking'][number]) {
 
 function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; /** Left out when the gateway chooses the order. */ move?: (from: number, to: number) => void; connected: boolean }) {
   const drag = useSortable({ id: v.id, disabled: !move }), editor = useEditor(), remove = useRemove(), s = useStatus();
-  const speed = v.speed, rank = s.ranking.find((r) => r.id === v.id), why = reason(rank), usual = move ? speed?.usual : rank?.mbps;
+  const testing = s.speed.running === v.name, speed = v.speed, rank = s.ranking.find((r) => r.id === v.id), why = reason(rank), usual = move ? speed?.usual : rank?.mbps;
   const turn = (on: boolean) => act(async () => { await api('enableProfile', { id: v.id, on }); await refresh(); });
   return (
     <Card ref={drag.setNodeRef} withBorder padding="sm" style={{ transform: CSS.Translate.toString(drag.transform), transition: drag.transition, zIndex: drag.isDragging ? 1 : undefined, position: 'relative', opacity: drag.isDragging ? .8 : 1 }}>
@@ -116,7 +117,7 @@ function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; /** L
         </Group>
         <Group gap="lg" style={{ flex: '2 1 300px' }}>
           <Box miw={96}>{s.spare?.id === v.id && s.spare.state === 'ready' ? <Badge variant="light" tt="none" color="blue">Hot spare</Badge> : <Result v={v} connected={connected} />}{v.enabled && v.result && !v.current && <Text size="xs" c="dimmed">{ago(v.result.t)}</Text>}{v.current && v.exit && <Text size="xs" c="dimmed">{v.exit}</Text>}</Box>
-          <Box miw={110} fz="sm"><Two sub={speed?.error ? speed.error : usual ? `Usually ${usual} Mbps` : speed?.ms ? `${speed.ms} ms delay` : 'No speed test yet'}>{speed?.error ? 'Speed test failed' : speed?.mbps ? `${speed.mbps} Mbps` : 'Speed unknown'}</Two></Box>
+          <Box miw={110} fz="sm"><Two sub={testing ? 'Testing now' : speed?.error ? speed.error : usual ? `Usually ${usual} Mbps` : speed?.ms ? `${speed.ms} ms delay` : 'No speed test yet'}>{speed?.error ? 'Speed test failed' : speed?.mbps ? `${speed.mbps} Mbps` : 'Speed unknown'}</Two></Box>
           <Box miw={90} fz="sm"><Two sub={`${size(v.tx)} up`}>{size(v.rx)} down</Two></Box>
           <Box miw={90} fz="sm"><Two sub="in use">{duration(v.ms)}</Two></Box>
         </Group>
@@ -128,6 +129,7 @@ function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; /** L
             <Menu.Target><ActionIcon variant="subtle" aria-label={`More actions for ${v.name}`}><IconDotsVertical size={16} /></ActionIcon></Menu.Target>
             <Menu.Dropdown>
               <Menu.Item onClick={() => editor.open('vpnstats', v.id)}>Statistics</Menu.Item>
+              <Menu.Item disabled={!!noSpeedTest(s)} title={noSpeedTest(s) || undefined} onClick={() => void act(async () => { await api('speedNow', { id: v.id }); await refresh(); })}>Test speed</Menu.Item>
               <Menu.Item disabled={!v.enabled || v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>Use now</Menu.Item>
               <Menu.Item color="red" onClick={() => void remove(v)}>Delete</Menu.Item>
             </Menu.Dropdown>

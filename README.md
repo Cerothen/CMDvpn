@@ -157,8 +157,10 @@ Change these under **Checks > Schedule**. Neither interrupts clients. Results ar
 
 - **Leak watch**, every 5 minutes. Checks that the kill switch is complete, that the backup block caught nothing, and that websites and DNS
   servers see the VPN and not your home address. A damaged kill switch is loaded again at once.
-- **Speed tests**, once a day in the hour in which clients use the least, or at a time you choose. Each VPN gets the same download of up to 50 MB. VPNs that aren't in use are tested through
-  a separate tunnel that clients can't use.
+- **Speed tests**, once a day in the hour in which clients use the least, or at a time you choose. Each VPN gets the same
+  test, by default a download of up to 50 MB from Cloudflare. VPNs that aren't in use are tested through a separate tunnel that clients can't use.
+  Under **Checks > Speed test providers** you can choose another main provider or add your own: a big file on a website, or an iperf3 server
+  on the internet. Only the main provider's results decide which VPN is best. **Test speed** in a VPN's menu tests just that one.
 - **Leak check**, every 24 hours. Sends real traffic from a simulated client.
 
 Two VPNs on the same server can't be tested side by side. If your provider limits simultaneous connections, allow one more.

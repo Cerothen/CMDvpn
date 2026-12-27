@@ -3,7 +3,7 @@
 # Usage: bash test/real/run.sh [SCENARIO...]     without names, all of them side by side
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-all=(wireguard openvpn failover dns restart speed spare update alarm docker)
+all=(wireguard openvpn failover dns restart speed providers spare update alarm docker)
 run=("${@:-${all[@]}}") image=cmdvpn-real-test logs=$(mktemp -d) id=$$
 export GATEWAY_IP=192.168.50.60 ROUTER_IP=192.168.50.1 SUBNET=192.168.50.0/24 HOST_INTERFACE=none WEB_PASSWORD=real-test-password
 compose() { docker compose -p "cmdvpn-real-$id" -f compose.yaml -f test/real/docker.yaml "$@"; }

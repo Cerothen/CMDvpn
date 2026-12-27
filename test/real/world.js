@@ -191,6 +191,24 @@ const scenarios = {
     const s = await settled('three speed results', x => !x.speed.running && x.profiles.every(p => p.speed), 120); check('Speed: every VPN measured', s.profiles.every(p => p.speed.mbps > 0), s.profiles.map(p => p.speed)); check('Speed: clients stayed on the first VPN', s.publicIp === EXIT(1));
     await until('the test tunnel to go', async () => !(await inside('ip -br link')).includes('vpn1')); await must('speedNow'); await sleep(1500); await power(1, false); await settled('failover during a speed test', x => x.state === 'connected' && x.publicIp !== EXIT(1)); await caught();
   },
+  // Every kind of speed test provider, through the VPN in use and the test tunnel, and cut off halfway.
+  async providers() {
+    await start(await openvpn(1), await openvpn(2)); await on(1); await working('Before', 1); const ids = (await must('status')).profiles.map(p => p.id);
+    const add = async b => (await must('saveSource', b)).id, last = async () => (await must('history')).speeds[0];
+    const run = async (what, b, n) => { await must('speedNow', b); await settled(`the speed test: ${what}`, x => !x.speed.running, 60); const r = await last(); check(`Speed: ${what}`, r.mbps > 0 && r.source === b.source, r); await fromVpn(what, n); };
+    const seen = () => lines(`${T}/net.log`).filter(x => x.kind === 'web' && /200MB/.test(x.name));
+    const fromVpn = async (what, n) => { const l = seen(); if (/iperf3/.test(what)) return; check(`Speed: ${what} came from VPN ${n}`, l.length > 0 && l.at(-1).src === EXIT(n), l.slice(-2)); };
+    const file = await add({ name: 'File', kind: 'download', url: 'http://files.test/200MB.bin', size: 20 }), iperf = await add({ name: 'iperf3', kind: 'iperf3', host: 'files.test', port: 5201, portTo: 5202, secs: 2 }), gone = await add({ name: 'Gone', kind: 'iperf3', host: 'files.test', port: 5209 });
+    await run('a file, after a redirect, in use', { id: ids[0], source: file }, 1); await run('a file, beside', { id: ids[1], source: file }, 2);
+    await run('iperf3, in use', { id: ids[0], source: iperf }, 1);
+    const tx = async n => Number((await sh(`ip netns exec vpn${n} cat /sys/class/net/tun0/statistics/tx_bytes`)).trim()), was = [await tx(1), await tx(2)];
+    await run('iperf3, beside', { id: ids[1], source: iperf }, 2); const more = [await tx(1) - was[0], await tx(2) - was[1]]; check('Speed: iperf3 beside used only the tunnel under test', more[1] > 1e6 && more[0] < more[1] / 5, more);
+    await must('speedNow', { id: ids[1], source: gone }); await settled('the failed test', x => !x.speed.running, 60); check('Speed: a server that is not there is an error, not a result', /did not answer/.test((await last()).error), await last());
+    check('Speed: clients stayed on the first VPN', (await must('status')).publicIp === EXIT(1)); await working('After the tests', 1);
+    await must('mainSource', { id: iperf }); check('System: iperf3 is there', (await must('system')).checks.find(x => x.name === 'iperf3').status === 'ok'); check('No iperf3 server runs on the gateway', !(await inside('ps -eo args')).split('\n').some(l => /^\S*iperf3 .*-s/.test(l)));
+    for (const id of ids) { await must('speedNow', { id, source: iperf }); await sleep(id === ids[0] ? 1000 : 4000); await power(1, false); await settled('failover during iperf3', x => x.state === 'connected' && x.publicIp === EXIT(2) && !x.speed.running, 90); await power(1, true); await must('use', { id: ids[0] }); await on(1); }
+    await caught();
+  },
   // OpenVPN takes over from OpenVPN and from WireGuard, and the other way round, because each names and removes its link in its own way.
   async spare() {
     await start(await openvpn(1), await openvpn(2), await wireguard(3)); await on(1); await working('Before', 1); await must('settings', { ...(await must('status')).settings, spare: true });
