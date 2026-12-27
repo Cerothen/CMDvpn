@@ -5,5 +5,24 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
-### New
-- New devices can be approved automatically. This is off by default.
+## v2026.12.27.1536
+
+The first release. CMDvpn sends the devices you choose through a VPN, and blocks them whenever the VPN is down.
+
+### Installing
+- One command on a Proxmox host creates the container and sets it up. It also works inside an LXC container you made yourself, or with Docker Compose.
+- `--branch=dev` installs the development version instead.
+- `update` in the container, or **System > Updates** in the web page, installs newer versions. If one doesn't start, the old one is put back.
+
+### Gateway
+- WireGuard and OpenVPN, any number of them, with failover down the list and a way back up once the higher VPN works again.
+- A kill switch, a second independent block behind it, and a leak watch that checks both every 5 minutes.
+- Devices use it as their network gateway or through the SOCKS5 proxy. Only devices you approve get in, or new ones can be approved automatically (off by default).
+- Leak tests on demand and every day, and a daily speed test of each VPN.
+- DNS is part of a VPN's health.
+
+### Web page
+- New interface with light and dark themes, for computers and phones.
+- Statistics for each VPN and client.
+- A System page that lists what is missing and how to fix it.
+- Export and import of all settings.
