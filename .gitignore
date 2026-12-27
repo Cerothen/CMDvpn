@@ -1,0 +1,7 @@
+node_modules/
+*.log
+*.conf
+*.ovpn
+*.pem
+*.key
+.env

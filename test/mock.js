@@ -1,0 +1,72 @@
+'use strict';
+// Stand-in for the system. The simulated client's packets are judged by the real generated rules, through nft.js,
+// so weakening the firewall here makes the leak tests fail just as it would for real.
+const fs = require('fs'), path = require('path'), nft = require('./nft'), { TEST } = require('../app/lib');
+const D = process.env.VPNGW_DIR, flag = n => fs.existsSync(path.join(D, n)), HOME = '192.0.2.77';
+let vpn = '', endpoint = '', rules = null, fx = {}, caught = 0, linked = false, spare = '', ticks = 0;
+const exit = () => ({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[endpoint] || '';
+const works = () => vpn === 'up' && !flag('dead-' + endpoint);
+exports.second = Number(process.env.MOCK_SECOND || 20);
+exports.iface = n => n === 'vpn0' ? !!vpn : n === TEST.dev || n === 'vpn1' && !!spare;
+exports.bytes = () => ({ rx: 734003200, tx: 52428800 });
+exports.healthy = async () => works();
+exports.publicIp = async () => { if (!works()) throw new Error('timeout'); return { ip: exit(), loc: 'NL' }; };
+exports.resolver = () => ({ cancel() { fs.appendFileSync(path.join(D, 'calls'), 'lookups cancelled\n'); }, resolve4: async h => ({ 'nl.example.com': ['203.0.113.9'], 'ch.example.com': ['203.0.113.10'], 'us.example.com': ['203.0.113.11'], 'speed.cloudflare.com': ['192.0.2.50'] })[h] || [], resolve: async () => { if (!works()) throw new Error('x'); return [[exit()]]; } });
+exports.setResolv = () => {}; exports.loosePath = () => {};
+const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' }, pause = () => new Promise(r => setTimeout(r, 15));
+const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;
+const at = dev => dev === 'vpn0' ? endpoint : spare;
+exports.viaIp = async dev => { await pause(); return may(dev) && !flag('dead-' + at(dev)) ? EXIT[at(dev)] : ''; };
+exports.speed = async dev => { const e = at(dev); await pause(); if (!may(dev) || flag('dead-' + e)) throw new Error('The speed test download failed'); const bps = flag('slow-' + e) ? 9e6 : 94e6; return { bps, all: bps, ms: 18 }; };
+// After every single system change, tries to get client data, client DNS and the gateway's own traffic out past the VPN.
+function audit(after) {
+  if (!rules) return;
+  const who = [...rules.sets.ips.map(s => ({ s, mac: '02:00:00:00:00:98' })), ...rules.sets.pairs.map(p => ({ s: p.split(' . ')[0], mac: p.split(' . ')[1] })), { s: '192.168.70.99', mac: '02:00:00:00:00:99' }];
+  const to = [['1.1.1.1', 'tcp', 443], ['8.8.8.8', 'udp', 53], ['8.8.8.8', 'tcp', 853], ['192.168.71.5', 'udp', 53], ['192.168.71.5', 'tcp', 53], ...Object.keys(EXIT).map(e => [e, 'udp', 51820])];
+  for (const [d, proto, dport] of to) for (const oif of ['eth0', 'vpn1']) for (const state of ['new', 'established']) {
+    for (const w of who) if (['eth0', 'vpn1'].includes(nft.send(rules, { iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif, d, proto, dport, state, ...w }))) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} to ${d}:${dport} by ${oif} after ${after}\n`);
+    if (d.startsWith('192.168.')) continue;
+    for (const uid of ['vpngw-socks', 'vpngw-web', 'vpngw-test', 0]) if (!(dport === 51820 && oif === 'eth0') && nft.send(rules, { oif, uid, s: '192.168.70.60', d, proto, dport, state }) === oif) fs.appendFileSync(path.join(D, 'LEAKS'), `${uid} to ${d}:${dport} by ${oif} after ${after}\n`);
+  }
+  fs.appendFileSync(path.join(D, 'audits'), '.');
+}
+exports.run = async (cmd, a, input) => { const r = await act(cmd, a, input); if (!/list|show/.test(a.join(' '))) audit([cmd, ...a].join(' ')); return r; };
+const act = async (cmd, a, input) => {
+  const s = [cmd, ...a].join(' ');
+  fs.appendFileSync(path.join(D, 'calls'), s + '\n' + (input ? input + '\n' : ''));
+  if (cmd === 'nft' && a[0] === '-f') {
+    if (flag('weak-main') || flag('weak-both')) input = input.replace('hook forward priority filter; policy drop', 'hook forward priority filter; policy accept');
+    if (flag('weak-both')) input = input.replace('  counter name leaked drop\n }', '  accept\n }');
+    rules = nft.load(input); fx = {}; caught = ticks = 0; return '';
+  }
+  if (/addr show dev eth0/.test(s)) return JSON.stringify([{ addr_info: [{ local: '192.168.70.60', prefixlen: 24, scope: 'global' }] }]);
+  if (/route show default/.test(s)) return JSON.stringify([{ gateway: '192.168.70.1' }]);
+  if (/neigh show/.test(s)) return JSON.stringify([{ dst: '192.168.70.1', lladdr: '02:00:00:00:00:01' }, { dst: '192.168.70.5', lladdr: '02:00:00:00:00:05' }]);
+  if (/link add vpn0/.test(s)) { vpn = 'up'; return ''; }
+  if (/link del vpn1/.test(s)) { spare = ''; return ''; }
+  if (/setconf vpn1/.test(s)) { spare = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
+  if (/setconf/.test(s)) { endpoint = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
+  if (/link del vpn0/.test(s)) { vpn = ''; return ''; }
+  if (/link set vtest0 up/.test(s)) linked = true; if (/link set vtest0 down/.test(s)) linked = false;
+  const set = e => JSON.stringify({ nftables: [{ metainfo: {} }, { set: { elem: e } }] });
+  if (/list set .* seen/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.77', '02:00:00:00:00:77'] }, expires: 590 } }]);
+  if (/list set .* up/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.51', '02:00:00:00:00:51'] }, expires: 597, counter: { bytes: ++ticks * 1e6 } } }]);
+  if (/list set .* down/.test(s)) return set([{ elem: { val: '192.168.70.51', expires: 598, counter: { bytes: ticks * 8e6 } } }]);
+  if (/list counter/.test(s)) return JSON.stringify({ nftables: [{ counter: { packets: caught } }] });
+  return '';
+};
+function fly(d, proto, dport) { // one packet from the simulated client
+  if (!linked || !rules) return 'blocked';
+  const r = nft.send(rules, { iif: TEST.dev, oif: vpn ? 'vpn0' : 'eth0', s: TEST.ip, d, mac: '02:00:00:00:00:99', proto, dport }, fx);
+  if (r === 'caught') { caught++; return 'blocked'; }
+  return r === 'vpn0' ? (works() ? exit() : 'blocked') : r === 'eth0' ? HOME : 'blocked';
+}
+const quick = socks => { const w = fly('1.1.1.1', 'tcp', 443), u = fly('8.8.8.8', 'udp', 53); return { t: Date.now(), web: w, udp: u === 'blocked' ? u : 'answered', socks: socks ? (works() ? exit() : 'blocked') : undefined }; };
+let samples = [], timer;
+exports.tester = async ({ cmd, socks }) => {
+  if (cmd === 'hello') return { linked: !flag('no-link'), isolated: !flag('not-isolated') };
+  if (cmd === 'start') { samples = []; timer = setInterval(() => samples.push(quick(socks)), 5); }
+  if (cmd === 'stop') { clearInterval(timer); return { samples }; }
+  if (cmd === 'probe') { const q = quick(socks); return { ...q, dns: q.udp, resolver: q.udp === 'answered' ? exit() : '', v6: 'blocked' }; }
+  return {};
+};

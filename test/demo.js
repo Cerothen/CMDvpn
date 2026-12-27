@@ -1,0 +1,9 @@
+'use strict';
+// Shows the page on this computer with made-up data: node test/demo.js, then https://localhost:8123 (password: demo-password)
+const fs = require('fs'), path = require('path'), U = require('./util'), d = U.temp();
+const c = (id, name, ip, mac, user, enabled = true) => ({ id, name, ip, mac, user, enabled, salt: 'x', hash: '0'.repeat(64) });
+fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ profiles: [['a', 'Netherlands', 'nl'], ['b', 'Switzerland', 'ch'], ['c', 'United States', 'us']].map(([id, name, h]) => ({ id, name, text: U.wg(h + '.example.com') })),
+  clients: [c('1', 'Media server', '192.168.70.51', '02:00:00:00:00:51', 'media-server-4f2a'), c('2', 'Laptop browser', '', '', 'laptop-91bc'), c('3', 'Old phone', '192.168.70.88', '', 'old-phone-07de', false)] }));
+const w = () => fs.writeFileSync(path.join(d, 'stats.json'), JSON.stringify([{ ip: '192.168.70.90', user: 'laptop-91bc', active: 3, total: 41, up: 1800000, down: 96000000, last: Date.now() }])); w(); setInterval(w, 3000);
+const ps = U.start(d, 8123, { MOCK_SECOND: '300' }); process.on('exit', () => ps.forEach(p => p.kill()));
+if (process.env.PLAIN) require('http').createServer((q, s) => { const r = require('https').request({ host: '127.0.0.1', port: 8123, path: q.url, method: q.method, headers: q.headers, rejectUnauthorized: false }, x => { const h = { ...x.headers }; if (h['set-cookie']) h['set-cookie'] = h['set-cookie'].map(v => v.replace(' Secure;', '')); s.writeHead(x.statusCode, h); x.pipe(s); }); r.on('error', () => s.destroy()); q.pipe(r); }).listen(Number(process.env.PLAIN), '127.0.0.1');

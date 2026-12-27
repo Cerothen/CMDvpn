@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# Runs inside the container, on install and on update. install.sh calls it; do not run it on the Proxmox host.
+# With --offline it skips everything that needs internet.
+set -euo pipefail
+[ -e /etc/pve ] && { echo "This is a Proxmox host. Run install.sh instead." >&2; exit 1; }
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+if [ "${1:-}" != --offline ]; then
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl xz-utils openssh-server unattended-upgrades >/dev/null
+  # Node.js LTS through nvm. It lives in /opt because the service users cannot read /root.
+  NVM_VERSION=v0.42.0
+  export NVM_DIR=/opt/nvm
+  mkdir -p "$NVM_DIR"
+  curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VERSION/install.sh" -o /tmp/nvm-install.sh
+  METHOD=script PROFILE=/dev/null bash /tmp/nvm-install.sh >/dev/null
+  rm -f /tmp/nvm-install.sh
+  # nvm does not support "set -eu", so it gets its own shell.
+  NODE_BIN=$(bash -c '. /opt/nvm/nvm.sh && nvm install --lts >&2 && nvm alias default "lts/*" >&2 && nvm which default')
+  [ -x "$NODE_BIN" ] || { echo "Node.js did not install" >&2; exit 1; }
+  chmod -R go+rX /opt/nvm
+  # The services use this link, so they keep working when nvm installs a newer version.
+  ln -sfn "$NODE_BIN" /usr/local/bin/node
+  printf 'export NVM_DIR=/opt/nvm\n. "$NVM_DIR/nvm.sh"\n' > /etc/profile.d/nvm.sh
+fi
+NODE=/usr/local/bin/node
+[ -x $NODE ] || ln -sfn "$(command -v node)" $NODE
+for c in nft wg openvpn openssl curl sysctl; do command -v $c >/dev/null || { echo "$c is missing. Connect the VPN and update again" >&2; exit 1; }; done
+
+# Root login with a password. The gateway firewall only accepts SSH from the local networks, never from clients.
+if [ -x /usr/sbin/sshd ]; then
+  mkdir -p /etc/ssh/sshd_config.d /run/sshd
+  printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/00-vpngw.conf
+  /usr/sbin/sshd -t
+  systemctl enable -q ssh
+  systemctl restart ssh
+fi
+systemctl disable --now openvpn >/dev/null 2>&1 || true
+
+# One user per job. The controller joins the other groups so it can hand each service its own settings file.
+for u in net web socks ovpn test; do
+  id "vpngw-$u" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "vpngw-$u"
+done
+usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test vpngw-net
+install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
+install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web
+echo 'd /run/vpngw 0711 vpngw-net vpngw-net' > /etc/tmpfiles.d/vpngw.conf
+chown -R root:root /opt/vpngw
+chmod -R go+rX,go-w /opt/vpngw
+
+# Loaded before the network starts: nothing gets out until the controller takes over.
+cat > /opt/vpngw/lockdown.nft <<'R'
+table inet vpngw {}
+delete table inet vpngw
+table inet vpngw {
+ chain input { type filter hook input priority filter; policy drop; iifname "lo" accept; }
+ chain forward { type filter hook forward priority filter; policy drop; }
+ chain output { type filter hook output priority filter; policy drop; oifname "lo" accept; }
+}
+R
+nft -c -f /opt/vpngw/lockdown.nft
+
+SAFE='NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+Restart=always
+RestartSec=3'
+unit() { cat > "/etc/systemd/system/$1.service"; }
+unit vpngw-lockdown <<'U'
+[Unit]
+Description=VPN gateway: block all traffic until the gateway is ready
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /opt/vpngw/lockdown.nft
+# Forwarding only starts if the line above worked.
+ExecStart=/usr/sbin/sysctl -qw net.ipv4.ip_forward=1
+ExecStart=-/usr/sbin/sysctl -qw net.ipv6.conf.all.disable_ipv6=1
+[Install]
+WantedBy=sysinit.target
+U
+unit vpngw-net <<U
+[Unit]
+Description=VPN gateway controller (tunnel, routes, firewall)
+Requires=vpngw-lockdown.service
+After=vpngw-lockdown.service network.target
+[Service]
+User=vpngw-net
+ExecStart=$NODE /opt/vpngw/app/net.js
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadWritePaths=/etc/vpngw /run/vpngw /etc/resolv.conf
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
+unit vpngw-web <<U
+[Unit]
+Description=VPN gateway web page
+After=vpngw-net.service
+[Service]
+User=vpngw-web
+ExecStart=$NODE /opt/vpngw/app/web.js
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+ReadWritePaths=/etc/vpngw-web
+InaccessiblePaths=/etc/vpngw
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
+unit vpngw-socks <<U
+[Unit]
+Description=VPN gateway SOCKS5 proxy
+After=vpngw-net.service
+[Service]
+User=vpngw-socks
+ExecStart=$NODE /opt/vpngw/app/socks.js
+RuntimeDirectory=vpngw-socks
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+LimitNOFILE=8192
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
+unit vpngw-ovpn <<U
+[Unit]
+Description=VPN gateway OpenVPN runner
+After=vpngw-net.service
+[Service]
+User=vpngw-ovpn
+ExecStartPre=-+/bin/chmod 0666 /dev/net/tun
+ExecStart=$NODE /opt/vpngw/app/ovpn.js
+RuntimeDirectory=vpngw-ovpn
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
+unit vpngw-test <<U
+[Unit]
+Description=VPN gateway simulated client for leak tests
+Wants=vpngw-testlink.service
+[Service]
+# "exec" means started only once its own network exists, which the link below depends on.
+Type=exec
+User=vpngw-test
+ExecStart=$NODE /opt/vpngw/app/tester.js
+# An empty network of its own. Its only link is off except while a test runs.
+PrivateNetwork=yes
+RuntimeDirectory=vpngw-test
+RuntimeDirectoryMode=0750
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
+
+# Runs after every start of the simulated client and plugs in its link, switched off.
+cat > /opt/vpngw/testlink.sh <<'C'
+#!/bin/sh
+set -eu
+pid=$(systemctl show -P MainPID vpngw-test)
+[ "$pid" -gt 0 ] || { echo "vpngw-test is not running"; exit 1; }
+theirs=$(readlink "/proc/$pid/ns/net"); ours=$(readlink /proc/self/ns/net)
+[ -n "$theirs" ] && [ "$theirs" != "$ours" ] || { echo "vpngw-test has no network of its own"; exit 1; }
+ip link del vtest0 2>/dev/null || true
+ip link add vtest0 type veth peer name vtest1
+ip link set dev vtest1 netns "$pid" || { ip link del vtest0; exit 1; }
+C
+chmod 755 /opt/vpngw/testlink.sh
+unit vpngw-testlink <<'U'
+[Unit]
+Description=VPN gateway: link for the simulated client
+After=vpngw-test.service
+[Service]
+Type=oneshot
+ExecStart=/opt/vpngw/testlink.sh
+U
+
+# Debian security updates. They need internet, so they wait for the VPN and are tried four times a day.
+if [ -x /usr/bin/unattended-upgrade ]; then
+  printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+  for t in apt-daily apt-daily-upgrade; do
+    mkdir -p /etc/systemd/system/$t.service.d /etc/systemd/system/$t.timer.d
+    printf '[Service]\nExecCondition=/bin/sh -c "test -e /sys/class/net/vpn0"\n' > /etc/systemd/system/$t.service.d/vpngw.conf
+  done
+  printf '[Timer]\nOnCalendar=\nOnCalendar=*-*-* 0/6:00\nRandomizedDelaySec=30m\n' > /etc/systemd/system/apt-daily.timer.d/vpngw.conf
+  printf '[Timer]\nOnCalendar=\nOnCalendar=*-*-* 1/6:00\nRandomizedDelaySec=30m\n' > /etc/systemd/system/apt-daily-upgrade.timer.d/vpngw.conf
+fi
+
+# Commands for use inside the container.
+cat > /usr/local/sbin/vpngw-password <<'C'
+#!/usr/bin/env bash
+# Sets the web page password. Takes effect at once and signs everyone out.
+set -euo pipefail
+if [ -t 0 ]; then
+  read -rsp "New web password (10 or more characters): " p; echo
+  read -rsp "Type it again: " q; echo
+  [ "$p" = "$q" ] || { echo "They did not match. Nothing changed." >&2; exit 1; }
+else IFS= read -r p; fi
+[ ${#p} -ge 10 ] || { echo "Use at least 10 characters. Nothing changed." >&2; exit 1; }
+t=$(mktemp); trap 'rm -f "$t"' EXIT
+printf %s "$p" | /usr/local/bin/node -e 'console.log(JSON.stringify({password:require("/opt/vpngw/app/web.js").hashPw(require("fs").readFileSync(0,"utf8"))}))' > "$t"
+install -m 600 -o vpngw-web -g vpngw-web "$t" /etc/vpngw-web/auth.json
+echo "Web password changed."
+C
+cat > /usr/local/sbin/vpngw-unlock <<'C'
+#!/usr/bin/env bash
+# Removes a client by IP address or name, for when you have locked your own device out of the web page.
+set -euo pipefail
+[ -n "${1:-}" ] || { echo "usage: vpngw-unlock IP-or-name" >&2; exit 1; }
+exec /usr/local/bin/node - "$1" <<'J'
+const http = require('http'), want = process.argv[2];
+const ask = (n, b = {}) => new Promise((ok, no) => { const r = http.request({ socketPath: '/run/vpngw/control.sock', path: '/' + n, method: 'POST' }, s => { let t = ''; s.on('data', d => t += d); s.on('end', () => ok(JSON.parse(t))); }); r.on('error', no); r.end(JSON.stringify(b)); });
+(async () => {
+  const hit = (await ask('status')).clients.filter(c => c.ip === want || c.name === want);
+  if (hit.length !== 1) { console.error(hit.length ? 'More than one client has that name. Use the IP.' : 'No such client.'); process.exit(1); }
+  const r = await ask('removeClient', { id: hit[0].id }); console.log(r.error || `Removed "${hit[0].name}".`);
+})().catch(e => { console.error(e.message); process.exit(1); });
+J
+C
+chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-unlock
+
+# First-run settings, and moving over an earlier version's.
+if [ ! -f /etc/vpngw/config.json ]; then
+  $NODE - <<'J'
+const fs = require('fs'), net = require('net');
+const dns = [...fs.readFileSync('/etc/resolv.conf', 'utf8').matchAll(/^nameserver\s+(\S+)/gm)].map(m => m[1]).filter(a => net.isIPv4(a) && !a.startsWith('127.'));
+fs.writeFileSync('/etc/vpngw/config.json', JSON.stringify({ bootstrapDns: dns.slice(0, 3) }), { mode: 0o600 });
+J
+elif [ ! -f /etc/vpngw-web/auth.json ]; then
+  $NODE -e 'const fs=require("fs"),c=JSON.parse(fs.readFileSync("/etc/vpngw/config.json"));if(c.password)fs.writeFileSync("/etc/vpngw-web/auth.json",JSON.stringify({password:c.password}),{mode:0o600})'
+fi
+rm -f /root/web-password.txt /etc/vpngw/lockdown.nft /opt/vpngw/app/server.js
+if [ ! -f /etc/vpngw-web/key.pem ]; then
+  addr=$(ip -4 -o addr show dev eth0 scope global | awk '{sub("/.*","",$4); print $4; exit}')
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj "/CN=$(hostname)" \
+    -addext "subjectAltName=DNS:$(hostname),IP:$addr" -keyout /etc/vpngw-web/key.pem -out /etc/vpngw-web/cert.pem 2>/dev/null
+fi
+chown -R vpngw-net:vpngw-net /etc/vpngw
+chown -R vpngw-web:vpngw-web /etc/vpngw-web
+chmod 600 /etc/vpngw-web/*
+
+# The controller manages the DNS server, so stop Proxmox rewriting it.
+touch /etc/.pve-ignore.resolv.conf
+if [ -L /etc/resolv.conf ]; then cat /etc/resolv.conf > /etc/resolv.new; rm /etc/resolv.conf; mv /etc/resolv.new /etc/resolv.conf; fi
+chown vpngw-net /etc/resolv.conf
+
+if [ -f /etc/systemd/system/vpngw.service ]; then
+  systemctl disable -q --now vpngw vpngw-openvpn 2>/dev/null || true
+  rm -f /etc/systemd/system/vpngw.service /etc/systemd/system/vpngw-openvpn.service
+  rm -rf /run/vpngw
+fi
+systemctl daemon-reload
+systemd-tmpfiles --create /etc/tmpfiles.d/vpngw.conf
+systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test
+[ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
+systemctl restart vpngw-lockdown
+systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test
+if [ -f /etc/vpngw-web/auth.json ]; then systemctl restart vpngw-web; fi

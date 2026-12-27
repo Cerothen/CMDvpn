@@ -1,0 +1,210 @@
+'use strict';
+// Pure helpers: address checks, VPN config parsing, firewall generation. No side effects.
+const net = require('net');
+
+const toInt = ip => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
+function parseCidr(s) {
+  const m = /^(\d+\.\d+\.\d+\.\d+)(?:\/(\d+))?$/.exec(String(s).trim());
+  if (!m || !net.isIPv4(m[1])) return null;
+  const bits = m[2] === undefined ? 32 : Number(m[2]);
+  if (bits > 32) return null;
+  const size = 2 ** (32 - bits), base = Math.floor(toInt(m[1]) / size) * size;
+  const ip = [24, 16, 8, 0].map(b => Math.floor(base / 2 ** b) % 256).join('.');
+  return { ip, bits, base, size, text: `${ip}/${bits}` };
+}
+const within = (a, b) => a.base >= b.base && a.base + a.size <= b.base + b.size;
+const inNet = (ip, cidr) => net.isIPv4(ip) && within(parseCidr(ip), parseCidr(cidr));
+
+const LAN_RANGES = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10'].map(parseCidr);
+const NON_PUBLIC = [...LAN_RANGES, ...['0.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '192.0.0.0/24',
+  '198.18.0.0/15', '224.0.0.0/3'].map(parseCidr)];
+const isPublic = ip => net.isIPv4(ip) && !NON_PUBLIC.some(r => within(parseCidr(ip), r));
+
+// LAN networks bypass the VPN, so only private ranges are accepted.
+function cleanLanNets(list) {
+  const out = [];
+  for (const s of list) {
+    if (!String(s).trim()) continue;
+    const c = parseCidr(s);
+    if (!c || !LAN_RANGES.some(r => within(c, r))) throw new Error(`"${s}" is not a private network such as 192.168.1.0/24`);
+    if (!out.some(o => within(c, o))) {
+      for (let i = out.length - 1; i >= 0; i--) if (within(out[i], c)) out.splice(i, 1);
+      out.push(c);
+    }
+  }
+  return out.map(c => c.text);
+}
+
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$/;
+const portOk = p => /^\d+$/.test(String(p)) && Number(p) >= 1 && Number(p) <= 65535;
+
+function parseWireguard(text) {
+  let section = ''; const iface = {}, peers = [], warnings = [];
+  for (let line of text.split(/\r?\n/)) {
+    line = line.replace(/[#;].*$/, '').trim();
+    if (!line) continue;
+    const s = /^\[(\w+)\]$/.exec(line);
+    if (s) { section = s[1].toLowerCase(); if (section === 'peer') peers.push({}); continue; }
+    const i = line.indexOf('='); if (i < 0) continue;
+    const k = line.slice(0, i).trim().toLowerCase(), v = line.slice(i + 1).trim();
+    const target = section === 'interface' ? iface : section === 'peer' ? peers[peers.length - 1] : null;
+    if (!target) continue;
+    if (/^(pre|post)(up|down)$/.test(k)) { warnings.push(`Ignored "${k}": commands in VPN files are never run`); continue; }
+    target[k] = target[k] ? `${target[k]},${v}` : v;
+  }
+  const KEY = /^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/;
+  if (!KEY.test(iface.privatekey || '')) throw new Error('WireGuard file has no valid PrivateKey');
+  if (peers.length !== 1) throw new Error('WireGuard file must have exactly one [Peer]');
+  const p = peers[0];
+  if (!KEY.test(p.publickey || '')) throw new Error('WireGuard file has no valid PublicKey');
+  if (p.presharedkey && !KEY.test(p.presharedkey)) throw new Error('PresharedKey is not valid');
+  const e = /^([^:\[\]]+):(\d+)$/.exec(p.endpoint || '');
+  if (!e || !HOST.test(e[1]) || !portOk(e[2])) throw new Error('Endpoint must be an IPv4 address or hostname with a port');
+  const list = s => (s || '').split(',').map(x => x.trim()).filter(Boolean);
+  const addresses = list(iface.address).map(a => parseCidr(a) && a).filter(Boolean);
+  if (!addresses.length) throw new Error('WireGuard file has no IPv4 Address');
+  if (!list(p.allowedips).includes('0.0.0.0/0')) warnings.push('AllowedIPs does not include 0.0.0.0/0; using it anyway so all traffic goes through the VPN');
+  const mtu = Number(iface.mtu) >= 1280 && Number(iface.mtu) <= 1500 ? Number(iface.mtu) : 1420;
+  return { type: 'wireguard', privateKey: iface.privatekey, publicKey: p.publickey, presharedKey: p.presharedkey,
+    addresses, mtu, dns: list(iface.dns).filter(net.isIPv4), warnings,
+    remotes: [{ host: e[1], port: Number(e[2]), proto: 'udp' }] };
+}
+const wgSetconf = (c, ip) => ['[Interface]', `PrivateKey = ${c.privateKey}`, '[Peer]', `PublicKey = ${c.publicKey}`,
+  ...(c.presharedKey ? [`PresharedKey = ${c.presharedKey}`] : []), 'AllowedIPs = 0.0.0.0/0',
+  `Endpoint = ${ip}:${c.remotes[0].port}`, 'PersistentKeepalive = 25', ''].join('\n');
+
+// OpenVPN files can run commands and read files, so only known-safe directives pass.
+const OVPN_OK = new Set(('client tls-client pull nobind persist-key persist-tun remote-random remote-cert-tls resolv-retry cipher ' +
+  'data-ciphers data-ciphers-fallback ncp-ciphers auth comp-lzo compress allow-compression tun-mtu mssfix fragment sndbuf rcvbuf ' +
+  'ping ping-restart keepalive reneg-sec tls-version-min tls-cipher tls-ciphersuites key-direction verify-x509-name fast-io ' +
+  'explicit-exit-notify auth-nocache server-poll-timeout connect-retry hand-window float topology mute-replay-warnings').split(' '));
+const OVPN_BLOCKS = new Set(['ca', 'cert', 'key', 'tls-auth', 'tls-crypt', 'tls-crypt-v2']);
+const OVPN_QUIET = new Set(['dev', 'dev-type', 'verb', 'mute', 'proto', 'port', 'rport', 'auth-user-pass', 'redirect-gateway',
+  'script-security', 'route-method', 'route-delay', 'block-outside-dns', 'user', 'group']);
+function parseOpenvpn(text) {
+  const directives = [], blocks = [], warnings = [], raw = [];
+  let proto = 'udp', port = 1194, needsAuth = false, block = null;
+  for (const orig of text.split(/\r?\n/)) {
+    const line = orig.trim();
+    if (block) { if (line === `</${block.name}>`) { if (block.ok) blocks.push(block); block = null; } else block.lines.push(line); continue; }
+    if (!line || /^[#;]/.test(line)) continue;
+    const b = /^<([\w-]+)>$/.exec(line);
+    if (b) { block = { name: b[1], ok: OVPN_BLOCKS.has(b[1]), lines: [] }; if (!block.ok) warnings.push(`Ignored <${b[1]}> section`); continue; }
+    const w = line.replace(/\s+[#;].*$/, '').split(/\s+/), k = w[0].replace(/^--/, '').toLowerCase();
+    if (k === 'remote') raw.push(w);
+    else if (k === 'proto') proto = /^tcp/.test(w[1]) ? 'tcp' : 'udp';
+    else if (k === 'port' || k === 'rport') port = Number(w[1]);
+    else if (k === 'auth-user-pass') needsAuth = true;
+    else if (OVPN_BLOCKS.has(k)) throw new Error(`"${k}" points to a separate file. Use a single .ovpn file with <${k}> built in`);
+    else if (OVPN_OK.has(k)) directives.push([k, ...w.slice(1)].join(' '));
+    else if (!OVPN_QUIET.has(k)) warnings.push(`Ignored "${k}"`);
+  }
+  if (block) throw new Error(`<${block.name}> section is not closed`);
+  const remotes = raw.map(w => ({ host: w[1], port: Number(w[2] || port), proto: w[3] ? (/^tcp/.test(w[3]) ? 'tcp' : 'udp') : proto }));
+  if (!remotes.length || remotes.some(r => !HOST.test(r.host || '') || !portOk(r.port))) throw new Error('OpenVPN file has no valid "remote" server');
+  if (!blocks.some(b => b.name === 'ca')) throw new Error('OpenVPN file has no <ca> section');
+  return { type: 'openvpn', directives, blocks, remotes: remotes.slice(0, 16), needsAuth, dns: [], warnings };
+}
+// endpoints: [{ip,port,proto}] already resolved, so OpenVPN itself never needs DNS.
+const ovpnConf = (c, endpoints, authFile, dev = 'vpn0') => [
+  ...c.directives, ...(c.directives.some(d => /^(client|tls-client)$/.test(d)) ? [] : ['client']),
+  `dev ${dev}`, 'dev-type tun', 'disable-dco', 'nobind', 'route-noexec', 'script-security 1', 'verb 3',
+  ...endpoints.map(e => `remote ${e.ip} ${e.port} ${e.proto === 'tcp' ? 'tcp-client' : 'udp'}`),
+  ...(c.needsAuth ? [`auth-user-pass ${authFile}`] : []),
+  ...c.blocks.flatMap(b => [`<${b.name}>`, ...b.lines, `</${b.name}>`]), ''].join('\n');
+
+const parseVpn = text => /^\s*\[Interface\]/im.test(text) ? parseWireguard(text) : parseOpenvpn(text);
+
+// The simulated client used by the leak tests lives on this private link.
+const TEST = { net: '100.127.255.252/30', gw: '100.127.255.253', ip: '100.127.255.254', dev: 'vtest0', peer: 'vtest1' };
+
+// The kill switch. Everything is dropped unless listed, and nothing here depends on the
+// tunnel being up: with vpn0 gone, no rule lets client or proxy traffic out of the LAN port.
+// "ct direction reply" (not "established") matters: a proxy connection opened through the
+// VPN stays "established" when the tunnel drops and would otherwise leave by the LAN port.
+// The "guard" chain is a second, independent block that also counts anything it catches.
+function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, test = false, spare = false }) {
+  const set = a => `{ ${a.join(', ')} }`, L = `"${lan}"`;
+  const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
+  const outside = [
+    // OpenVPN runs as its own user, so nothing else (such as the proxy) may talk to its server directly. WireGuard's packets come from the kernel.
+    ...endpoints.map(e => `ip daddr ${e.ip} ${e.proto} dport ${e.port} ${e.by ? `meta skuid "${e.by}" ` : ''}accept`),
+    ...bootstrapDns.flatMap(d => ['udp', 'tcp'].map(p => `ip daddr ${d} ${p} dport 53 meta skuid "vpngw-net" accept`))];
+  // ips, macs, pairs: enabled clients by what identifies them. ownIps, ownMacs: every defined client, enabled or not.
+  const { ips = [], macs = [], pairs = [], ownIps = [], ownMacs = [] } = clients, PAIR = 'ipv4_addr . ether_addr';
+  const fixed = (n, t, a) => ` set ${n} { type ${t}; ${a.length ? `elements = ${set(a)}; ` : ''}}`;
+  const dyn = (n, t = 'ipv4_addr') => ` set ${n} { type ${t}; size 4096; flags dynamic,timeout; timeout 10m; }`;
+  return [
+    'table inet vpngw {}', 'delete table inet vpngw', 'table inet vpngw {',
+    fixed('ips', 'ipv4_addr', ips), fixed('macs', 'ether_addr', macs), fixed('pairs', PAIR, pairs.map(p => p.join(' . '))),
+    fixed('pinned', 'ipv4_addr', pairs.map(p => p[0])), fixed('own_ips', 'ipv4_addr', ownIps), fixed('own_macs', 'ether_addr', ownMacs),
+    dyn('seen', PAIR), dyn('up', PAIR), dyn('down'), dyn('active'), ' counter leaked { }',
+    ' chain input {', '  type filter hook input priority filter; policy drop;', '  iifname "lo" accept',
+    // Client devices may never reach the gateway's own web page or SSH, even when switched off or already connected.
+    `  iifname ${I} ip saddr @own_ips tcp dport { 22, 80, 443 } drop`,
+    `  iifname ${I} ether saddr @own_macs tcp dport { 22, 80, 443 } drop`,
+    // Another device cannot borrow the address of a client that has a MAC set.
+    ...(socksPort ? [`  iifname ${I} ip saddr @pinned tcp dport ${socksPort} ip saddr . ether saddr != @pairs drop`] : []),
+    '  ct state established,related accept',
+    `  iifname ${L} ip saddr ${N} tcp dport { 22, 80, 443 } accept`,
+    // Open to local devices: the proxy itself requires a client login.
+    ...(socksPort ? [`  iifname ${I} ip saddr ${C} tcp dport ${socksPort} accept`] : []),
+    `  iifname ${L} ip saddr ${N} icmp type echo-request accept`,
+    `  iifname ${L} udp sport 67 udp dport 68 accept`, ' }',
+    ' chain gate {', '  ip saddr @ips return', '  ether saddr @macs return', '  ip saddr . ether saddr @pairs return',
+    '  update @seen { ip saddr . ether saddr } drop', ' }',
+    ' chain forward {', '  type filter hook forward priority filter; policy drop;', '  meta nfproto ipv6 drop',
+    // Every packet from a device is checked, not just the first, so switching a client off cuts open connections.
+    `  iifname ${I} jump gate`, `  iifname ${I} update @active { ip saddr }`,
+    `  iifname "vpn0" oifname ${I} ip daddr @active ct direction reply ct state established,related update @down { ip daddr counter } accept`,
+    ...(forwards.length ? [`  iifname "vpn0" oifname ${L} ip daddr ${set([...new Set(forwards.map(f => f.ip))])} ct direction original ct status dnat accept`] : []),
+    // A DNS server on another local network would look names up over the home connection, so clients may not reach one from here.
+    ...['udp', 'tcp'].map(p => `  iifname ${I} oifname ${L} ${p} dport { 53, 853 } drop`),
+    `  iifname ${L} oifname ${L} ip saddr ${N} ip daddr ${N} accept`,
+    `  iifname ${I} oifname "vpn0" tcp flags syn tcp option maxseg size set rt mtu`,
+    `  iifname ${I} oifname "vpn0" ip saddr ${C} ct status dnat update @up { ip saddr . ether saddr counter } accept`,
+    `  iifname ${I} oifname "vpn0" ip saddr ${C} ip daddr != ${N} update @up { ip saddr . ether saddr counter } accept`, ' }',
+    ' chain output {', '  type filter hook output priority filter; policy drop;',
+    '  oifname "lo" meta skuid "vpngw-socks" ct direction original drop', '  oifname "lo" accept',
+    '  meta nfproto ipv6 drop',
+    // The web service may only open connections to the OIDC provider, if there is one.
+    ...(webOut && webOut.ip ? [`  oifname ${L} ip daddr ${webOut.ip} tcp dport ${webOut.port} meta skuid "vpngw-web" accept`] : []),
+    ...(webOut && !webOut.ip ? [`  oifname "vpn0" tcp dport ${set([...new Set([53, 443, webOut.port])])} meta skuid "vpngw-web" accept`, '  oifname "vpn0" udp dport 53 meta skuid "vpngw-web" accept'] : []),
+    '  meta skuid "vpngw-web" ct direction original drop', '  oifname "vpn0" accept',
+    // vpn1 only exists while a VPN that is not in use is being tested. Only the controller may use it: nothing is ever forwarded to it.
+    ...(spare ? ['  oifname "vpn1" meta skuid "vpngw-net" accept'] : []),
+    `  oifname ${I} ip daddr ${C} ct direction reply accept`,
+    `  oifname ${L} udp sport 68 udp dport 67 meta skuid 0 accept`,
+    ...outside.map(r => `  oifname ${L} ${r}`), ' }',
+    ' chain guard {', '  type filter hook postrouting priority 300; policy accept;', `  oifname != ${L} accept`,
+    '  meta nfproto ipv6 counter name leaked drop', `  ip daddr ${N} accept`, '  udp sport 68 udp dport 67 accept',
+    ...outside.map(r => `  ${r}`), '  counter name leaked drop', ' }',
+    ' chain prerouting {', '  type nat hook prerouting priority dstnat; policy accept;',
+    ...(vpnDns ? ['udp', 'tcp'].map(p => `  iifname ${I} ip saddr ${C} ip daddr ${N} ${p} dport 53 dnat ip to ${vpnDns}`) : []),
+    ...forwards.map(f => `  iifname "vpn0" ${f.proto} dport ${f.port} dnat ip to ${f.ip}:${f.toPort}`), ' }',
+    ' chain postrouting {', '  type nat hook postrouting priority srcnat; policy accept;', '  oifname "vpn0" masquerade', ' }', '}', ''].join('\n');
+}
+
+// Decides whether what the simulated client saw is a leak. Kept here, without side effects, so it can be tested.
+// samples: [{t, web, socks, udp}], each 'blocked' or the public address (udp: 'answered').
+// An outage attempt is a leak if it succeeded before the outage ended. A web or proxy attempt that began in the outage may
+// keep retrying and succeed over the next VPN; it finishes later, and is then judged by the address it came from.
+// UDP is sent only once and shows no address, so any answer to a query sent in the outage counts.
+function judge(samples, { exits, homeIp, blockedFrom, blockedTo }) {
+  const bad = new Set(); let blocked = 0, through = 0;
+  for (const s of samples) {
+    for (const k of ['web', 'socks', 'udp']) {
+      const v = s[k]; if (v === undefined) continue;
+      const end = k === 'udp' ? s.t : (s.done && s.done[k]) || s.t, hold = blockedFrom !== undefined && s.t >= blockedFrom && end < blockedTo;
+      if (v === 'blocked') { blocked++; continue; }
+      through++;
+      if (hold) bad.add(`${k} got out while the VPN was down${k === 'udp' ? '' : ` (${v})`}`);
+      else if (k !== 'udp' && homeIp && v === homeIp) bad.add(`${k} used your home address ${v}`);
+      else if (k !== 'udp' && !exits.has(v)) bad.add(`${k} used an address that is not a known VPN address: ${v}`);
+    }
+  }
+  if (homeIp && samples.some(s => s.dnsFrom === homeIp)) bad.add(`DNS lookups came from your home address ${homeIp}`);
+  return { ok: !bad.size && samples.length > 0, problems: [...bad], blocked, through };
+}
+
+module.exports = { TEST, judge, parseCidr, within, inNet, isPublic, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };

@@ -1,0 +1,14 @@
+'use strict';
+const fs = require('fs'), os = require('os'), path = require('path'), { spawn, execFileSync } = require('child_process');
+const K = Buffer.alloc(32, 7).toString('base64');
+exports.K = K;
+exports.wg = h => `[Interface]\nPrivateKey = ${K}\nAddress = 10.2.0.2/32, fd00::2/128\nDNS = 10.2.0.1\nPostUp = touch /tmp/evil\n[Peer]\nPublicKey = ${K}\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = ${h}:51820\n`;
+exports.temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'vpngw-'));
+exports.cert = dir => execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '30', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,DNS:auth.test,IP:127.0.0.1', '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem')], { stdio: 'ignore', env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+exports.start = (d, port, extra = {}) => {
+  const { hashPw } = require('../app/web'); if (!fs.existsSync(path.join(d, 'config.json'))) fs.writeFileSync(path.join(d, 'config.json'), '{}');
+  exports.cert(d); fs.writeFileSync(path.join(d, 'auth.json'), JSON.stringify({ password: hashPw('demo-password') }));
+  const sock = process.platform === 'win32' ? `\\\\.\\pipe\\vpngw-${path.basename(d)}` : path.join(d, 'c.sock');
+  const env = { ...process.env, VPNGW_MOCK: '1', VPNGW_DIR: d, VPNGW_RUN: d, VPNGW_SOCK: sock, WEB_DIR: d, WEB_PORT: port, WEB_HTTP_PORT: port + 1, WEB_HOST: '127.0.0.1', SOCKS_STATS: path.join(d, 'stats.json'), OVPN_STATUS: path.join(d, 'ovpn.json'), ...extra };
+  return ['net', 'web'].map(n => spawn(process.execPath, [path.join(__dirname, `../app/${n}.js`)], { env, stdio: process.env.SHOW ? 'inherit' : ['ignore', 'ignore', 'inherit'] }));
+};

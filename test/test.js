@@ -1,0 +1,211 @@
+'use strict';
+const test = require('node:test'), A = require('node:assert'), net = require('net'), fs = require('fs'), path = require('path'), https = require('https'), crypto = require('crypto');
+const L = require('../app/lib'), { createSocks, hashLogin, runner } = require('../app/socks'), ovpn = require('../app/ovpn'), oidc = require('../app/oidc'), nft = require('./nft'), U = require('./util');
+const wait = ms => new Promise(r => setTimeout(r, ms)), listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)));
+const OV = `client\ndev tun\nproto udp\nremote us.example.com 1194\nauth-user-pass\ncipher AES-256-GCM\nup /tmp/evil.sh\nplugin /tmp/x.so\nscript-security 3\n<ca>\nCERT\n</ca>\n<connection>\nremote evil 1\n</connection>\n`;
+
+test('VPN files: commands, plugins and file paths are dropped', () => {
+  const c = L.parseVpn(U.wg('nl.example.com')); A.deepEqual(c.addresses, ['10.2.0.2/32']); A.equal(c.warnings.length, 1); A.doesNotMatch(L.wgSetconf(c, '203.0.113.9'), /evil|example/);
+  A.throws(() => L.parseVpn(U.wg('$(id)')));
+  const o = L.parseVpn(OV), s = L.ovpnConf(o, [{ ip: '203.0.113.9', port: 1194, proto: 'udp' }], '/run/a'); A.ok(o.needsAuth); A.doesNotMatch(s, /evil|plugin|script-security 3|example/);
+  A.throws(() => L.parseVpn(OV.replace('<ca>\nCERT\n</ca>', 'ca /etc/shadow')), /separate file/);
+  for (const bad of ['0.0.0.0/0', '8.8.8.0/24', '10.0.0.0/7', 'x']) A.throws(() => L.cleanLanNets([bad]));
+});
+
+const M = n => `02:00:00:00:00:${n}`;
+const base = { ip: '192.168.70.60', nets: ['192.168.70.0/24'], socksPort: 1080, vpnDns: '10.2.0.1', endpoints: [{ ip: '203.0.113.9', port: 51820, proto: 'udp' }],
+  clients: { ips: ['192.168.70.51'], macs: [M(52)], pairs: [['192.168.70.53', M(53)]], ownIps: ['192.168.70.51', '192.168.70.53', '192.168.70.54'], ownMacs: [M(52), M(53)] } };
+const from = (n, x = {}) => ({ iif: 'eth0', s: `192.168.70.${n}`, mac: M(n), d: '1.1.1.1', proto: 'tcp', dport: 443, ...x });
+test('Kill switch: no packet from anyone leaves the LAN port for the internet', () => {
+  for (const test of [false, true]) for (const forwards of [[], [{ proto: 'tcp', port: 5000, ip: '192.168.70.51', toPort: 5000 }]]) for (const webOut of [null, { ip: '192.168.70.9', port: 443 }, { ip: '', port: 443 }]) {
+    const fw = nft.load(L.firewall({ ...base, test, forwards, webOut, spare: true })); let n = 0;
+    for (const d of ['1.1.1.1', '8.8.8.8', '203.0.113.9', '10.2.0.1', '198.51.100.7']) for (const proto of ['tcp', 'udp', 'icmp']) for (const dport of [53, 443, 1194, 51820, 6881]) for (const dir of ['original', 'reply']) for (const state of ['new', 'established', 'related']) for (const dnat of [false, true]) {
+      const o = { d, proto, dport, dir, state, dnat };
+      for (const c of [51, 52, 53, 54, 99]) { for (const oif of ['eth0', 'vpn1']) A.equal(nft.send(fw, from(c, { ...o, oif })), 'blocked'); n++; }
+      for (const uid of [0, 'vpngw-socks', 'vpngw-web', 'vpngw-ovpn', 'vpngw-test']) if (dir === 'original') A.equal(nft.send(fw, { oif: 'vpn1', uid, ...o }), 'blocked', 'the test tunnel is only for the controller');
+      for (const uid of [0, 'vpngw-net', 'vpngw-web', 'vpngw-socks', 'vpngw-ovpn', 'vpngw-test']) { const r = nft.send(fw, { oif: 'eth0', s: '192.168.70.60', uid, ...o }); n++; if (r !== 'blocked') A.ok(d === '203.0.113.9' && proto === 'udp' && dport === 51820, `${uid} ${JSON.stringify(o)} ${r}`); }
+    }
+    A.ok(n > 4000); A.equal(nft.send(fw, from(51, { oif: 'eth0', v6: true })), 'blocked');
+  }
+});
+test('DNS: a client cannot reach a DNS server on another local network, and the proxy cannot reach a VPN server', () => {
+  const nets = ['192.168.70.0/24', '192.168.71.0/24'], up = nft.load(L.firewall({ ...base, nets })), down = nft.load(L.firewall({ ...base, nets, vpnDns: '' }));
+  for (const fw of [up, down]) for (const proto of ['udp', 'tcp']) for (const dport of [53, 853]) for (const state of ['new', 'established']) A.equal(nft.send(fw, from(51, { d: '192.168.71.5', proto, dport, state, oif: 'eth0' })), 'blocked');
+  A.equal(nft.send(up, from(51, { d: '192.168.71.5', oif: 'eth0' })), 'eth0', 'other local traffic still works');
+  A.match(L.firewall({ ...base, nets }), /ip daddr \{ 192\.168\.70\.0\/24, 192\.168\.71\.0\/24 \} udp dport 53 dnat ip to 10\.2\.0\.1/);
+  const ov = nft.load(L.firewall({ ...base, endpoints: [{ ip: '203.0.113.9', port: 443, proto: 'tcp', by: 'vpngw-ovpn' }] })), go = uid => nft.send(ov, { oif: 'eth0', uid, d: '203.0.113.9', proto: 'tcp', dport: 443 });
+  A.equal(go('vpngw-ovpn'), 'eth0'); for (const u of ['vpngw-socks', 'vpngw-net', 'vpngw-web', 0]) A.equal(go(u), 'blocked');
+  A.ok(!L.judge([{ t: 1, web: '5.5.5.5', udp: 'answered', dnsFrom: '9.9.9.1' }], { exits: new Set(['5.5.5.5']), homeIp: '9.9.9.1' }).ok, 'home address seen by a DNS server');
+});
+test('Second block: with the first one removed, the guard still stops and counts everything', () => {
+  const fw = nft.load(L.firewall(base).replace('hook forward priority filter; policy drop', 'hook forward priority filter; policy accept')), fx = {};
+  A.equal(nft.send(fw, from(51, { oif: 'eth0' }), fx), 'caught'); A.equal(fx.counted, 1);
+});
+test('Clients: matched by IP, MAC or both; everyone else is blocked and recorded', () => {
+  const fw = nft.load(L.firewall(base)), out = (n, x) => nft.send(fw, from(n, { oif: 'vpn0', ...x }));
+  A.equal(out(51), 'vpn0'); A.equal(out(51, { mac: M(99) }), 'vpn0'); A.equal(out(52), 'vpn0'); A.equal(out(52, { s: '192.168.70.200' }), 'vpn0'); A.equal(out(53), 'vpn0');
+  A.equal(out(53, { mac: M(99) }), 'blocked', 'right IP, wrong MAC'); A.equal(out(53, { s: '192.168.70.200' }), 'blocked', 'right MAC, wrong IP');
+  const fx = {}; A.equal(nft.send(fw, from(54, { oif: 'vpn0', state: 'established' }), fx), 'blocked', 'switched off, even mid-connection'); A.ok(fx.seen.has('192.168.70.54'));
+  const reply = { iif: 'vpn0', oif: 'eth0', s: '1.1.1.1', d: '192.168.70.51', proto: 'tcp', dir: 'reply', state: 'established' };
+  A.equal(nft.send(fw, reply), 'blocked'); A.equal(nft.send(fw, reply, { active: new Set(['192.168.70.51']) }), 'eth0');
+});
+test('Web page and SSH: open to local devices, never to clients or the VPN side', () => {
+  const fw = nft.load(L.firewall({ ...base, test: true })), hit = (p, dport) => nft.run(fw, 'input', { ...p, d: '192.168.70.60', dport });
+  for (const port of [22, 80, 443]) {
+    A.equal(hit(from(5), port), 'accept');
+    for (const c of [51, 52, 53, 54]) for (const state of ['new', 'established']) A.equal(hit(from(c, { state }), port), 'drop');
+    A.equal(hit({ iif: 'vpn0', s: '192.168.70.5', proto: 'tcp' }, port), 'drop'); A.equal(hit({ iif: 'vtest0', s: L.TEST.ip, proto: 'tcp' }, port), 'drop');
+  }
+  A.equal(hit(from(99), 1080), 'accept'); A.equal(hit(from(53, { mac: M(99) }), 1080), 'drop', 'borrowed IP'); A.equal(hit({ iif: 'vpn0', s: '8.8.8.8', proto: 'tcp' }, 1080), 'drop');
+});
+test('Web service: can only reach the OIDC provider', () => {
+  const go = (webOut, p) => nft.send(nft.load(L.firewall({ ...base, webOut })), { uid: 'vpngw-web', s: '192.168.70.60', proto: 'tcp', dport: 443, ...p });
+  for (const oif of ['eth0', 'vpn0']) A.equal(go(null, { oif, d: '192.168.70.9' }), 'blocked');
+  const lan = { ip: '192.168.70.9', port: 443 }; A.equal(go(lan, { oif: 'eth0', d: '192.168.70.9' }), 'eth0'); A.equal(go(lan, { oif: 'eth0', d: '192.168.70.10' }), 'blocked'); A.equal(go(lan, { oif: 'eth0', d: '192.168.70.9', dport: 22 }), 'blocked'); A.equal(go(lan, { oif: 'vpn0', d: '1.1.1.1' }), 'blocked');
+  A.equal(go({ ip: '', port: 443 }, { oif: 'vpn0', d: '1.1.1.1' }), 'vpn0'); A.equal(go({ ip: '', port: 443 }, { oif: 'eth0', d: '1.1.1.1' }), 'blocked');
+});
+test('Leak judge: spots home, unknown and mid-outage addresses', () => {
+  const o = { exits: new Set(['5.5.5.5']), homeIp: '9.9.9.1' }, s = (web, t = 1) => [{ t, web, socks: 'blocked', udp: 'blocked' }];
+  A.ok(L.judge(s('5.5.5.5'), o).ok); A.ok(L.judge(s('blocked'), o).ok); A.ok(!L.judge(s('9.9.9.1'), o).ok); A.ok(!L.judge(s('7.7.7.7'), o).ok);
+  A.ok(!L.judge(s('5.5.5.5', 15), { ...o, blockedFrom: 10, blockedTo: 20 }).ok); A.ok(!L.judge([], o).ok, 'no data is not a pass');
+  const out = { ...o, blockedFrom: 10, blockedTo: 20 }, late = (web, end, udp = 'blocked') => L.judge([{ t: 18, web, socks: web, udp, done: { web: end, socks: end } }], out).ok;
+  A.ok(late('5.5.5.5', 22), 'began in the outage, got through over the next VPN'); A.ok(!late('5.5.5.5', 19), 'got through during the outage');
+  A.ok(!late('9.9.9.1', 22), 'home address after the outage'); A.ok(!late('7.7.7.7', 22)); A.ok(!late('answered', 22)); A.ok(!late('blocked', 22, 'answered'), 'UDP sent in the outage');
+});
+test('Leak judge: attempts still in progress stay with their own test', async () => {
+  const { recorder } = require('../app/tester'), slow = tag => async () => { await wait(60); return tag; };
+  const a = recorder(slow('a'), 10, 5); await wait(40); const ra = await a.stop(), n = ra.length, b = recorder(slow('b'), 10, 5); await wait(100); const rb = await b.stop();
+  A.ok(n >= 2, 'waited for attempts in progress'); A.equal(ra.length, n); A.ok(ra.every(x => x === 'a')); A.ok(rb.length && rb.every(x => x === 'b'));
+});
+
+function socksReq(port, dport, user, pass, { payload = 'hi', keep } = {}) {
+  return new Promise((ok, no) => {
+    const s = net.connect(port, '127.0.0.1'), got = []; s.on('data', d => { got.push(d); if (keep && Buffer.concat(got).length >= 14) ok(s); }); s.on('error', () => {}); s.on('close', () => ok(Buffer.concat(got)));
+    const h = Buffer.from('a.test'), p = Buffer.alloc(2); p.writeUInt16BE(dport);
+    s.write(Buffer.concat([Buffer.from(user ? [5, 1, 2] : [5, 1, 0]), ...(user ? [Buffer.from([1, user.length]), Buffer.from(user), Buffer.from([pass.length]), Buffer.from(pass)] : []), Buffer.from([5, 1, 0, 3, h.length]), h, p, Buffer.from(keep ? '' : payload)]));
+  });
+}
+const login = (user, pass, x = {}) => ({ user, salt: 's' + user, hash: hashLogin(pass, 's' + user), ...x });
+test('SOCKS5: per-client logins, IP binding, private targets refused, removal cuts only that client', async t => {
+  const echo = net.createServer(s => { s.on('error', () => {}); s.once('data', d => s.end('echo:' + d)); }), ep = await listen(echo), here = { allowed: () => true, lookup: async () => '127.0.0.1' };
+  const s = createSocks({ users: [login('ann', 'secret-a'), login('bob', 'secret-b'), login('cat', 'secret-c', { ip: '192.168.70.7' })] }, here), p = await listen(s); t.after(() => { echo.close(); s.close(); });
+  A.match((await socksReq(p, ep, 'ann', 'secret-a')).toString(), /echo:hi$/); A.deepEqual([...await socksReq(p, ep, 'ann', 'secret-b')], [5, 2, 1, 1]); A.deepEqual([...await socksReq(p, ep, 'cat', 'secret-c')], [5, 2, 1, 1], 'wrong IP for this login');
+  A.deepEqual([...await socksReq(p, ep)], [5, 255], 'no login, no entry'); A.equal(s.stats().find(c => c.user === 'ann').down, 7);
+  const a = await socksReq(p, ep, 'ann', 'secret-a', { keep: true }), b = await socksReq(p, ep, 'bob', 'secret-b', { keep: true }); s.setUsers([login('bob', 'secret-b')]); await wait(60); A.ok(a.destroyed); A.ok(!b.destroyed); b.destroy();
+  const safe = createSocks({ open: true }, { lookup: async () => '127.0.0.1' }), q = await listen(safe); A.equal((await socksReq(q, ep))[3], 2); safe.close();
+});
+test('SOCKS5 service: follows its settings file', async () => {
+  const d = U.temp(), f = path.join(d, 's.json'), port = 21000 + Math.floor(Math.random() * 9000), stop = runner(f, path.join(d, 'st.json')), up = () => new Promise(r => { const s = net.connect(port, '127.0.0.1', () => { s.destroy(); r(true); }); s.on('error', () => r(false)); });
+  A.equal(await up(), false); fs.writeFileSync(f, JSON.stringify({ port, host: '127.0.0.1', dns: '1.1.1.1', users: [] })); await wait(1300); A.equal(await up(), true); fs.rmSync(f); await wait(1300); A.equal(await up(), false); await stop();
+});
+test('OpenVPN runner: starts, reports DNS, reports bad passwords, stops', async () => {
+  const d = U.temp(), conf = path.join(d, 'o.conf'), st = path.join(d, 'o.json'), fake = path.join(d, 'fake.js'), read = () => JSON.parse(fs.readFileSync(st, 'utf8'));
+  fs.writeFileSync(fake, `const t=require('fs').readFileSync(process.argv[3],'utf8');if(/bad/.test(t)){console.log('AUTH: Received control message: AUTH_FAILED');process.exit(1)}console.log("PUSH: Received control message: 'PUSH_REPLY,dhcp-option DNS 10.8.0.1,ping 5'");console.log('Initialization Sequence Completed');setInterval(()=>{},1000)`);
+  const stop = ovpn.runner(conf, st, process.execPath, [fake]); fs.writeFileSync(conf, '# id aa1\n'); await wait(1200); A.deepEqual(read(), { id: 'aa1', state: 'up', dns: '10.8.0.1' });
+  fs.writeFileSync(conf, '# id aa2\nbad'); await wait(1400); A.equal(read().state, 'exited'); A.match(read().error, /password/); fs.rmSync(conf); await wait(900); A.equal(read().state, 'off'); await stop();
+});
+
+const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }), J = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+const sign = (c, h = { alg: 'RS256', kid: 'k' }) => { const m = `${J(h)}.${J(c)}`; return `${m}.${crypto.sign('sha256', Buffer.from(m), rsa.privateKey).toString('base64url')}`; };
+const jwks = { keys: [{ ...rsa.publicKey.export({ format: 'jwk' }), kid: 'k', use: 'sig', alg: 'RS256' }] };
+test('OIDC tokens: forged, expired, replayed or misdirected ones are refused', () => {
+  const now = 1e9, o = { issuer: 'https://i', clientId: 'app', nonce: 'n', now }, c = { iss: 'https://i', aud: 'app', sub: 'u', nonce: 'n', exp: now + 60 };
+  A.equal(oidc.verify(sign(c), jwks, o).sub, 'u');
+  for (const bad of [{ aud: 'x' }, { iss: 'https://e' }, { exp: now - 999 }, { nonce: 'z' }, { sub: '' }, { aud: ['app', 'x'] }]) A.throws(() => oidc.verify(sign({ ...c, ...bad }), jwks, o), JSON.stringify(bad));
+  A.throws(() => oidc.verify(`${J({ alg: 'none' })}.${J(c)}.`, jwks, o)); A.throws(() => oidc.verify(sign(c, { alg: 'HS256', kid: 'k' }), jwks, o)); const g = sign(c).split('.'); A.throws(() => oidc.verify(`${g[0]}.${J({ ...c, sub: 'admin' })}.${g[2]}`, jwks, o));
+  const cfg = { users: ['jo', 'jo@x.org'], groups: ['admins'] }; A.ok(oidc.allowed(cfg, { preferred_username: 'Jo' })); A.ok(oidc.allowed(cfg, { groups: ['admins'] })); A.ok(!oidc.allowed(cfg, { email: 'jo@x.org' }), 'unverified email'); A.ok(!oidc.allowed(cfg, { preferred_username: 'eve', groups: ['users'] }));
+});
+
+function client(port) {
+  const jar = {}; const req = (method, url, body, type = 'application/json') => new Promise((ok, no) => { const q = https.request({ host: '127.0.0.1', port, path: url, method, rejectUnauthorized: false, headers: { 'content-type': type, cookie: Object.entries(jar).map(x => x.join('=')).join('; ') } }, r => { let s = ''; r.on('data', x => { s += x; }); r.on('end', () => { for (const c of r.headers['set-cookie'] || []) { const [k, v] = c.split(';')[0].split('='); jar[k] = v; } let j = {}; try { j = JSON.parse(s); } catch { /* html */ } ok({ code: r.statusCode, headers: r.headers, text: s, ...j }); }); }); q.on('error', no); q.end(body); });
+  const call = (n, b = {}, type) => req('POST', '/api/' + n, JSON.stringify(b), type);
+  const until = async (f, what) => { for (let i = 0; i < 300; i++) { const s = await call('status').catch(() => ({})); if (s.code === 200 && f(s)) return s; await wait(50); } A.fail('never happened: ' + what + ' ' + JSON.stringify(await call('status')).slice(0, 1500)); };
+  return { jar, req, call, until, on: () => until(s => s.state === 'connected' && !s.busy, 'connected'), tests: async which => { A.equal((await call('test', { which })).code, 200); const s = await until(x => !x.tests.running && !x.busy, 'tests finish'); return s.tests.list; } };
+}
+async function boot(t) {
+  const d = U.temp(), port = 30000 + Math.floor(Math.random() * 20000), ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
+  for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0)) break; await wait(100); }
+  const flag = (n, on = true) => on ? fs.writeFileSync(path.join(d, n), '') : fs.rmSync(path.join(d, n)); return { d, port, c, flag, ps };
+}
+const add = async (c, ...hosts) => { for (const h of hosts) A.equal((await c.call('addProfile', { name: h, text: U.wg(h + '.example.com') })).code, 200); };
+test('Gateway: sign-in, clients, lock-out warning, failover, disconnect', async t => {
+  const { d, c, flag } = await boot(t);
+  A.equal((await c.call('status')).code, 401); A.equal((await c.call('login', { password: 'no' })).code, 401); A.equal((await c.call('login', { password: 'demo-password' })).code, 200); A.equal((await c.call('status', {}, 'text/plain')).code, 404); A.equal((await c.call('constructor')).code, 404); A.equal((await c.call('webAccess', { on: true })).code, 404);
+  await add(c, 'nl', 'ch', 'us'); let s = await c.on(); A.equal(s.publicIp, '198.51.100.24'); A.ok(!JSON.stringify(s).includes(U.K), 'keys never reach the browser');
+  // unknown device -> client with its IP, MAC and a generated login
+  s = await c.until(x => x.unknown.some(u => u.ip === '192.168.70.77'), 'unknown device'); A.equal(s.unknown.find(u => u.ip === '192.168.70.77').mac, M(77)); const r = await c.call('approve', { ip: '192.168.70.77', name: 'TV' }); A.equal(r.code, 200); A.ok(r.login.pass.length >= 20);
+  s = await c.until(x => x.clients.length === 1, 'client'); const tv = s.clients[0]; A.deepEqual([tv.ip, tv.mac, tv.user], ['192.168.70.77', M(77), r.login.user]); A.ok(!JSON.stringify(s).includes(r.login.pass));
+  A.equal((await c.call('approve', { ip: '192.168.70.123' })).code, 400);
+  const rules = () => { const x = fs.readFileSync(path.join(d, 'calls'), 'utf8'); return nft.load(x.slice(x.lastIndexOf('table inet vpngw {}'))); }, users = () => JSON.parse(fs.readFileSync(path.join(d, 'socks.json'), 'utf8')).users.map(u => u.user), tvOut = () => nft.send(rules(), from(77, { oif: 'vpn0' }));
+  A.equal(tvOut(), 'vpn0'); A.ok(users().includes(tv.user)); A.equal((await c.call('enableClient', { id: tv.id, on: false })).code, 200); A.equal(tvOut(), 'blocked'); A.ok(!users().includes(tv.user), 'one switch covers both'); A.equal(nft.run(rules(), 'input', from(77, { dport: 443 })), 'drop', 'still no web page when off');
+  A.equal((await c.call('addClient', { name: 'x', mac: '02:00:00:00:00:01' })).code, 400, 'router MAC'); A.equal((await c.call('addClient', { name: 'x', ip: '192.168.70.77' })).code, 400, 'duplicate'); A.equal((await c.call('addClient', { name: 'x', ip: '8.8.8.8' })).code, 400);
+  A.equal((await c.call('addClient', { name: 'Proxy only' })).code, 200); A.equal((await c.call('settings', { lanNets: ['127.0.0.0/8'], socks: { port: 1080 } })).code, 400);
+  // failover: down the list, then around
+  flag('dead-203.0.113.9'); s = await c.until(x => x.publicIp === '198.51.100.88', 'failover to second'); flag('dead-203.0.113.10'); await c.until(x => x.publicIp === '198.51.100.140', 'failover to third'); flag('dead-203.0.113.11'); s = await c.until(x => x.state === 'down', 'all down'); flag('dead-203.0.113.10', false); await c.until(x => x.publicIp === '198.51.100.88', 'recovery by itself');
+  A.equal((await c.call('disconnect')).code, 200); await c.until(x => x.state === 'stopped' && !x.busy, 'stopped'); A.equal(nft.send(rules(), { oif: 'eth0', uid: 'vpngw-net', d: '203.0.113.9', proto: 'udp', dport: 51820 }), 'blocked');
+  const log = fs.readFileSync(path.join(d, 'calls'), 'utf8'); A.ok(log.indexOf('nft -f -') < log.indexOf('ip link add vpn0')); A.doesNotMatch(log, /evil/); A.ok(!fs.existsSync(path.join(d, 'wg.conf')));
+});
+test('Leak tests: pass when the firewall is sound, and catch it when it is deliberately broken', async t => {
+  const { c, flag } = await boot(t); await c.call('login', { password: 'demo-password' });
+  let r = await c.tests(['none']); A.ok(r[0].ok, JSON.stringify(r)); await add(c, 'nl', 'ch', 'us'); await c.on();
+  r = await c.tests(['current', 'drop', 'switching', 'none']); A.deepEqual(r.map(x => x.ok), [true, true, true, true], JSON.stringify(r, null, 1)); await c.on();
+  flag('dead-203.0.113.10'); r = await c.tests(['switching']); A.ok(!r[0].ok); A.ok(r[0].checks[0].ok, 'a broken VPN is reported, but is not called a leak'); flag('dead-203.0.113.10', false); await c.on();
+  flag('weak-main'); r = await c.tests(['drop']); A.ok(r[0].checks[0].ok, 'the backup block held'); A.ok(!r[0].checks.find(x => /Backup/.test(x.name)).ok, 'and said so'); flag('weak-main', false); await c.on();
+  flag('weak-both'); for (const k of ['drop', 'none']) { r = await c.tests([k]); A.ok(!r[0].checks[0].ok); A.match(r[0].checks[0].detail, /192\.0\.2\.77/); await c.on(); } flag('weak-both', false);
+  flag('not-isolated'); r = await c.tests(['current']); A.ok(!r[0].ok && r[0].checks[0].skipped);
+  flag('not-isolated', false); flag('no-link'); r = await c.tests(['current']); A.ok(!r[0].ok && r[0].checks[0].skipped && /no link/.test(r[0].checks[0].detail)); flag('no-link', false);
+});
+test('OIDC: full sign-in against a test provider, and refusals', async t => {
+  const { d, port, c } = await boot(t), codes = {}; let who = { preferred_username: 'jo' }, iss;
+  const idp = https.createServer({ key: fs.readFileSync(path.join(d, 'key.pem')), cert: fs.readFileSync(path.join(d, 'cert.pem')) }, (q, s) => { let b = ''; q.on('data', x => { b += x; }); q.on('end', () => {
+    const out = (o, n = 200) => { s.writeHead(n, { 'content-type': 'application/json' }); s.end(JSON.stringify(o)); }, f = new URLSearchParams(b);
+    if (q.url.includes('openid-configuration')) return out({ issuer: iss, authorization_endpoint: iss + '/auth', token_endpoint: iss + '/token', jwks_uri: iss + '/jwks', userinfo_endpoint: iss + '/me' });
+    if (q.url === '/jwks') return out(jwks); if (q.url === '/me') return out({ sub: 'u1', ...who });
+    const k = codes[f.get('code')]; if (!k || f.get('client_secret') !== 'shh' || crypto.createHash('sha256').update(f.get('code_verifier')).digest('base64url') !== k.challenge) return out({ error: 'invalid_grant' }, 400);
+    out({ access_token: 'at', id_token: sign({ iss, aud: 'app', sub: 'u1', nonce: k.nonce, exp: Date.now() / 1000 + 60 }) }); }); });
+  const ip = await listen(idp); t.after(() => idp.close()); iss = `https://auth.test:${ip}`;
+  await c.call('login', { password: 'demo-password' }); const ok = { enabled: true, issuer: iss, clientId: 'app', secret: 'shh', baseUrl: `https://localhost:${port}`, users: ['jo'], groups: [], ca: fs.readFileSync(path.join(d, 'cert.pem'), 'utf8') };
+  A.equal((await c.call('oidcSave', { ...ok, users: [] })).code, 400, 'must name someone'); A.equal((await c.call('oidcSave', { ...ok, ip: '8.8.8.8' })).code, 400, 'local IP only');
+  // The provider here is on 127.0.0.1, which the controller rightly refuses, so write that one setting directly.
+  A.equal((await c.call('oidcSave', { ...ok, ip: '127.0.0.1' })).code, 400); fs.writeFileSync(path.join(d, 'oidc.json'), JSON.stringify({ ...ok, ip: '127.0.0.1' }));
+  A.ok(!(await c.call('oidc')).text.includes('shh')); const signIn = async (b, change = x => x) => { const a = await b.req('GET', '/oidc/start'), u = new URL(a.headers.location); codes.c1 = { challenge: u.searchParams.get('code_challenge'), nonce: u.searchParams.get('nonce') }; return b.req('GET', change(`/oidc/callback?code=c1&state=${u.searchParams.get('state')}`)); };
+  const b = client(port); A.equal((await b.call('methods')).oidc, true); const r = await signIn(b); A.equal(r.code, 302, r.text); A.equal((await b.call('status')).code, 200);
+  const e = client(port); who = { preferred_username: 'eve<b>' }; const no = await signIn(e); A.equal(no.code, 403); A.ok(!no.text.includes('<b>')); A.equal((await e.call('status')).code, 401); who = { preferred_username: 'jo' };
+  const x = client(port); A.equal((await signIn(x, u => u + 'z')).code, 403, 'wrong state'); const victim = client(port); const a = await x.req('GET', '/oidc/start'); A.equal((await victim.req('GET', `/oidc/callback?code=c1&state=${new URL(a.headers.location).searchParams.get('state')}`)).code, 403, 'state from another browser');
+  await c.call('oidcSave', { enabled: false }); A.equal((await b.call('status')).code, 401, 'turning it off ends those sessions'); A.equal((await c.call('status')).code, 200);
+});
+const noLeaks = d => { A.ok(fs.statSync(path.join(d, 'audits')).size > 20, 'leaks were looked for'); A.ok(!fs.existsSync(path.join(d, 'LEAKS')), fs.existsSync(path.join(d, 'LEAKS')) && fs.readFileSync(path.join(d, 'LEAKS'), 'utf8').slice(0, 600)); };
+const SET = { lanNets: ['192.168.71.0/24'], dns: '', bootstrapDns: [], homeIp: '', socks: { enabled: true, port: 1080 }, leakEvery: 0, speed: { every: 0, auto: true, slower: 50, delay: 1 } };
+const get = (port, url) => new Promise((ok, no) => require('http').get({ host: '127.0.0.1', port, path: url }, r => { let b = ''; r.on('data', x => { b += x; }); r.on('end', () => ok({ code: r.statusCode, body: b })); }).on('error', no));
+test('Speed: tests every VPN beside the one in use, waits, retests, then switches, with nothing leaking', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('settings', SET)).code, 200); A.equal((await c.call('addClient', { name: 'qb', ip: '192.168.70.51' })).code, 200); A.equal((await c.call('speedNow')).code, 400, 'needs a VPN');
+  await add(c, 'nl', 'ch', 'us'); await c.on(); const round = async () => { const n = JSON.parse((await c.call('history')).text).speeds.length; A.equal((await c.call('speedNow')).code, 200); return c.until(s => !s.speed.running && s.profiles.every(p => p.speed) && s.histAt && JSON.parse(s.text).profiles.length && true, 'speed test').then(async s => { for (let i = 0; i < 100 && JSON.parse((await c.call('history')).text).speeds.length < n + 3; i++) await wait(30); return c.call('status'); }); };
+  let s = await round(); A.deepEqual(s.profiles.map(p => p.speed.mbps), [94, 94, 94]); A.equal(s.publicIp, '198.51.100.24', 'clients stayed where they were'); A.equal(s.speed.pending, null);
+  flag('slow-203.0.113.9'); s = await round(); A.equal(s.profiles[0].speed.mbps, 9); A.ok(s.speed.pending); A.equal(s.publicIp, '198.51.100.24', 'not before the delay');
+  flag('slow-203.0.113.9', false); s = await c.until(x => !x.speed.pending && !x.speed.running, 'retest'); A.equal(s.publicIp, '198.51.100.24', 'recovered during the delay, so it stays');
+  flag('slow-203.0.113.9'); flag('dead-203.0.113.10'); s = await round(); A.ok(s.profiles[1].speed.error); A.equal(s.speed.pending.name, 'us', 'never picks one that does not work'); s = await c.until(x => x.publicIp === '198.51.100.140', 'switch to the faster VPN'); await c.on();
+  // drop the VPN and reconfigure while another is being tested
+  for (let i = 0; i < 4; i++) { await c.call('speedNow'); await wait(i * 12); await c.call('use', { id: s.profiles[i % 2 ? 2 : 0].id }); await c.on(); }
+  await c.call('speedNow'); await c.call('disconnect'); await c.until(x => x.state === 'stopped' && !x.busy && !x.speed.running, 'stopped');
+  const log = fs.readFileSync(path.join(d, 'calls'), 'utf8'); A.ok(log.split('link add vpn1').length > 4); A.equal(log.split('link add vpn1').length, log.split('link del vpn1').length, 'every test tunnel is removed'); A.ok(log.indexOf('lookups cancelled') < log.indexOf('ip link del vpn0')); A.ok(!fs.existsSync(path.join(d, 'wg-test.conf')));
+  A.equal((await c.call('settings', { ...SET, dns: '192.168.71.5' })).code, 400, 'local DNS server refused'); noLeaks(d);
+});
+test('Scheduled leak checks, history, health address and data totals', async t => {
+  const { d, port, c, flag } = await boot(t); let h = await get(port + 1, '/health'); A.equal(h.code, 503); A.equal(JSON.parse(h.body).status, 'stopped');
+  await c.call('login', { password: 'demo-password' }); await c.call('settings', SET); const id = (await c.call('addClient', { name: 'qb', ip: '192.168.70.51' })) && (await c.call('status')).clients[0].id;
+  await add(c, 'nl', 'ch'); await c.on(); h = await get(port + 1, '/health'); A.equal(h.code, 200); A.doesNotMatch(h.body, /198\.51|192\.168|"nl"/, 'nothing private'); A.equal((await c.req('GET', '/health')).code, 200);
+  await c.call('settings', { ...SET, leakEvery: 1 }); const auto = async () => JSON.parse((await c.call('history')).text).leaks; let l = []; for (let i = 0; i < 120 && !l.length; i++) { await wait(100); l = await auto(); }
+  A.ok(l.length && l[0].auto && l[0].ok && !l[0].leak, JSON.stringify(l[0])); A.equal((await c.call('status')).publicIp, '198.51.100.24', 'did not interrupt the VPN'); await c.until(x => !x.busy, 'idle'); noLeaks(d);
+  let s = await c.call('status'); const a = s.clients[0]; A.ok(a.up > 0 && a.down === a.up * 8, JSON.stringify(a)); A.equal(s.profiles[0].rx, 734003200); A.equal(s.profiles[1].rx, 0);
+  await c.call('use', { id: s.profiles[1].id }); await c.until(x => x.publicIp === '198.51.100.88', 'second'); s = await c.call('status'); A.deepEqual(s.profiles.map(p => p.rx), [734003200, 734003200], 'counted for the VPN that carried it');
+  flag('weak-both'); await c.tests(['none']); h = await get(port + 1, '/health'); A.equal(h.code, 503); A.equal(JSON.parse(h.body).leakTest, 'leak'); A.ok(fs.existsSync(path.join(d, 'LEAKS')), 'the watcher sees a broken firewall too');
+  await wait(1500); const kept = JSON.parse(fs.readFileSync(path.join(d, 'totals.json'), 'utf8')); A.ok(kept.clients[id].down >= a.down); A.ok(kept.vpn[s.profiles[0].id].rx >= 734003200);
+});
+test('Totals and history survive a restart, without counting proxy traffic twice', async t => {
+  const d = U.temp(), stats = n => fs.writeFileSync(path.join(d, 'stats.json'), JSON.stringify([{ ip: '192.168.70.9', user: 'pc', active: 0, total: 1, up: n, down: n * 2, last: Date.now() }]));
+  fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ clients: [{ id: 'x', name: 'PC', ip: '', mac: '', user: 'pc', enabled: true, salt: 's', hash: '0'.repeat(64) }] })); fs.writeFileSync(path.join(d, 'history.json'), JSON.stringify({ leaks: [{ t: 5, ok: true, list: [] }], speeds: [] }));
+  const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(d, 'totals.json'), 'utf8')).clients.x; } catch { return null; } }, port = 30000 + Math.floor(Math.random() * 20000);
+  const life = async (n, want) => { stats(n); const ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); let v; for (let i = 0; i < 60; i++) { await wait(100); v = saved(); if (v && v.up === want) break; } await wait(300); A.deepEqual(saved(), { up: want, down: want * 2 }); await Promise.all(ps.map(p => new Promise(r => { p.on('exit', r); p.kill(); }))); };
+  await life(1000, 1000); await life(1000, 1000); await life(1500, 1500); await life(200, 1700); // lower: the proxy itself restarted
+  A.equal(JSON.parse(fs.readFileSync(path.join(d, 'history.json'), 'utf8')).leaks[0].t, 5);
+});
