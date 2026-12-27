@@ -36,6 +36,7 @@ export interface VpnUse { days: { day: string; rx: number; tx: number; ms: numbe
 export interface ClientUse { days: { day: string; up: number; down: number }[]; hours: number[]; spells: { vpn: string; name: string; from: number; to: number; up: number; down: number }[]; hosts: Hosts }
 export interface SystemCheck { group: string; name: string; status: 'ok' | 'warn' | 'bad' | 'unknown'; detail: string; effect?: string; fix?: { where: string; commands: string[] } }
 export interface Updates {
+  /** Where updates come from. main: releases. */ branch: string;
   version: string; docker: boolean; pre: boolean; running: boolean; step: string; at: number; lines: string[]; installed: boolean; error: string;
   found: { version: string; newer: boolean; prerelease: boolean; notes: string } | null;
 }

@@ -28,7 +28,7 @@ Run the same command in the container's console. If `curl` is missing there, use
     bash -c "$(wget -qO- https://raw.githubusercontent.com/Cerothen/CMDvpn/main/install.sh)"
 
 It recognises that it is in an LXC container and first checks that everything needed is set up. It shows how to fix
-anything that is missing, and changes nothing until you agree. To only run the checks, put `_ --check` after the command.
+anything that is missing, and changes nothing until you agree. To only run the checks, put `--check` after the command.
 
 Use a new container that does nothing else, because the gateway's firewall takes it over. It needs:
 
@@ -46,9 +46,14 @@ Every question can be answered beforehand. These go in front of the command:
 
     YES=1 IP=192.168.1.60/24 GW=192.168.1.1 ROOT_PASSWORD=... WEB_PASSWORD=...
 
-The others are `CTID`, `NAME`, `BRIDGE`, `VLAN`, `STORAGE` and `TEMPLATE_STORAGE`. `REF=v2026.12.27.1430` installs that release,
-and `REF=dev` the development version. For that one, also use `dev` instead of `main` in the address. You can also copy this
-folder to the host or container and run `bash install.sh`.
+The others are `CTID`, `NAME`, `BRIDGE`, `VLAN`, `STORAGE` and `TEMPLATE_STORAGE`. `REF=v2026.12.27.1430` installs that release.
+
+To install the development version, put `--branch=dev` after the command:
+
+    bash -c "$(curl -fsSL https://raw.githubusercontent.com/Cerothen/CMDvpn/main/install.sh)" --branch=dev
+
+The installer of the version you chose then takes over. Without `--branch` you get `main`, which is the newest release.
+You can also copy this folder to the host or container and run `bash install.sh`.
 
 ### In Docker
 
@@ -223,20 +228,20 @@ the web password aren't in it.
 
 Inside the container:
 
-    vpngw-update                # install the newest release. The VPN must be connected
-    vpngw-update --check        # only say whether there is one. See --help for more
+    update                      # install the newest version. The VPN must be connected
+    update --check              # only say whether there is one. See --help for more
+    update --branch=dev         # switch to the development version, or back with --branch=main
     vpngw-password              # set a new web password
     vpngw-unlock IP-or-name     # remove a client, if you locked your own device out
 
 On the Proxmox host:
 
-    bash -c "$(curl -fsSL https://raw.githubusercontent.com/Cerothen/CMDvpn/main/install.sh)" _ --update CTID
+    bash -c "$(curl -fsSL https://raw.githubusercontent.com/Cerothen/CMDvpn/main/install.sh)" --update CTID
     pct exec CTID -- passwd root                      # change the SSH password
     pct exec CTID -- journalctl -u 'vpngw-*' -n 50    # logs
 
-Updates keep your settings. Connections drop briefly. Updating from the host also works while the VPN is down, but then
+Updates keep your settings and stay on the branch you installed from, unless you add `--branch`. Connections drop briefly. Updating from the host also works while the VPN is down, but then
 leaves out Node.js and packages. Debian security updates install by themselves while the VPN is connected.
-
 
 ### Docker
 

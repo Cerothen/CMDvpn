@@ -89,7 +89,7 @@ export const help: HelpTopic[] = [
   { id: 'system/updates', title: 'Updates', text: [
     'Looks for a newer version on GitHub, through the VPN, when you open the page. Nothing is installed until you press Install.',
     'The download is checked against its checksum. If the new version doesn\'t start, the old one is put back.',
-    'You can do the same in the container with vpngw-update.'] },
+    'In the container, the command update does the same. update --branch=dev switches to the development version, and update --branch=main back to releases.'] },
   { id: 'system/backup', title: 'Export and import', text: [
     'The file holds your VPN keys and passwords and isn\'t encrypted, so keep it somewhere safe. Clients keep their proxy passwords.',
     'Importing replaces everything except the web password and the statistics. On another network, check the clients\' IP addresses afterwards.'] },

@@ -161,8 +161,6 @@ unit vpngw-names <<U
 [Unit]
 Description=VPN gateway hostname counter
 After=vpngw-net.service
-# An older version, put back after a failed update, does not have it.
-ConditionPathExists=/opt/vpngw/app/names.js
 [Service]
 User=vpngw-names
 ExecStart=$NODE /opt/vpngw/app/names.js
@@ -283,23 +281,22 @@ C
 # <<< commands
 cat > /usr/local/sbin/vpngw-update <<'C'
 #!/bin/sh
-# Updates the gateway to the newest release. Only one can run at a time. See vpngw-update --help.
+# Updates the gateway from the branch it was installed from. Only one can run at a time. See update --help.
 exec flock -n -E 75 /run/vpngw-update.lock /usr/local/bin/node /opt/vpngw/app/update.js "$@"
 C
 chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
+# "pct exec CTID -- update" only looks in /usr/bin and the like.
+ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update
 
 # >>> settings
-# First-run settings, and moving over an earlier version's.
+# First-run settings.
 if [ ! -f /etc/vpngw/config.json ]; then
   $NODE - <<'J'
 const fs = require('fs'), net = require('net');
 const dns = [...fs.readFileSync('/etc/resolv.conf', 'utf8').matchAll(/^nameserver\s+(\S+)/gm)].map(m => m[1]).filter(a => net.isIPv4(a) && !a.startsWith('127.'));
 fs.writeFileSync('/etc/vpngw/config.json', JSON.stringify({ bootstrapDns: dns.slice(0, 3) }), { mode: 0o600 });
 J
-elif [ ! -f /etc/vpngw-web/auth.json ]; then
-  $NODE -e 'const fs=require("fs"),c=JSON.parse(fs.readFileSync("/etc/vpngw/config.json"));if(c.password)fs.writeFileSync("/etc/vpngw-web/auth.json",JSON.stringify({password:c.password}),{mode:0o600})'
 fi
-rm -f /root/web-password.txt /etc/vpngw/lockdown.nft /opt/vpngw/app/server.js /opt/vpngw/app/index.html
 if [ ! -f /etc/vpngw-web/key.pem ]; then
   addr=$(ip -4 -o addr show dev eth0 scope global | awk '{sub("/.*","",$4); print $4; exit}')
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj "/CN=$(hostname)" \
@@ -315,11 +312,6 @@ touch /etc/.pve-ignore.resolv.conf
 if [ -L /etc/resolv.conf ]; then cat /etc/resolv.conf > /etc/resolv.new; rm /etc/resolv.conf; mv /etc/resolv.new /etc/resolv.conf; fi
 chown vpngw-net /etc/resolv.conf
 
-if [ -f /etc/systemd/system/vpngw.service ]; then
-  systemctl disable -q --now vpngw vpngw-openvpn 2>/dev/null || true
-  rm -f /etc/systemd/system/vpngw.service /etc/systemd/system/vpngw-openvpn.service
-  rm -rf /run/vpngw
-fi
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/vpngw.conf
 systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-updater.path

@@ -23,7 +23,7 @@ build) # while the image is built
 #!/bin/sh
 echo "In Docker, update on the Docker host, in the folder with compose.yaml: docker compose pull && docker compose up -d"
 C
-  chmod 755 /usr/local/sbin/vpngw-*; exit ;;
+  chmod 755 /usr/local/sbin/vpngw-*; ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update; exit ;;
 tester) # in the simulated client's own empty network
   service vpngw-test vpngw-test net_admin $NODE $HERE/app/tester.js ;;
 esac

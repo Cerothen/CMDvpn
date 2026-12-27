@@ -31,14 +31,8 @@ let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], en
   // wait: hours to hold out for a quiet moment. to: any or first. manual: also leave a VPN that was picked by hand.
   failback: {}, stats: {},
   ...JSON.parse(fs.readFileSync(CFG, 'utf8')) };
-{ // settings from earlier versions
-  const c = cfg, add = o => c.clients.push({ id: crypto.randomBytes(6).toString('hex'), name: '', ip: '', mac: '', enabled: false, ...newLogin(o.name || 'client'), ...o });
-  if (c.active) { const i = c.profiles.findIndex(p => p.id === c.active); if (i > 0) c.profiles.unshift(...c.profiles.splice(i, 1)); }
-  if (c.socks.user) { const salt = crypto.randomBytes(12).toString('hex'); add({ name: 'Proxy (earlier login)', enabled: true, user: c.socks.user, salt, hash: hashLogin(c.socks.pass, salt) }); }
-  for (const [ip, name] of Object.entries(c.names || {})) add({ name, ip });
-  for (const k of ['active', 'names', 'webPort', 'password']) delete c[k];
-  delete c.socks.user; delete c.socks.pass;
-  if (c.speed.every !== undefined && !c.speed.mode) c.speed = { ...c.speed, mode: !c.speed.every ? 'off' : c.speed.every === 6 ? 'daily' : 'hours', every: c.speed.every || 6 }; // 6 was the old default
+{ // choices that are not in the file yet
+  const c = cfg;
   c.speed = { mode: 'daily', at: '', every: 6, auto: true, slower: 50, delay: 30, ...c.speed };
   c.failback = { mode: 'stable', after: 30, every: 5, at: '', wait: 2, to: 'any', manual: false, ...c.failback };
   c.stats = { names: true, keepNames: 7, keep: 365, ...c.stats };

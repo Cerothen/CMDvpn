@@ -9,7 +9,8 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - Install by piping one command into a Proxmox host, with menus and suggested values.
 - The same command also installs inside an LXC container you made yourself. It first checks for Debian 13, a fixed IP, `/dev/net/tun`,
   WireGuard, nesting, free ports, memory and disk, and shows how to fix what is missing.
-- `vpngw-update` in the container installs the newest release, and puts the old version back if the new one doesn't start.
+- `update` in the container installs the newest version, and puts the old version back if the new one doesn't start.
+- `--branch=dev` installs the development version, or switches to it when given to `update`. Updates stay on that branch.
 - Releases and pre-releases on GitHub, with checksums.
 - Statistics page: data, time in use, dropped connections, public addresses and busiest rate of each VPN; data, busy hours, hostnames
   and the VPN used by each client. Hostnames are kept for 7 days and the rest for a year, and both can be changed.

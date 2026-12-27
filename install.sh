@@ -493,6 +493,7 @@ main() {
   case "$place" in
     host) [ "${1:-}" != --update ] || ! [[ "${2:-}" =~ ^[1-9][0-9]+$ ]] || CT=$2; get_files "$@"; on_host "$@";;
     lxc) get_files "$@"; in_container "$@";;
+    *docker*|*podman*) die "this is $place. In Docker, use compose.yaml instead. See README.md";;
     *) die "this is $place. The gateway installs on a Proxmox host, or in an LXC container on one";;
   esac
 }

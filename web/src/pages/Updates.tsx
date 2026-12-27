@@ -27,9 +27,10 @@ export function Updates() {
       <Card withBorder>
         <Stack gap="sm" maw={560}>
           <Line label="Installed">{dev ? 'Development version' : u.version}</Line>
+          {u.branch !== 'main' && <Line label="Follows">Branch {u.branch}</Line>}
           <Line label="Newest">{f ? <Group gap="xs" justify="flex-end">{f.version}{f.prerelease && <Badge variant="light" tt="none" color="yellow">Pre-release</Badge>}{!f.newer && <Badge variant="light" tt="none" color="green">Up to date</Badge>}</Group> : 'Not known yet'}</Line>
           <Line label="Last checked">{ago(u.at)}</Line>
-          <Switch label="Include pre-releases" description="Newer, but less tested." checked={u.pre} disabled={u.running || !up} onChange={(e) => void send('updateCheck', { pre: e.currentTarget.checked })} />
+          {u.branch === 'main' && <Switch label="Include pre-releases" description="Newer, but less tested." checked={u.pre} disabled={u.running || !up} onChange={(e) => void send('updateCheck', { pre: e.currentTarget.checked })} />}
           {!up && <Text size="sm" c="dimmed">Updates are downloaded through the VPN, so connect one first.</Text>}
         </Stack>
         <Group justify="flex-end" mt="md">

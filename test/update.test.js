@@ -1,6 +1,6 @@
 // The release build and vpngw-update, against a made-up GitHub. Usage: node --test test/update.test.js
 const test = require('node:test'), A = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), { execFileSync } = require('child_process');
-const { newest, update } = require('../app/update');
+const { find, newest, source, update } = require('../app/update');
 const repo = path.join(__dirname, '..'), quiet = () => {};
 const rel = (tag, x = {}) => ({ tag_name: tag, draft: false, prerelease: false, assets: [], ...x });
 
@@ -55,4 +55,17 @@ test('Update: the old version comes back if the new one does not start', async t
   A.equal(s.read('app/version.js'), 'old'); A.equal(s.read('setup.sh'), 'old');
   A.ok(fs.existsSync(path.join(s.root, 'app/ui/left-over.js')));
   A.deepEqual(fs.readdirSync(s.root).sort(), ['app', 'setup.sh']);
+});
+
+test('Update: a branch other than main installs its newest commit, and is remembered', async t => {
+  const s = await setup(t), ran = [], dir = path.join(s.root, '../code'), git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a]).toString().trim();
+  execFileSync('git', ['init', '-q', dir]); fs.mkdirSync(path.join(dir, 'app')); fs.writeFileSync(path.join(dir, 'app/version.js'), "module.exports = 'dev';"); fs.writeFileSync(path.join(dir, 'setup.sh'), 'from the branch');
+  git('add', '.'); git('commit', '-qm', 'x'); execFileSync('git', ['-C', dir, 'archive', '--format=tar.gz', '--prefix=CMDvpn-dev/', '-o', path.join(s.root, '../dist/dev'), 'HEAD']);
+  const version = 'dev ' + git('rev-parse', 'HEAD').slice(0, 12), o = { ...s.opt, code: s.opt.api.replace('releases', ''), apply: () => ran.push('x') };
+  A.deepEqual(source(s.root), { repo: 'Cerothen/CMDvpn', branch: 'main' });
+  await A.rejects(update({ ...o, branch: '../x' }), /not a branch name/);
+  A.equal(await update({ ...o, branch: 'dev', check: true }), false); A.equal(source(s.root).branch, 'main', 'looking does not switch');
+  A.equal(await update({ ...o, branch: 'dev' }), true); A.equal(s.read('app/version.js'), `module.exports = '${version}';\n`); A.equal(s.read('setup.sh'), 'from the branch'); A.equal(source(s.root).branch, 'dev');
+  A.equal((await find({ ...o, from: source(s.root), current: version })).newer, false); A.equal(await update({ ...o, current: version }), false, 'stays on dev, which has nothing new'); A.equal(ran.length, 1);
+  A.equal(await update({ ...o, current: version, branch: 'main' }), true, 'back to releases'); A.equal(source(s.root).branch, 'main'); A.match(s.read('setup.sh'), /Runs inside the container/);
 });

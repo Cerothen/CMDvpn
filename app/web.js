@@ -96,19 +96,19 @@ async function look() {
   looking = false;
 }
 // Updates: this service can only ask. vpngw-updater, which runs as root, looks for the newest release itself and reports back.
-const UPD = process.env.VPNGW_UPDATE || '/run/vpngw-update', CHANNEL = path.join(DIR, 'updates.json'), VERSION = require('./version');
+const UPD = process.env.VPNGW_UPDATE || '/run/vpngw-update', CHANNEL = path.join(DIR, 'updates.json'), VERSION = require('./version'), BRANCH = require('./update').source().branch;
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-const pre = () => !!(readJson(CHANNEL) || {}).pre;
+const pre = () => BRANCH === 'main' && !!(readJson(CHANNEL) || {}).pre; // another branch has no releases
 let asked = 0;
 function requestUpdate(what) {
   const s = readJson(path.join(UPD, 'status.json')); if (s && s.running && Date.now() - s.started < 30 * 60000) throw new Error('An update or check is already running');
-  try { fs.writeFileSync(path.join(UPD, 'ask/request'), what + (pre() ? ' pre' : ''), { mode: 0o600 }); } catch { throw new Error('The updater is not set up. In the container, run: vpngw-update'); }
+  try { fs.writeFileSync(path.join(UPD, 'ask/request'), what + (pre() ? ' pre' : ''), { mode: 0o600 }); } catch { throw new Error('The updater is not set up. In the container, run: update'); }
   asked = Date.now();
 }
 function updates() {
   const s = readJson(path.join(UPD, 'status.json')), waiting = asked && (!s || s.started < asked), late = waiting && Date.now() - asked > 90000;
-  return { version: VERSION, docker: !!process.env.VPNGW_DOCKER, pre: pre(), running: !!(s && s.running || waiting && !late), step: s ? s.step : '', at: s && s.at || 0, lines: s && s.lines || [], installed: !!(s && s.installed), found: s && s.found && s.pre === pre() ? { ...s.found, newer: s.found.newer && s.found.version !== VERSION } : null,
-    error: late ? 'The updater did not start. In the container, run: vpngw-update' : waiting ? '' : s && s.error || '' };
+  return { version: VERSION, branch: BRANCH, docker: !!process.env.VPNGW_DOCKER, pre: pre(), running: !!(s && s.running || waiting && !late), step: s ? s.step : '', at: s && s.at || 0, lines: s && s.lines || [], installed: !!(s && s.installed), found: s && s.found && s.pre === pre() ? { ...s.found, newer: s.found.newer && s.found.version !== VERSION } : null,
+    error: late ? 'The updater did not start. In the container, run: update' : waiting ? '' : s && s.error || '' };
 }
 const from = q => (q.socket.remoteAddress || '').replace(/^::ffff:/, '');
 // For uptime monitors: 200 when the VPN is up and the last leak test found no leak, otherwise 503. Needs no sign-in.
