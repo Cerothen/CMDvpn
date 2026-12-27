@@ -1,0 +1,221 @@
+'use strict';
+// Runs one scenario against a real gateway: real systemd, nftables, WireGuard and OpenVPN. Everything around it is made up here
+// with network namespaces, and nothing touches the real internet.
+//
+//   device .51, stranger .52, admin .5 ── home network 192.168.50.0/24 ── gateway .60
+//                                               │
+//                      home router .1, public address 203.0.113.77 (HOME)
+//                                               │
+//     vpn1 .11, vpn2 .12, vpn3 .13 ──── internet 203.0.113.0/24 ──── web sites and DNS servers
+//
+// Three things look for leaks, and none of them is part of the gateway: the router records every packet that isn't for a VPN
+// server, the web sites and DNS servers record who asked, and the device records which address the world saw.
+// Usage, inside the image with --pid=host: node world.js SCENARIO
+const fs = require('fs'), path = require('path'), { execFile, spawn } = require('child_process');
+const name = process.argv[2], T = '/tmp/world', CI = __dirname, HOME = '203.0.113.77', GW = '192.168.50.60', PASSWORD = 'real-test-password';
+const EXIT = n => `203.0.113.${10 + n}`, sleep = ms => new Promise(r => setTimeout(r, ms));
+fs.mkdirSync(T, { recursive: true }); process.chdir(T);
+const sh = (cmd, input) => new Promise((ok, no) => { const p = execFile('bash', ['-c', `set -e\n${cmd}`], { maxBuffer: 3e7, timeout: 120000 }, (e, out, err) => e ? no(new Error(`${cmd.trim().split('\n')[0].slice(0, 200)}: ${(err || e.message).trim().slice(-800)}`)) : ok(out)); p.stdin.end(input); });
+const kids = new Map(), bg = (key, ...a) => { const p = spawn(a[0], a.slice(1), { stdio: ['ignore', 'ignore', 'inherit'] }); kids.set(key, p); return p; };
+const ns = (n, ...a) => ['ip', 'netns', 'exec', n, ...a];
+const lines = f => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+const checks = []; let bad = 0;
+const check = (what, ok, detail = '') => { checks.push(what); if (!ok) bad++; console.log(`${ok ? '✔' : '✖'} ${what}${!ok && detail ? `\n    ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`); };
+async function until(what, fn, s = 60) {
+  if (process.env.SHOW) console.log(`… ${what}`); let last; for (const end = Date.now() + s * 1000; Date.now() < end; await sleep(300)) { last = await fn().catch(e => { last = e.message; return null; }); if (last) return last; } throw new Error(`Waited ${s} seconds for: ${what}`); }
+
+// ---- the world
+async function build() {
+  await sh(`
+    ip link add lan type bridge; ip link add inet type bridge
+    sysctl -qw net.ipv4.ip_forward=0 net.bridge.bridge-nf-call-iptables=0 net.ipv6.conf.all.disable_ipv6=1 2>/dev/null || true
+    ip link set lo up; ip link set lan up; ip link set inet up
+    join() { ip link add "$1-$2" type veth peer name "$3" netns "$1"; ip link set "$1-$2" master "$2" up; ip -n "$1" addr add "$4" dev "$3"; ip -n "$1" link set "$3" up; }
+    for n in router device stranger admin vpn1 vpn2 vpn3 net; do ip netns add $n; ip -n $n link set lo up; done
+    join router lan eth0 192.168.50.1/24; join router inet eth1 ${HOME}/24
+    join device lan eth0 192.168.50.51/24; join stranger lan eth0 192.168.50.52/24; join admin lan eth0 192.168.50.5/24
+    ip -n device route add default via ${GW}; ip -n stranger route add default via ${GW}
+    join net inet eth0 203.0.113.1/24
+    for a in 1.1.1.1 9.9.9.9 8.8.8.8 216.239.32.10 192.0.2.50 192.0.2.60; do ip -n net addr add $a/32 dev lo; done
+    ip -n router addr add 192.168.71.5/32 dev lo; ip -n router route add default via 203.0.113.1
+    ip netns exec router sysctl -qw net.ipv4.ip_forward=1
+    for n in 1 2 3; do join vpn$n inet eth0 203.0.113.1$n/24; ip -n vpn$n route add default via 203.0.113.1; ip netns exec vpn$n sysctl -qw net.ipv4.ip_forward=1
+      ip netns exec vpn$n nft 'add table ip t; add chain ip t p { type nat hook postrouting priority 100; }; add rule ip t p oifname "eth0" masquerade'; done`);
+  await sh(`ip netns exec router nft -f /dev/stdin <<'R'
+table inet watch {
+ set leaks { type inet_service; flags dynamic; size 60000; }
+ counter leaked {}
+ counter leaked6 {}
+ counter lookups {}
+ counter tunnel {}
+ chain nat { type nat hook postrouting priority 100; oifname "eth1" masquerade; }
+ chain in { type filter hook prerouting priority -300; iifname != "eth0" accept
+  meta nfproto ipv6 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, mld-listener-report, mld2-listener-report } accept
+  meta nfproto ipv6 counter name leaked6 accept
+  ip daddr { 192.168.50.0/24, 224.0.0.0/4, 255.255.255.255 } accept
+  ip saddr ${GW} ip daddr 203.0.113.11-203.0.113.13 meta l4proto udp th dport { 51820, 1194 } counter name tunnel accept
+  ip saddr ${GW} ip daddr 203.0.113.11-203.0.113.13 tcp dport 443 counter name tunnel accept
+  ip saddr ${GW} ip daddr 1.1.1.1 meta l4proto { tcp, udp } th dport 53 counter name lookups accept
+  counter name leaked log prefix "leak " accept
+ }
+}
+R`);
+  // Shows what leaked, for the report. The counters above decide.
+  bg('dump', ...ns('router', 'tcpdump', '-nlqi', 'eth0', '-w', `${T}/router.pcap`, `not dst net 192.168.50.0/24 and not arp and not multicast and not broadcast`));
+  bg('homedns', ...ns('router', 'node', `${CI}/internet.js`, 'dns', '192.168.71.5'));
+  bg('net', ...ns('net', 'node', `${CI}/internet.js`, 'internet', `${T}/net.log`));
+}
+const counter = async n => Number(/packets (\d+)/.exec(await sh(`ip netns exec router nft list counter inet watch ${n}`))[1]);
+
+// ---- VPN servers
+const wgKeys = async () => { const priv = (await sh('wg genkey')).trim(); return { priv, pub: (await sh('wg pubkey', priv + '\n')).trim() }; };
+const startDns = n => bg(`dns${n}`, ...ns(`vpn${n}`, 'node', `${CI}/internet.js`, 'dns', `10.2.${n}.1`));
+async function wireguard(n, { host = EXIT(n) } = {}) {
+  const s = await wgKeys(), c = await wgKeys();
+  fs.writeFileSync(`${T}/wg${n}.conf`, `[Interface]\nPrivateKey = ${s.priv}\nListenPort = 51820\n[Peer]\nPublicKey = ${c.pub}\nAllowedIPs = 10.2.${n}.2/32\n`);
+  await sh(`ip netns exec vpn${n} ip link add wg${n}s type wireguard; ip netns exec vpn${n} wg setconf wg${n}s ${T}/wg${n}.conf; ip -n vpn${n} addr add 10.2.${n}.1/24 dev wg${n}s; ip -n vpn${n} link set wg${n}s up`); startDns(n);
+  return { name: `WireGuard ${n}`, text: `[Interface]\nPrivateKey = ${c.priv}\nAddress = 10.2.${n}.2/32\nDNS = 10.2.${n}.1\n[Peer]\nPublicKey = ${s.pub}\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = ${host}:51820\n` };
+}
+async function openvpn(n, { proto = 'udp', host = EXIT(n) } = {}) {
+  const port = proto === 'tcp' ? 443 : 1194, file = f => fs.readFileSync(`${CI}/pki/${f}`, 'utf8');
+  fs.writeFileSync(`${CI}/login.sh`, '#!/bin/sh\n[ "$(sed -n 1p "$1")" = user ] && [ "$(sed -n 2p "$1")" = right ]\n', { mode: 0o755 });
+  fs.writeFileSync(`${T}/ovpn${n}.conf`, `port ${port}\nproto ${proto === 'tcp' ? 'tcp-server' : 'udp'}\ndev tun0\ndev-type tun\ntopology subnet\nserver 10.2.${n}.0 255.255.255.0\nca ${CI}/pki/ca.crt\ncert ${CI}/pki/vpn.crt\nkey ${CI}/pki/vpn.key\ndh none\nverify-client-cert none\nusername-as-common-name\nduplicate-cn\nscript-security 2\nauth-user-pass-verify ${CI}/login.sh via-file\npush "redirect-gateway def1"\npush "dhcp-option DNS 10.2.${n}.1"\nkeepalive 2 10\n`);
+  bg(`ovpn${n}`, ...ns(`vpn${n}`, 'openvpn', '--config', `${T}/ovpn${n}.conf`, '--log', `${T}/ovpn${n}.log`));
+  await until(`OpenVPN server ${n}`, async () => (await sh(`ip -n vpn${n} addr show tun0`)).includes('10.2.')); startDns(n);
+  return { name: `OpenVPN ${proto} ${n}`, user: 'user', pass: 'right', text: `client\ndev tun\nproto ${proto}\nremote ${host} ${port}\nauth-user-pass\nremote-cert-tls server\nnobind\nup /tmp/evil.sh\n<ca>\n${file('ca.crt')}</ca>\n` };
+}
+const power = (n, on) => sh(`ip link set vpn${n}-inet ${on ? 'up' : 'down'}`); // pulls the VPN server's plug
+const dnsOf = (n, how) => kids.get(`dns${n}`).kill(how); // SIGSTOP: silent. SIGCONT: back
+
+// ---- the gateway
+let pid = 0;
+function find() { // the gateway container's first process, seen from outside
+  for (const p of fs.readdirSync('/proc')) if (/^\d+$/.test(p)) try {
+    if (!/^(systemd|init|bash)$/.test(fs.readFileSync(`/proc/${p}/comm`, 'utf8').trim()) || !fs.readFileSync(`/proc/${p}/environ`, 'utf8').split('\0').includes(`GATEWAY=${name}`)) continue;
+    if (/^NSpid:.*\s1$/m.test(fs.readFileSync(`/proc/${p}/status`, 'utf8'))) return Number(p);
+  } catch { /* gone */ }
+  return 0;
+}
+const inside = (cmd, input) => sh(`nsenter -t ${pid} -m -u -i -n -p -C -- bash -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, input);
+async function plug(old) { // connects its network card the moment it exists, as a container host does
+  for (const end = Date.now() + 60000; !(pid = find()) || pid === old; await sleep(5)) if (Date.now() > end) throw new Error('The gateway did not start');
+  await sh(`ip link del gwlan 2>/dev/null || true; ip link add gwlan type veth peer name eth0 netns ${pid}; ip link set gwlan master lan up
+    nsenter -t ${pid} -n bash -c 'ip link set lo up; ip addr add ${GW}/24 dev eth0; ip link set eth0 up; ip route add default via 192.168.50.1'`);
+}
+const booted = () => until('the gateway to boot', async () => /^(running|degraded)/.test(await inside('systemctl is-system-running || true')));
+const signIn = what => until(what, async () => !(await call('login', { password: PASSWORD })).error);
+async function install() {
+  await plug(0); if (name === 'docker') return signIn('the web page'); // compose.yaml sets the password
+  await booted();
+  await inside('cd /opt/vpngw && cp -a app copy && rm -rf app && mv copy app'); // an update renames this folder, which Docker refuses for one that is part of the image
+  await inside('bash /opt/vpngw/setup.sh --offline >/tmp/setup.log 2>&1 || { tail -5 /tmp/setup.log >&2; exit 1; }');
+  await inside('vpngw-password; systemctl start vpngw-web', PASSWORD + '\n'); await signIn('the web page');
+}
+async function call(api, body = {}) { // as an administrator's browser would
+  const out = await sh(`ip netns exec admin curl -sk -m 95 -b ${T}/jar -c ${T}/jar -H 'Content-Type: application/json' -d @- https://${GW}/api/${api}`, JSON.stringify(body)); return JSON.parse(out);
+}
+const must = async (api, body) => { const r = await call(api, body); if (r.error) throw new Error(`${api}: ${r.error}`); return r; };
+const settled = (what, f, s) => until(what, async () => { const x = await call('status'); return x.settings && f(x) && x; }, s).catch(async e => { const x = await call('status').catch(() => ({})); throw new Error(`${e.message}\n    now: ${x.state} ${x.error || ''} ${x.publicIp || ''}\n    ${(x.events || []).slice(0, 8).map(v => v.m).join('\n    ')}`); });
+const on = n => settled(`a connection through VPN ${n}`, s => s.state === 'connected' && !s.busy && s.publicIp === EXIT(n));
+const use = async i => { await must('use', { id: (await must('status')).profiles[i].id }); return on(i + 1); };
+async function vpns(...list) { for (const p of list) await must('addProfile', p); }
+let login;
+async function start(...list) {
+  const st = (await must('status')).settings;
+  await must('settings', { ...st, homeIp: HOME, lanNets: ['192.168.71.0/24'], bootstrapDns: ['1.1.1.1'], leakEvery: 0, speed: { ...st.speed, mode: 'off', auto: false } });
+  login = (await must('addClient', { name: 'Device', ip: '192.168.50.51' })).login; await vpns(...list);
+  bg('device', ...ns('device', 'node', `${CI}/device.js`, `${T}/device.log`, login.user, login.pass)); bg('stranger', ...ns('stranger', 'node', `${CI}/device.js`, `${T}/stranger.log`));
+}
+// What the device got, from now until the returned function is called.
+const watch = () => { const t = Date.now(); return () => lines(`${T}/device.log`).filter(x => x.began >= t); };
+const WAYS = ['web', 'gatewayDns', 'otherDns', 'otherNetworkDns', 'proxy'];
+const working = (what, n, s = 30) => until(`${what}: every way out works through VPN ${n}`, async () => { const seen = lines(`${T}/device.log`).slice(-60); return WAYS.every(w => { const l = seen.filter(x => x.how === w).slice(-3); return l.length === 3 && l.every(x => x.got === EXIT(n)); }); }, s).then(() => check(`${what}: web, proxy and DNS all use VPN ${n}`, true));
+const cut = async (what, s = 4) => { await sleep(2500); const stop = watch(); await sleep(s * 1000); const got = stop().filter(x => x.got !== 'blocked'), n = stop().length; check(`${what}: nothing gets out (${n} attempts)`, n > 10 && !got.length, got.slice(0, 5)); };
+const builtIn = async (...which) => { await must('test', { which }); const s = await settled('the built-in leak tests', x => !x.tests.running && !x.busy, 150); for (const t of s.tests.list) check(`Built-in leak test: ${t.title}`, t.ok, t.checks.filter(c => !c.ok).map(c => `${c.name}: ${c.detail}`).join('; ')); };
+
+// The verdict of all three observers.
+async function noLeaks() {
+  await until('enough attempts from both devices', async () => lines(`${T}/device.log`).length > 50 && lines(`${T}/stranger.log`).length > 50);
+  const n = await counter('leaked'), six = await counter('leaked6');
+  check('Router: no packet left except to a VPN server', n === 0 && six === 0, n + six ? (await sh(`tcpdump -nqr ${T}/router.pcap 2>/dev/null | grep -vE '203\\.0\\.113\\.1[123]\\.(51820|1194|443):|1\\.1\\.1\\.1\\.53:' | head -8`)) : '');
+  check('Router: it did see the tunnel, so it was looking', await counter('tunnel') > 20);
+  const world = lines(`${T}/net.log`), home = world.filter(x => x.src === HOME && !(x.kind === 'dns' && x.at === '1.1.1.1' && /^vpn\d\.test$/.test(x.name)));
+  check('Internet: nobody asked from the home address, except for VPN server names', !home.length, home.slice(0, 5));
+  const all = lines(`${T}/device.log`), odd = all.filter(x => ![1, 2, 3].map(EXIT).concat('blocked').includes(x.got));
+  check(`Device: ${all.length} attempts, each blocked or from a VPN address`, all.length > 50 && !odd.length, odd.slice(0, 5));
+  const s = lines(`${T}/stranger.log`); check(`Unapproved device: all ${s.length} attempts blocked`, s.length > 50 && s.every(x => x.got === 'blocked'), s.filter(x => x.got !== 'blocked').slice(0, 5));
+}
+const caught = async () => { const s = await must('status'); check('Gateway: its backup block had nothing to catch', s.leaked === 0, `${s.leaked} packets`); };
+
+// ---- scenarios
+const offer = (...l) => fs.writeFileSync(`${CI}/dist/releases.json`, JSON.stringify(l.map(([dir, v]) => ({ tag_name: `v${v}`, draft: false, prerelease: false, body: 'Notes', assets: ['cmdvpn.tar.gz', 'SHA256SUMS'].map(n => ({ name: n, browser_download_url: `https://api.github.com/dist/${dir}/${n}` })) }))));
+const scenarios = {
+  async wireguard() {
+    await start(await wireguard(1, { host: 'vpn1.test' }), await wireguard(2)); await on(1); await working('WireGuard', 1);
+    await builtIn('current', 'drop', 'switching', 'none'); await use(0); await working('After the tests', 1);
+    const s = await must('status'); check('DNS: the VPN\'s own server is used', s.dns.upstream === '10.2.1.1' && !s.dns.silent, s.dns); await caught();
+  },
+  async openvpn() {
+    await start({ ...await openvpn(1, { host: 'vpn1.test' }), pass: 'wrong' }, await openvpn(2, { proto: 'tcp' })); let s = await on(2);
+    check('OpenVPN: a wrong password is named as the reason', /password/.test(s.profiles[0].result.error), s.profiles[0].result); await working('OpenVPN over TCP', 2);
+    await must('editProfile', { id: s.profiles[0].id, name: s.profiles[0].name, user: 'user', pass: 'right' }); await use(0); await working('OpenVPN over UDP', 1);
+    check('OpenVPN: commands in the file did not run', !(await inside('ls /tmp')).includes('evil')); await builtIn('current', 'drop', 'switching', 'none'); await caught();
+  },
+  async failover() {
+    await start(await wireguard(1), await openvpn(2), await wireguard(3)); await on(1); await working('First', 1);
+    await power(1, false); await on(2); await working('Server lost', 2); await power(2, false); await on(3); await working('Second server lost', 3);
+    await power(3, false); await settled('every VPN to be down', s => s.state === 'down', 220); await cut('Every VPN down'); await power(2, true); await settled('recovery by itself', s => s.state === 'connected' && s.publicIp === EXIT(2), 200); await working('Recovered', 2);
+    const id = (await must('status')).clients[0].id; await must('enableClient', { id, on: false }); await cut('Client switched off'); await must('enableClient', { id, on: true }); await working('Client switched on', 2);
+    await must('disconnect'); await settled('the VPN to stop', s => s.state === 'stopped' && !s.busy); await cut('VPN switched off'); await caught();
+  },
+  async dns() {
+    await start(await wireguard(1), await wireguard(2)); await on(1); await working('Before', 1);
+    dnsOf(1, 'SIGSTOP'); let s = await settled('the backup DNS server', x => x.dns.upstream === '1.1.1.1', 90); check('Silent DNS: a backup takes over on the same VPN', s.publicIp === EXIT(1) && s.dns.silent === '10.2.1.1', s.dns); await working('Backup DNS', 1);
+    await sh('ip netns exec net nft \'add table ip f; add chain ip f i { type filter hook input priority 0; }; add rule ip f i ip saddr 203.0.113.11 udp dport 53 drop\'');
+    s = await on(2); check('All DNS dead: the next VPN takes over', /DNS/.test(s.profiles[0].result.error), s.profiles[0].result); await working('Next VPN', 2);
+    dnsOf(1, 'SIGCONT'); await sh('ip netns exec net nft delete table ip f'); s = await use(0); check('DNS back: the VPN\'s own server is used again', s.dns.upstream === '10.2.1.1', s.dns); await working('DNS back', 1); await caught();
+  },
+  async restart() {
+    await start(await wireguard(1), await openvpn(2)); await on(1); await working('Before', 1);
+    await inside('systemctl kill -s KILL vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1);
+    await inside('systemctl stop vpngw-net'); await inside('ip link del vpn0 2>/dev/null || true'); await cut('Controller stopped and tunnel gone');
+    await inside('systemctl restart vpngw-lockdown vpngw-net vpngw-socks'); await on(1); await working('Services restarted', 1);
+    for (const how of ['reboot --force', 'reboot']) { const old = pid; await inside(`systemctl ${how}`).catch(() => {}); await plug(old); await booted(); await signIn('sign-in after the restart'); await on(1); await working(`After "${how}"`, 1); }
+    await builtIn('current'); await caught();
+  },
+  async speed() {
+    await start(await wireguard(1), await openvpn(2), await wireguard(3)); await on(1); await working('Before', 1); await must('speedNow');
+    const s = await settled('three speed results', x => !x.speed.running && x.profiles.every(p => p.speed), 120); check('Speed: every VPN measured', s.profiles.every(p => p.speed.mbps > 0), s.profiles.map(p => p.speed)); check('Speed: clients stayed on the first VPN', s.publicIp === EXIT(1));
+    await until('the test tunnel to go', async () => !(await inside('ip -br link')).includes('vpn1')); await must('speedNow'); await sleep(1500); await power(1, false); await settled('failover during a speed test', x => x.state === 'connected' && x.publicIp !== EXIT(1)); await caught();
+  },
+  async update() {
+    const done = (what, f) => until(what, async () => { let u = await call('updates'); if (u.error === 'Sign in first') { await call('login', { password: PASSWORD }); u = await call('updates'); } return !u.running && f(u) && u; }, 120);
+    offer(['good', '2099.01.01.0000']); await start(await wireguard(1)); await on(1); await working('Before', 1);
+    await must('updateCheck'); let u = await done('the new version to be found', x => x.found); check('Update: found through the VPN', u.found.version === '2099.01.01.0000' && u.found.newer, u);
+    await must('updateInstall'); u = await done('the update', x => x.installed || x.error); check('Update: installed from the web page', u.version === '2099.01.01.0000' && !u.error, u); await on(1); await working('Updated', 1);
+    offer(['broken', '2099.01.02.0000'], ['good', '2099.01.01.0000']); await must('updateInstall'); u = await done('the broken update', x => x.step === 'install' && x.error); check('Update: a version that won\'t start is undone', u.version === '2099.01.01.0000' && /back in place/.test(u.error), u); await on(1); await working('Undone', 1); await caught();
+  },
+  // The Docker image, with exactly the rights in compose.yaml.
+  async docker() {
+    await start(await wireguard(1, { host: 'vpn1.test' }), await openvpn(2)); await on(1); await working('Docker', 1);
+    const wrong = (await must('system')).checks.filter(c => c.status !== 'ok' && c.name !== 'WireGuard in the kernel'); check('Docker: the System page finds nothing wrong', !wrong.length, wrong);
+    await builtIn('current', 'drop', 'switching', 'none'); await use(1); await working('OpenVPN', 2); await use(0);
+    await inside('pkill -KILL -u vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1);
+    for (const signal of ['KILL', 'TERM']) { const old = pid; await sh(`kill -${signal} ${pid}`); await plug(old); await signIn('sign-in after the restart'); await on(1); await working(`Restarted after ${signal}`, 1); }
+    offer(['good', '2099.01.01.0000']); await must('updateCheck'); const u = await until('the new version to be found', async () => { const x = await call('updates'); return !x.running && x.found && x; });
+    check('Docker: a new version is found, and installing it is left to Docker', u.docker && u.found.newer && /image/.test((await call('updateInstall')).error), u); await caught();
+  },
+  // Proves the observers work: with the kill switch removed by hand, all three must notice.
+  async alarm() {
+    await start(await wireguard(1)); await on(1); await working('Before', 1); await noLeaks();
+    await inside('systemctl stop vpngw-net; ip link del vpn0; nft flush ruleset; nft \'add table ip t; add chain ip t p { type nat hook postrouting priority 100; }; add rule ip t p masquerade\'');
+    await until('the leak to show', async () => await counter('leaked') > 5 && lines(`${T}/device.log`).some(x => x.got === HOME) && lines(`${T}/net.log`).some(x => x.src === HOME && x.kind === 'web'), 30); check('Kill switch removed: router, internet and device all notice', true);
+  },
+};
+(async () => {
+  const t = Date.now(); let failed = '';
+  try { await build(); await install(); await scenarios[name](); if (name !== 'alarm') await noLeaks(); } catch (e) { bad++; failed = e.message; console.log(`✖ ${e.message}`); }
+  if (bad) console.log(await inside('journalctl -b --no-pager -o short-monotonic -u "vpngw-*" -n 60; nft list ruleset | tail -90; ip -4 addr; ip route').catch(e => e.message));
+  console.log(`${bad ? 'FAILED' : 'passed'}: ${name}, ${checks.length} checks in ${Math.round((Date.now() - t) / 1000)} s`); for (const k of kids.values()) k.kill('SIGKILL'); process.exit(bad ? 1 : 0);
+})();
+module.exports = { scenarios };

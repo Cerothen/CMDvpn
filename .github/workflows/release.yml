@@ -5,7 +5,8 @@ name: Release
 #   Pushing a v* tag, or running this by hand with a tag, also publishes a pre-release.
 # - Full release: fast-forward main to dev. release-main.yml then calls this with stable: true.
 # - Dry run: run this by hand without a tag. The files are kept with the run for 3 days.
-# Every release has cmdvpn.tar.gz, install.sh and SHA256SUMS, always under those names.
+# Every release has cmdvpn.tar.gz, install.sh, compose.yaml and SHA256SUMS, always under those names, and a Docker image at
+# ghcr.io/cerothen/cmdvpn:<version>. "latest" is the newest full release and "pre" the newest of any kind.
 
 on:
   push:
@@ -26,6 +27,7 @@ on:
 
 permissions:
   contents: write
+  packages: write # the Docker image
 
 jobs:
   plan:
@@ -66,7 +68,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build
-        run: VERSION="${TAG#v}" bash build.sh
+        run: |
+          VERSION="${TAG#v}" bash build.sh
+          docker build -q --build-arg VERSION="${TAG#v}" -t ghcr.io/cerothen/cmdvpn .
       - name: Keep the files of a dry run
         if: needs.plan.outputs.publish != 'true'
         uses: actions/upload-artifact@v7
@@ -74,6 +78,16 @@ jobs:
           name: cmdvpn
           path: dist/*
           retention-days: 3
+      - name: Publish the Docker image
+        # Before the release, because compose.yaml in the release points at it.
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/cerothen/cmdvpn
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tags=("${TAG#v}" pre); if [ "$PRERELEASE" = false ]; then tags+=(latest); fi
+          for t in "${tags[@]}"; do docker tag "$image" "$image:$t"; docker push -q "$image:$t"; done
       - name: Create the GitHub release
         if: needs.plan.outputs.publish == 'true'
         env:

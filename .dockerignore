@@ -1,0 +1,7 @@
+# Used by the Docker image and by test/real
+*
+!app
+!docker
+!dist
+!setup.sh
+!test/real

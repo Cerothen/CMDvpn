@@ -52,7 +52,7 @@ export function Dns() {
         <Title order={5} mb="xs">In use now</Title>
         <Stack gap={6} maw={560}>
           <Line label="Clients ask">{d.listen || 'Not known yet'}</Line>
-          <Line label="Lookups go to">{d.upstream ? `${d.upstream}, from ${d.source}` : 'Nowhere. They are blocked while the VPN is down'}</Line>
+          <Line label="Lookups go to">{d.upstream ? `${d.upstream}, from ${d.source}${d.silent ? `, because ${d.silent} doesn't answer` : ''}` : 'Nowhere. They are blocked while the VPN is down'}</Line>
           <Line label="Websites see lookups from">{d.seenAs || 'Not known yet'}</Line>
           <Line label="Looked up outside the VPN">{d.needed ? `Only the VPN server's own name, at ${d.bootstrap.join(', ')}` : 'Nothing. Your VPN files use IP addresses'}</Line>
         </Stack>

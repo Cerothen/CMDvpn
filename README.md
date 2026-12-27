@@ -1,6 +1,7 @@
-# VPN Gateway for Proxmox
+# CMDvpn
 
-A small Debian 13 container that sends chosen devices' internet traffic through a VPN, and blocks it whenever the VPN is down.
+A VPN gateway for your home network. It sends chosen devices' internet traffic through a VPN, and blocks it whenever the VPN is down.
+It runs in a small Debian 13 container on Proxmox, or in Docker.
 
 - **Gateway:** set it as a device's gateway and all its internet traffic uses the VPN
 - **SOCKS5 proxy:** port 1080, with a separate login for each client
@@ -37,7 +38,7 @@ Use a new container that does nothing else, because the gateway's firewall takes
 
 Restart the container after changing either. Also set it to start at boot, which the host installer does for you.
 
-It won't install on anything else, such as a virtual machine or in Docker.
+It won't install on anything else, such as a virtual machine. For Docker, see below.
 
 ### Without questions, or another version
 
@@ -49,6 +50,31 @@ The others are `CTID`, `NAME`, `BRIDGE`, `VLAN`, `STORAGE` and `TEMPLATE_STORAGE
 and `REF=dev` the development version. For that one, also use `dev` instead of `main` in the address. You can also copy this
 folder to the host or container and run `bash install.sh`.
 
+### In Docker
+
+On a Linux host with Docker Compose and a wired network connection. Docker Desktop and Wi-Fi don't work, because the gateway needs an address
+of its own on your network. Only x86-64 is supported.
+
+1. In an empty folder, download the compose file:
+
+       curl -fsSLO https://github.com/Cerothen/CMDvpn/releases/latest/download/compose.yaml
+
+2. Beside it, make a file named `.env`:
+
+       GATEWAY_IP=192.168.1.60       # a free address, outside your router's DHCP range
+       ROUTER_IP=192.168.1.1
+       SUBNET=192.168.1.0/24
+       HOST_INTERFACE=eth0           # the host's network port. "ip route show default" names it
+       WEB_PASSWORD=...              # 10 or more characters. Remove this line after the first start
+
+3. Run `docker compose up -d` and open `https://GATEWAY_IP`.
+
+- Keep the settings in `compose.yaml` as they are. The kill switch depends on them, and the gateway won't start if it can't be sure of it.
+- Docker warns that IPv4 forwarding is disabled. That is intended: the gateway turns it on itself once its firewall is up.
+- The Docker host can't reach the gateway's address, and so can't use it. Other devices can. That is how macvlan networks work.
+- The gateway doesn't work with `network_mode: service:cmdvpn`. Other containers can use the SOCKS5 proxy if they are on a network that reaches it.
+- To run a certain version, add `VERSION=2026.12.27.1430` to `.env`, or `VERSION=pre` for the newest pre-release.
+
 ### First steps
 
 Your browser warns about the certificate because the gateway made its own.
@@ -58,7 +84,7 @@ Then, on the web page:
 1. Under **VPNs**, add your VPN files in the order they should be tried.
 2. Wait for **Connected**.
 3. Under **Settings > Network**, enter your home public IP. The leak tests need it to check where DNS lookups come from.
-4. Look at **System**. It lists anything missing in the container, with the command that fixes it.
+4. Look at **System**. It lists anything missing in the container, and how to fix it.
 5. Run all the leak tests under **Checks** before pointing anything at it.
 
 ## Clients
@@ -107,6 +133,12 @@ VPN's address, never your home one. `curl -6 -m 5 https://ifconfig.co` must fail
 
 The gateway can't protect a device that has another way out: a second gateway, IPv6, or another local DNS server.
 To close that off, block the device's own internet access in your router.
+
+## DNS problems
+
+DNS is part of a VPN's health. A VPN whose DNS doesn't work isn't used. If DNS stops working on a connected VPN, the gateway first
+switches to another DNS server through the same VPN (`1.1.1.1`, then `9.9.9.9`), and only moves to the next VPN if none answers. It goes back to
+the usual server once that works again. These lookups always go through the VPN. The dashboard shows which server is in use.
 
 ## Automatic checks
 
@@ -171,7 +203,23 @@ At your provider, create a client with the redirect URL shown under **Settings >
 - IPv4 only. The proxy handles TCP, not UDP.
 - Port forwarding only works if your VPN provider offers it.
 
+## Updates
+
+**System > Updates** looks for a new version, shows what changed and installs it. If the new version doesn't start, the old one is put back.
+Turn on **Include pre-releases** to get those too. Updates are downloaded through the VPN, and connections drop briefly.
+In Docker the page only tells you about new versions. See below for installing them.
+
+## Export and import
+
+**System > Export and import** saves your VPNs, clients, schedules, networks and single sign-on in one file, for a new container or as a backup.
+Importing replaces everything set up there. The whole file is checked first, so a bad one changes nothing. Statistics, hostnames and
+the web password aren't in it.
+
+**The file holds your VPN keys and passwords and isn't encrypted.** Keep it somewhere safe.
+
 ## Maintenance
+
+### Proxmox
 
 Inside the container:
 
@@ -189,9 +237,21 @@ On the Proxmox host:
 Updates keep your settings. Connections drop briefly. Updating from the host also works while the VPN is down, but then
 leaves out Node.js and packages. Debian security updates install by themselves while the VPN is connected.
 
-**Updating from the first version:** every device is blocked until you make it a client. The page moves to HTTPS.
+
+### Docker
+
+On the Docker host, in the folder with `compose.yaml`:
+
+    docker compose pull && docker compose up -d         # install the newest version. Settings are kept
+    docker compose exec cmdvpn vpngw-password           # set a new web password
+    docker compose exec cmdvpn vpngw-unlock IP-or-name  # remove a client, if you locked your own device out
+    docker compose logs -n 50                           # logs
+
+Settings and statistics are in the volumes `settings` and `web`. `docker compose down -v` deletes them.
 
 ## Inside the container
+
+In Proxmox these are systemd services. In Docker, `docker/start.sh` runs them, and `vpngw-testlink` and `vpngw-updater` are part of it.
 
 | Service | User | Job |
 |---|---|---|
@@ -202,14 +262,20 @@ leaves out Node.js and packages. Debian security updates install by themselves w
 | vpngw-ovpn | vpngw-ovpn | Runs OpenVPN |
 | vpngw-test | vpngw-test | Simulated client for the leak tests |
 | vpngw-names | vpngw-names | Counts the hostnames clients look up. Only listens |
+| vpngw-updater | root | Looks for or installs an update when the web page asks, then exits |
 | vpngw-testlink | root | Connects the simulated client to the gateway each time vpngw-test starts, then exits |
 
 ## Development
 
     bash test/run.sh      # run the tests
+    bash test/real/run.sh # test real gateways, firewalls and tunnels in Docker. See CONTRIBUTING.md
     node test/demo.js     # show the page with made-up data, at https://localhost:8123
 
 The web page's source is in `web/`, and its built files are in `app/ui`. After changing the source, build it and commit both.
 This needs Node.js and npm on your own computer. The gateway itself uses no npm packages.
 
     cd web && npm ci && npm run build
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

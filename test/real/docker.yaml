@@ -1,0 +1,8 @@
+# On top of compose.yaml: the same rights and settings, but world.js plugs in the network.
+services:
+  cmdvpn:
+    image: cmdvpn-docker-test:ci
+    container_name: !reset null
+    environment: { GATEWAY: docker }
+    networks: !reset null
+    network_mode: none
