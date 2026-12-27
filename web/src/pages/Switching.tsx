@@ -17,7 +17,29 @@ export function AtTime({ value, onChange, error }: { value: string; onChange: (v
 }
 
 const MODES = [{ value: 'stable', label: 'Once it has kept working for a while' }, { value: 'daily', label: 'Once a day, at a set or quiet time' }, { value: 'off', label: 'Never. Stay on the VPN that works' }];
-export function Switching() {
+/** For "Best connection": when another VPN is worth a switch. */
+function ToFaster() {
+  const s = useStatus().settings;
+  const f = useForm<{ slower: Num; delay: Num; manual: boolean }>({ slower: s.speed.slower, delay: s.speed.delay, manual: s.failback.manual }, { slower: (d) => between(d.slower, 10, 90, 'The speed difference'), delay: (d) => between(d.delay, 0, 1440, 'The delay') });
+  useUnsaved(f.dirty);
+  const num = (k: 'slower' | 'delay') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
+  return (
+    <Card withBorder>
+      <Stack gap="sm" maw={716}>
+        <Text size="sm" c="dimmed">A VPN that works is only left when another one is clearly faster in two speed tests. The switch blocks clients for a few seconds.{s.speed.mode === 'off' && ' Automatic speed tests are off, so this only happens after tests you start.'}</Text>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <NumberInput {...info('Switch if slower by', about.slower)} suffix=" %" min={10} max={90} {...num('slower')} />
+          <NumberInput {...info('Test again after', about.delay)} suffix=" minutes" min={0} max={1440} {...num('delay')} />
+        </SimpleGrid>
+        <Switch label="Also leave a VPN I picked with Use now" checked={f.d.manual} onChange={(e) => f.set({ manual: e.currentTarget.checked })} />
+      </Stack>
+      <SaveBar f={f} save={(d) => saveSettings((): Partial<Settings> => ({ speed: { ...s.speed, slower: Number(d.slower), delay: Number(d.delay) }, failback: { ...s.failback, manual: d.manual } }))} />
+    </Card>
+  );
+}
+export const Switching = () => (useStatus().settings.order === 'best' ? <ToFaster /> : <BackUp />);
+
+function BackUp() {
   const s = useStatus().settings, b = s.failback;
   const f = useForm<{ mode: string; after: Num; every: Num; at: string; wait: Num; to: string; manual: boolean }>(b, {
     after: (d) => between(d.after, 0, 1440, 'The minutes it must work'), every: (d) => between(d.every, 1, 240, 'Minutes between tries'), wait: (d) => between(d.wait, 0, 24, 'Hours to wait for a quiet moment'),

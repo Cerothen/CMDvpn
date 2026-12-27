@@ -43,6 +43,10 @@ for u in net web socks ovpn test names; do
   id "vpngw-$u" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "vpngw-$u"
 done
 usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names vpngw-net
+# May read the key that the saved VPNs and sign-in secrets are encrypted with.
+getent group vpngw-key >/dev/null || groupadd --system vpngw-key
+usermod -aG vpngw-key vpngw-net
+usermod -aG vpngw-key vpngw-web
 # <<< users
 install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
 install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web
@@ -93,11 +97,22 @@ ExecStart=-/usr/sbin/sysctl -qw net.ipv6.conf.all.disable_ipv6=1
 [Install]
 WantedBy=sysinit.target
 U
+# Makes the key if it is gone, so the gateway still starts. The VPNs then have to be added again.
+unit vpngw-key <<'U'
+[Unit]
+Description=VPN gateway: key for saved secrets
+Before=vpngw-net.service vpngw-web.service
+ConditionPathExists=!/etc/vpngw-key/secrets.key
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'install -d -m 750 -g vpngw-key /etc/vpngw-key && umask 027 && openssl rand -hex 32 > /etc/vpngw-key/secrets.key && chgrp vpngw-key /etc/vpngw-key/secrets.key'
+U
 unit vpngw-net <<U
 [Unit]
 Description=VPN gateway controller (tunnel, routes, firewall)
 Requires=vpngw-lockdown.service
-After=vpngw-lockdown.service network.target
+Wants=vpngw-key.service
+After=vpngw-lockdown.service vpngw-key.service network.target
 [Service]
 User=vpngw-net
 # In case something outside replaced the file while the container was off. Without this no VPN could connect.
@@ -114,7 +129,8 @@ U
 unit vpngw-web <<U
 [Unit]
 Description=VPN gateway web page
-After=vpngw-net.service
+Wants=vpngw-key.service
+After=vpngw-net.service vpngw-key.service
 [Service]
 User=vpngw-web
 ExecStart=$NODE /opt/vpngw/app/web.js
@@ -289,6 +305,11 @@ chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-unlock /usr/local
 ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update
 
 # >>> settings
+# The key for secrets in the settings files. Never replaced: without it they can't be read any more.
+install -d -m 750 -o root -g vpngw-key /etc/vpngw-key
+[ -s /etc/vpngw-key/secrets.key ] || openssl rand -hex 32 > /etc/vpngw-key/secrets.key
+chown root:vpngw-key /etc/vpngw-key/secrets.key
+chmod 640 /etc/vpngw-key/secrets.key
 # First-run settings.
 if [ ! -f /etc/vpngw/config.json ]; then
   $NODE - <<'J'

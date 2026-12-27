@@ -39,7 +39,7 @@ const hours = (list: number[]) => list.map((n, h) => ({ label: `${h}`, title: `$
 const Figure = ({ label, value, sub }: { label: string; value: ReactNode; sub: string }) => <Card withBorder><Text size="sm" c="dimmed">{label}</Text><Text fz={26} fw={600} ff="heading" lh={1.3}>{value}</Text><Text size="xs" c="dimmed">{sub}</Text></Card>;
 const Section = ({ title, text, children }: { title: string; text?: string; children: ReactNode }) => <Card withBorder><Title order={5}>{title}</Title>{text && <Text size="sm" c="dimmed">{text}</Text>}<div style={{ marginTop: 'var(--mantine-spacing-sm)' }}>{children}</div></Card>;
 
-const WHY: Record<string, string> = { start: 'First that worked', retry: 'Worked again', manual: 'Picked by you', failover: 'The one before it failed', failback: 'Switched back up the list', faster: 'Faster than the other', changed: 'Its settings changed', test: 'Leak test' };
+const WHY: Record<string, string> = { start: 'Best that worked', retry: 'Worked again', manual: 'Picked by you', failover: 'The one before it failed', failback: 'Switched back up the list', faster: 'Clearly faster', changed: 'Its settings changed', test: 'Leak test' };
 const END: Record<string, string> = { '': 'Still in use', switched: 'Switched', dropped: 'Dropped', off: 'Switched off', failed: 'Failed', test: 'Leak test', restart: 'Gateway restarted' };
 function Sessions({ list, one }: { list: Session[]; one?: boolean }) {
   const names = useNames();

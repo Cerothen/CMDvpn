@@ -5,7 +5,11 @@ const http = require('http'), https = require('https'), fs = require('fs'), path
 const DIR = process.env.WEB_DIR || '/etc/vpngw-web', SOCK = process.env.VPNGW_SOCK || '/run/vpngw/control.sock';
 const PORT = Number(process.env.WEB_PORT || 443), HTTP = Number(process.env.WEB_HTTP_PORT || 80), HOST = process.env.WEB_HOST || '0.0.0.0';
 const AUTH = path.join(DIR, 'auth.json'), OIDC = path.join(DIR, 'oidc.json'), oidc = require('./oidc');
-const oidcCfg = () => { try { return JSON.parse(fs.readFileSync(OIDC, 'utf8')); } catch { return null; } };
+const safe = require('./vault').vault(), putOidc = c => fs.writeFileSync(OIDC, JSON.stringify({ ...c, secret: safe.hide(c.secret) }), { mode: 0o600 });
+const oidcCfg = () => {
+  let c; try { c = JSON.parse(fs.readFileSync(OIDC, 'utf8')); } catch { return null; }
+  try { return { ...c, secret: safe.show(c.secret) }; } catch { return { ...c, secret: '', enabled: false }; } // the key file was replaced: sign in with the password and enter the secret again
+};
 const print = c => crypto.createHash('sha256').update(JSON.stringify(c)).digest('hex'); // OIDC sessions end when its settings change
 const flows = new Map();
 const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(pw, salt, 32).toString('hex')}`;
@@ -56,11 +60,11 @@ function checkOidc(b, old = {}) {
 }
 async function saveOidc(b) {
   const old = oidcCfg() || {};
-  if (!b.enabled) { if (old.issuer) fs.writeFileSync(OIDC, JSON.stringify({ ...old, enabled: false }), { mode: 0o600 }); await tell({ on: false }); return {}; }
+  if (!b.enabled) { if (old.issuer) putOidc({ ...old, enabled: false }); await tell({ on: false }); return {}; }
   const c = checkOidc(b, old);
   await tell({ on: true, ip: c.ip, port: Number(new URL(c.issuer).port || 443) });
   try { await oidc.discover(c); } catch (e) { await tell(old.enabled ? { on: true, ip: old.ip, port: Number(new URL(old.issuer).port || 443) } : { on: false }); throw e; }
-  fs.writeFileSync(OIDC, JSON.stringify(c), { mode: 0o600 }); return {};
+  putOidc(c); return {};
 }
 const tell = async o => { const r = await ask('webAccess', JSON.stringify(o)); if (r.code !== 200) throw bad('ip', r.body.error); };
 // The built interface (source in web/): read once at start and sent from memory, so a request can never name a file.

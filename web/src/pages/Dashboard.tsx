@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { api, refresh, useStatus, type Status } from '../app/api';
 import { ago, plural, size, time } from '../app/format';
-import { backText, StateBadge, stateText } from '../app/state';
+import { backText, StateBadge, spareText, stateText } from '../app/state';
 import { useEditor } from '../kit/EditorStack';
 import { act } from '../kit/form';
 import { Line } from '../kit/parts';
@@ -73,6 +73,7 @@ export function Dashboard() {
           <Stack gap={6}>
             <Line label="Public IP">{s.publicIp ? `${s.publicIp}${s.country ? ` (${s.country})` : ''}` : 'None'}</Line>
             <Line label="Connected">{s.state === 'connected' ? ago(s.since) : 'No'}</Line>
+            {s.spare && <Line label="Hot spare">{spareText(s.spare)}</Line>}
             <Line label="DNS lookups go to">{s.dns.upstream || 'Nowhere, they are blocked'}</Line>
           </Stack>
           <Stack gap={6}>

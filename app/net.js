@@ -2,7 +2,7 @@
 // Controller: owns the tunnel, routes, firewall and saved VPNs. It has no network listener of its own;
 // the web service talks to it over a Unix socket. Runs as vpngw-net with only CAP_NET_ADMIN.
 const http = require('http'), fs = require('fs'), path = require('path'), net = require('net'), crypto = require('crypto');
-const L = require('./lib'), checks = require('./checks'), { hashLogin } = require('./socks'), { createStats, nextAt } = require('./stats'), { TEST } = L;
+const L = require('./lib'), checks = require('./checks'), { hashLogin } = require('./socks'), { createStats, nextAt } = require('./stats'), { vault } = require('./vault'), { TEST } = L;
 const MOCK = process.env.VPNGW_MOCK === '1', sys = MOCK ? require('../test/mock') : require('./real');
 const DIR = process.env.VPNGW_DIR || '/etc/vpngw', RUN = process.env.VPNGW_RUN || '/run/vpngw';
 const SOCKS_STATS = process.env.SOCKS_STATS || '/run/vpngw-socks/stats.json', OVPN_STATUS = process.env.OVPN_STATUS || '/run/vpngw-ovpn/status.json';
@@ -32,6 +32,12 @@ let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], en
   // wait: hours to hold out for a quiet moment. to: any or first. manual: also leave a VPN that was picked by hand.
   failback: {}, stats: {},
   ...JSON.parse(fs.readFileSync(CFG, 'utf8')) };
+const safe = vault(), SECRETS = ['text', 'user', 'pass']; // of each VPN. They are only encrypted in the file
+const each = (list, fn) => list.map(p => ({ ...p, ...Object.fromEntries(SECRETS.filter(k => p[k]).map(k => [k, fn(p[k])])) }));
+try { cfg.profiles = each(cfg.profiles, safe.show); } catch {
+  fs.copyFileSync(CFG, CFG + '.unreadable'); cfg.profiles = []; // another key file may still open it
+  log(`The saved VPNs can't be read, because the key file is missing or was replaced. Add them again, or put the old key file back. They are kept in ${CFG}.unreadable`);
+}
 { // choices that are not in the file yet
   const c = cfg;
   c.speed = { mode: 'daily', at: '', every: 6, slower: 30, delay: 30, ...c.speed };
@@ -91,7 +97,7 @@ function countNames() {
   }
 }
 const writeNames = () => put(path.join(RUN, 'names.json'), JSON.stringify({ on: cfg.stats.names }), 'vpngw-names');
-const save = () => put(CFG, JSON.stringify(cfg, null, 1));
+const save = () => put(CFG, JSON.stringify({ ...cfg, profiles: each(cfg.profiles, safe.hide) }, null, 1));
 
 // ---- state
 const st = { state: 'stopped', since: Date.now(), error: '', current: '', publicIp: '', country: '', resolver: '', leaked: 0 };
@@ -348,15 +354,20 @@ function writeSocks() {
 let chain = Promise.resolve(), busy = 0;
 const lock = fn => { busy++; const p = chain.then(fn); chain = p.catch(() => {}).finally(() => { busy--; }); return p; };
 const later = fn => { lock(fn).catch(e => { setState({ state: 'down' }); st.error = e.message; log(e.message); }); return {}; };
-const timer = setInterval(() => { if (busy) return; lock(async () => {
+let tick = 0;
+const timer = setInterval(() => { const ready = spare && spare.ready; if (busy || (++tick % 2 && !ready)) return; lock(async () => {
   await harvest();
   if (!cfg.enabled || !usable().length) return;
   if (live && st.state === 'connected') {
     if (!sys.iface('vpn0')) return dropped('the tunnel closed');
-    if (!await sys.healthy()) { if (++fails >= (spare && spare.ready ? 2 : 3)) { fails = 0; return dropped('it stopped passing traffic'); } return; }
+    if (ready) { // with a hot spare that works, giving up sooner costs little
+      for (let i = 0; i < 3; i++) if (await sys.healthySoon()) { fails = 0; return checkDns(); }
+      if (spare && spare.ready && await sys.viaIp('vpn2')) { fails = 0; return dropped('it stopped passing traffic'); }
+    }
+    if (!await sys.healthy()) { if (++fails >= 3) { fails = 0; return dropped('it stopped passing traffic'); } return; }
     fails = 0; return checkDns();
   } else if (Date.now() >= retryAt) { log('Trying again'); return connect(0, 'retry'); }
-}).catch(e => log(e.message)); }, 5 * sys.second);
+}).catch(e => log(e.message)); }, 2.5 * sys.second);
 
 // Another server through the same VPN comes first, because that cuts nobody off. Only when none answers is the VPN given up.
 async function checkDns() {
@@ -607,7 +618,7 @@ const planner = setInterval(() => {
   if (nextSpeed && Date.now() >= nextSpeed || cfg.speed.mode !== 'off' && soon && Date.now() >= soon || pending && Date.now() >= pending.at) return void speedCheck(true).catch(e => log(e.message));
   sparing = true; spareCheck().catch(e => log(e.message)).finally(() => { sparing = false; });
   failbackCheck().catch(e => log(e.message));
-}, 5 * sys.second);
+}, sys.second);
 
 // ---- leak tests
 async function withTester(fn) {

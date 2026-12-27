@@ -1,6 +1,6 @@
 'use strict';
 const test = require('node:test'), A = require('node:assert'), net = require('net'), fs = require('fs'), path = require('path'), https = require('https'), crypto = require('crypto');
-const L = require('../app/lib'), { createSocks, hashLogin, runner } = require('../app/socks'), ovpn = require('../app/ovpn'), oidc = require('../app/oidc'), nft = require('./nft'), U = require('./util');
+const L = require('../app/lib'), { createSocks, hashLogin, runner } = require('../app/socks'), ovpn = require('../app/ovpn'), oidc = require('../app/oidc'), nft = require('./nft'), U = require('./util'), { vault } = require('../app/vault');
 const wait = ms => new Promise(r => setTimeout(r, ms)), listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)));
 const OV = `client\ndev tun\nproto udp\nremote us.example.com 1194\nauth-user-pass\ncipher AES-256-GCM\nup /tmp/evil.sh\nplugin /tmp/x.so\nscript-security 3\n<ca>\nCERT\n</ca>\n<connection>\nremote evil 1\n</connection>\n`;
 
@@ -218,11 +218,17 @@ test('Editing: a VPN can be renamed, replaced and reordered, and errors name the
   r = await c.call('editProfile', { id: nl, name: 'Geneva', text: U.wg('ch.example.com') }); A.equal(r.reconnecting, true); await c.until(x => x.publicIp === '198.51.100.88' && !x.busy, 'new file in use');
   r = await c.call('editProfile', { id: ch, name: 'US', text: OV, user: 'me' }); A.deepEqual([r.code, r.field], [400, 'pass']); r = await c.call('editProfile', { id: ch, name: 'US', text: OV, user: 'me', pass: 'secret-word' }); A.equal(r.reconnecting, false, 'not the one in use');
   s = await c.call('status'); A.deepEqual([s.profiles[0].type, s.profiles[0].user, s.profiles[0].needsAuth], ['openvpn', 'me', true]); A.ok(!s.text.includes('secret-word')); A.equal((await c.call('editProfile', { id: ch, name: 'US 2' })).code, 200, 'the password is kept');
-  A.equal(JSON.parse(fs.readFileSync(path.join(d, 'config.json'), 'utf8')).profiles[0].pass, 'secret-word');
+  const saved = fs.readFileSync(path.join(d, 'config.json'), 'utf8'), p = JSON.parse(saved).profiles[0], safe = vault(path.join(d, 'secrets.key')); A.equal(safe.show(p.pass), 'secret-word'); for (const x of ['secret-word', 'CERT', 'PrivateKey', U.K]) A.ok(!saved.includes(x), 'only encrypted in the file');
   const field = async (n, b) => (await c.call(n, b)).field; A.equal(await field('editProfile', { id: nl, name: '' }), 'name'); A.equal(await field('addProfile', { text: 'x' }), 'text'); A.equal(await field('addClient', { name: 'a', ip: '8.8.8.8' }), 'ip'); A.equal(await field('addClient', { name: 'a', mac: 'x' }), 'mac'); A.equal(await field('addClient', { name: 'a', pass: 'x' }), 'pass');
   A.equal(await field('settings', { ...SET, lanNets: ['8.8.8.0/24'] }), 'lanNets'); A.equal(await field('settings', { ...SET, speed: { ...SET.speed, slower: 5 } }), 'slower'); A.equal(await field('password', { current: 'no' }), 'current'); A.equal(await field('oidcSave', { enabled: true, issuer: 'http://x' }), 'issuer');
   // a corrected VPN is tried at once, not after the waiting time
   flag('dead-203.0.113.10'); await c.until(x => x.state === 'down', 'down'); A.equal((await c.call('editProfile', { id: nl, name: 'NL', text: U.wg('nl.example.com') })).reconnecting, true); await c.until(x => x.publicIp === '198.51.100.24', 'connected with the corrected file'); noLeaks(d);
+});
+test('Saved secrets: survive a restart, and a lost key loses the VPNs but not the gateway', async t => {
+  const f = path.join(U.temp(), 'k'); fs.writeFileSync(f, '12'.repeat(32)); const v = vault(f), x = v.hide('ü secret'); A.equal(v.show(x), 'ü secret'); A.notEqual(x, v.hide('ü secret')); A.equal(v.hide(''), ''); A.equal(v.show('plain'), 'plain'); A.throws(() => v.show(x.slice(0, -4) + (x.endsWith('AAA=') ? 'BBB=' : 'AAA=')));
+  const { d, c, ps } = await boot(t); await c.call('login', { password: 'demo-password' }); await add(c, 'nl'); await c.on(); await c.call('addClient', { name: 'pc', ip: '192.168.70.51' }); const again = async () => { ps.forEach(p => p.kill()); await wait(600); const p = 30000 + Math.floor(Math.random() * 20000), more = U.start(d, p); ps.push(...more); t.after(() => more.forEach(q => q.kill())); const n = client(p); for (let i = 0; i < 100; i++) { if (await n.call('methods').then(() => 1, () => 0)) break; await wait(100); } await n.call('login', { password: 'demo-password' }); return n; };
+  let n = await again(); let s = await n.on(); A.equal(s.publicIp, '198.51.100.24', 'connects with the saved file');
+  fs.writeFileSync(path.join(d, 'secrets.key'), 'cd'.repeat(32)); n = await again(); s = await n.until(q => q.clients, 'started'); A.equal(s.profiles.length, 0); A.equal(s.clients.length, 1); A.ok(s.events.some(e => /key file/.test(e.m))); A.ok(fs.existsSync(path.join(d, 'config.json.unreadable'))); noLeaks(d);
 });
 test('System: says what is wrong, what it affects and how to fix it', async t => {
   const { judge } = require('../app/checks'), mock = (process.env.VPNGW_DIR = U.temp(), require('./mock')), f = await mock.facts(), one = (x, o, name) => judge({ ...f, ...x }, o).find(r => r.name === name);
@@ -363,7 +369,7 @@ test('Updates: the page can only ask for the newest release, and shows what the 
   put({ pre: true, step: 'install', started: Date.now() + 5, running: true, lines: ['Updating'] }); A.equal((await c.call('updateCheck')).code, 400, 'one at a time'); put({ pre: true, step: 'install', started: Date.now(), at: Date.now(), running: false, error: 'The download does not match', lines: [] }); A.match((await c.call('updates')).error, /match/);
 });
 test('Export and import: moves everything to another gateway, and a bad file changes nothing', async t => {
-  const a = await boot(t), b = await boot(t); for (const x of [a, b]) await x.c.call('login', { password: 'demo-password' }); const conf = x => JSON.parse(fs.readFileSync(path.join(x.d, 'config.json'), 'utf8'));
+  const a = await boot(t), b = await boot(t); for (const x of [a, b]) await x.c.call('login', { password: 'demo-password' }); const conf = x => { const o = JSON.parse(fs.readFileSync(path.join(x.d, 'config.json'), 'utf8')), safe = vault(path.join(x.d, 'secrets.key')); for (const p of o.profiles) for (const k of ['text', 'user', 'pass']) p[k] = safe.show(p[k]); return o; };
   await add(a.c, 'nl', 'ch'); await a.c.on(); await a.c.call('settings', { ...SET, dns: '9.9.9.9' }); await a.c.on(); const qb = await a.c.call('addClient', { name: 'qb', ip: '192.168.70.51', mac: M(51) }); A.equal(qb.code, 200); await a.c.call('addClient', { name: 'Proxy only' });
   const id = (await a.c.call('status')).clients[0].id; A.equal((await a.c.call('forward', { proto: 'tcp', port: 6881, client: id })).code, 200);
   for (const n of ['exportSettings', 'importSettings']) A.equal((await a.c.call(n)).code, 404, 'only with the password'); let r = await a.c.call('export', { password: 'no' }); A.deepEqual([r.code, r.field], [400, 'password']); r = await a.c.call('export', { password: 'demo-password' }); A.equal(r.code, 200); const file = JSON.parse(r.text); A.ok(r.text.includes(U.K)); A.doesNotMatch(r.text, /"password":|scrypt/);

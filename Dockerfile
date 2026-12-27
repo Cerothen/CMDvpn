@@ -15,6 +15,6 @@ ARG VERSION=dev
 RUN printf "module.exports = '%s';\n" "$VERSION" > /opt/vpngw/app/version.js && chmod -R go+rX,go-w /opt/vpngw
 LABEL org.opencontainers.image.source=https://github.com/Cerothen/CMDvpn org.opencontainers.image.licenses=Apache-2.0
 ENV VPNGW_DOCKER=1 VPNGW_SYSCTL=/run/sysctl
-VOLUME ["/etc/vpngw", "/etc/vpngw-web"]
+VOLUME ["/etc/vpngw", "/etc/vpngw-web", "/etc/vpngw-key"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s CMD curl -fs -o /dev/null http://127.0.0.1/health
 CMD ["bash", "/opt/vpngw/start.sh"]

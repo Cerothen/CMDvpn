@@ -24,6 +24,7 @@ services:
     volumes:
       - settings:/etc/vpngw
       - web:/etc/vpngw-web
+      - key:/etc/vpngw-key # encrypts the VPN keys and passwords in the settings. They can't be read without it
       # Docker makes /proc/sys read-only. This lets the gateway change its own network settings, and not the host's.
       - /proc/sys/net/ipv4:/run/sysctl
     devices:
@@ -62,3 +63,4 @@ networks:
 volumes:
   settings:
   web:
+  key:

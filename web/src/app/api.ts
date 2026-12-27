@@ -11,13 +11,14 @@ export interface Unknown { ip: string; mac: string; last: number; clash: string;
 export interface Check { name: string; ok: boolean; leak?: boolean; skipped?: boolean; detail: string }
 export interface TestResult { title: string; ok: boolean; checks: Check[] }
 export interface Forward { proto: 'tcp' | 'udp'; port: number; toPort: number; client: string; name: string }
-export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; autoApprove: boolean; socks: { enabled: boolean; port: number }; speed: { mode: string; /** Blank: the quietest hour. */ at: string; every: number; auto: boolean; slower: number; delay: number }; leakEvery: number; leakWatch: number;
+export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; autoApprove: boolean; socks: { enabled: boolean; port: number }; /** best: by speed tests and drops. mine: the list. */ order: 'best' | 'mine'; spare: boolean; speed: { mode: string; /** Blank: the quietest hour. */ at: string; every: number; slower: number; delay: number }; leakEvery: number; leakWatch: number;
   failback: { mode: string; after: number; every: number; at: string; wait: number; to: string; manual: boolean }; stats: { names: boolean; keepNames: number; keep: number }; timezone: string }
 export interface Status {
   state: State; since: number; error: string; current: string; publicIp: string; country: string; leaked: number; rx: number; tx: number; retryAt: number; enabled: boolean; busy: boolean;
   events: { t: number; m: string }[]; tests: { running: boolean; step: string; list: TestResult[]; at: number }; histAt: number; totalsSince: number;
   lastLeak: { t: number; ok: boolean; leak: boolean } | null; speed: { running: string; next: number; pending: { name: string; at: number } | null };
-  failback: { name: string; state: 'faster' | 'manual' | 'quiet' | 'daily' | 'steady' | 'waiting'; at: number } | null; watch: { t: number; ok: boolean; leak: boolean; checks: Check[] }; quietHour: string;
+  /** Null while it is switched off. */ spare: { id: string; name: string; state: 'ready' | 'connecting' | 'none'; error: string } | null; /** The VPNs that are switched on, best first. */ ranking: { id: string; mbps: number; drops: number; failing: boolean }[];
+  failback: { name: string; state: 'picked' | 'manual' | 'quiet' | 'daily' | 'steady' | 'waiting'; at: number } | null; watch: { t: number; ok: boolean; leak: boolean; checks: Check[] }; quietHour: string;
   lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[];
   dns: { listen: string; upstream: string; source: string; silent: string; seenAs: string; bootstrap: string[]; needed: boolean }; forwards: Forward[]; settings: Settings;
 }

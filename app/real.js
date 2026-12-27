@@ -9,8 +9,9 @@ exports.second = 1000;
 exports.iface = n => fs.existsSync(`/sys/class/net/${n}`);
 exports.bytes = n => { const g = f => Number(fs.readFileSync(`/sys/class/net/${n}/statistics/${f}`, 'utf8')); try { return { rx: g('rx_bytes'), tx: g('tx_bytes') }; } catch { return { rx: 0, tx: 0 }; } };
 // Healthy means a real connection through the tunnel works. Two addresses, so one outage elsewhere is not our outage.
-const tcp = host => new Promise(ok => { const s = net.connect({ host, port: 443 }); const end = v => { s.destroy(); ok(v); }; s.on('connect', () => end(true)); s.on('error', () => end(false)); setTimeout(() => end(false), 3000); });
+const tcp = (host, ms = 3000) => new Promise(ok => { const s = net.connect({ host, port: 443 }); const end = v => { s.destroy(); ok(v); }; s.on('connect', () => end(true)); s.on('error', () => end(false)); setTimeout(() => end(false), ms); });
 exports.healthy = async () => (await tcp('1.1.1.1')) || (await tcp('9.9.9.9'));
+exports.healthySoon = () => Promise.any(['1.1.1.1', '9.9.9.9'].map(async h => { if (!await tcp(h, 1500)) throw new Error('silent'); })).then(() => true, () => false);
 exports.publicIp = () => new Promise((ok, no) => {
   const r = https.get('https://1.1.1.1/cdn-cgi/trace', { timeout: 6000, agent: false }, res => {
     let b = ''; res.on('data', d => { b += d; if (b.length > 4096) r.destroy(); });

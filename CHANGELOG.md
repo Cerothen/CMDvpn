@@ -5,7 +5,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
-## v2026.12.27.1536
+## v2026.12.27.1608
 
 The first release. CMDvpn sends the devices you choose through a VPN, and blocks them whenever the VPN is down.
 
@@ -15,11 +15,13 @@ The first release. CMDvpn sends the devices you choose through a VPN, and blocks
 - `update` in the container, or **System > Updates** in the web page, installs newer versions. If one doesn't start, the old one is put back.
 
 ### Gateway
-- WireGuard and OpenVPN, any number of them, with failover down the list and a way back up once the higher VPN works again.
+- WireGuard and OpenVPN, any number of them, with failover. "Best connection" ranks them by speed and drops. "My order" follows your list.
+- An optional hot spare: the next VPN stays connected and takes over within seconds.
 - A kill switch, a second independent block behind it, and a leak watch that checks both every 5 minutes.
-- Devices use it as their network gateway or through the SOCKS5 proxy. Only devices you approve get in, or new ones can be approved automatically (off by default).
+- Devices use it as their network gateway or through the SOCKS5 proxy. Only devices you approve get in. New ones can be approved automatically, which is off by default.
 - Leak tests on demand and every day, and a daily speed test of each VPN.
 - DNS is part of a VPN's health.
+- Saved VPN files and logins are encrypted, with a key file in a folder of its own.
 
 ### Web page
 - New interface with light and dark themes, for computers and phones.

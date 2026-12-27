@@ -11,12 +11,14 @@ export const StateBadge = ({ s, size = 'sm' }: { s: Status; size?: string }) => 
 export function backText(b: NonNullable<Status['failback']>) {
   const at = b.at > Date.now() ? time(b.at) : 'shortly';
   if (b.state === 'manual') return `It stays here because you picked it, although "${b.name}" is higher in the list.`;
-  if (b.state === 'faster') return `It stays here because "${b.name}" was much slower.`;
+  if (b.state === 'picked') return 'It stays here because you picked it.';
   if (b.state === 'quiet') return `"${b.name}" works again. It switches back at a quiet moment${b.at > Date.now() ? `, or at the latest: ${at}` : ''}.`;
   if (b.state === 'daily') return `It tries to go back to "${b.name}": ${at}.`;
   if (b.state === 'steady') return `"${b.name}" works again. If that lasts, it switches back: ${at}.`;
   return `"${b.name}" doesn't work yet. It is tried again: ${at}.`;
 }
+
+export const spareText = (x: NonNullable<Status['spare']>) => x.state === 'ready' ? `${x.name}, ready` : x.state === 'connecting' ? `${x.name}, connecting` : 'None';
 
 /** What the state means for the devices behind the gateway. */
 export function stateText(s: Status) {

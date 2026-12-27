@@ -10,7 +10,7 @@ const works = () => !!tun.vpn0 && !flag('dead-' + tun.vpn0);
 exports.second = Number(process.env.MOCK_SECOND || 20);
 exports.iface = n => n === TEST.dev || n in tun;
 exports.bytes = () => ({ rx: 734003200, tx: 52428800 });
-exports.healthy = async () => works();
+exports.healthy = exports.healthySoon = async () => works();
 exports.publicIp = async () => { if (!works()) throw new Error('timeout'); return { ip: exit(), loc: 'NL' }; };
 const answers = (h, s) => works() && ['example.com', 'cloudflare.com'].includes(h) && !flag('dns-dead') && !flag('dns-' + s[0]) ? ['192.0.2.1'] : [];
 exports.resolver = servers => ({ cancel() { fs.appendFileSync(path.join(D, 'calls'), 'lookups cancelled\n'); }, resolve4: async h => ({ 'nl.example.com': ['203.0.113.9'], 'ch.example.com': ['203.0.113.10'], 'us.example.com': ['203.0.113.11'], 'speed.cloudflare.com': ['192.0.2.50'] })[h] || answers(h, servers), resolve: async () => { if (!works()) throw new Error('x'); return [[exit()]]; } });

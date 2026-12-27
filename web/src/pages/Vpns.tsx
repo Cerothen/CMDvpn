@@ -1,17 +1,18 @@
-import { ActionIcon, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SegmentedControl, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { IconArrowDown, IconArrowUp, IconDotsVertical, IconFileUpload, IconGripVertical, IconPlus } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { api, refresh, useStatus, type Vpn } from '../app/api';
-import { ago, duration, size } from '../app/format';
-import { backText } from '../app/state';
+import { api, refresh, useStatus, type Settings, type Status, type Vpn } from '../app/api';
+import { ago, duration, plural, size } from '../app/format';
+import { backText, spareText } from '../app/state';
 import { useConfirm } from '../kit/Confirm';
 import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../kit/EditorStack';
 import { act, failed, saved, useForm } from '../kit/form';
-import { info, Two } from '../kit/parts';
+import { Info, info, Two } from '../kit/parts';
 import { about } from '../text';
+import { saveSettings } from './Settings';
 
 const KIND = { wireguard: 'WireGuard', openvpn: 'OpenVPN' };
 const wantsLogin = (text: string) => /^\s*auth-user-pass/m.test(text);
@@ -85,28 +86,34 @@ function Result({ v, connected }: { v: Vpn; connected: boolean }) {
   return <Badge variant="light" tt="none" color={v.result ? 'blue' : 'gray'}>{v.result ? 'Ready' : 'Not tried yet'}</Badge>;
 }
 
-function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; move: (from: number, to: number) => void; connected: boolean }) {
-  const drag = useSortable({ id: v.id }), editor = useEditor(), remove = useRemove(), s = useStatus();
-  const speed = v.speed;
+/** What moved a VPN down while the gateway chooses. Its speed is shown beside it. */
+function reason(r?: Status['ranking'][number]) {
+  if (!r) return '';
+  return [r.failing ? 'Failed recently' : r.mbps ? '' : 'Not tested yet', r.drops ? `Dropped ${plural(r.drops, 'time')} this week` : ''].filter(Boolean).join('. ');
+}
+
+function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; /** Left out when the gateway chooses the order. */ move?: (from: number, to: number) => void; connected: boolean }) {
+  const drag = useSortable({ id: v.id, disabled: !move }), editor = useEditor(), remove = useRemove(), s = useStatus();
+  const speed = v.speed, rank = s.ranking.find((r) => r.id === v.id), why = reason(rank), usual = move ? speed?.usual : rank?.mbps;
   const turn = (on: boolean) => act(async () => { await api('enableProfile', { id: v.id, on }); await refresh(); });
   return (
     <Card ref={drag.setNodeRef} withBorder padding="sm" style={{ transform: CSS.Translate.toString(drag.transform), transition: drag.transition, zIndex: drag.isDragging ? 1 : undefined, position: 'relative', opacity: drag.isDragging ? .8 : 1 }}>
       <Group gap="sm" justify="space-between">
         <Group gap="xs" wrap="nowrap" style={{ flex: '1 1 260px', minWidth: 0 }}>
-          <ActionIcon variant="subtle" color="gray" {...drag.attributes} {...drag.listeners} ref={drag.setActivatorNodeRef} aria-label={`Drag ${v.name} to another place`} style={{ cursor: 'grab', touchAction: 'none' }}><IconGripVertical size={16} /></ActionIcon>
+          {move && <ActionIcon variant="subtle" color="gray" {...drag.attributes} {...drag.listeners} ref={drag.setActivatorNodeRef} aria-label={`Drag ${v.name} to another place`} style={{ cursor: 'grab', touchAction: 'none' }}><IconGripVertical size={16} /></ActionIcon>}
           <Text size="sm" c="dimmed" w={18} ta="right">{i + 1}</Text>
           <Switch checked={v.enabled} disabled={s.tests.running} aria-label={`Use ${v.name}`} title={v.enabled ? 'Switch off. It keeps its place in the list' : 'Switch on'} onChange={(e) => void turn(e.currentTarget.checked)} />
-          <div style={{ minWidth: 0, opacity: v.enabled ? 1 : .6 }}><Text fw={600} truncate>{v.name}</Text><Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{KIND[v.type]}, {v.server}</Text></div>
+          <div style={{ minWidth: 0, opacity: v.enabled ? 1 : .6 }}><Text fw={600} truncate>{v.name}</Text><Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{KIND[v.type]}, {v.server}</Text>{!move && why && <Text size="xs" c="dimmed">{why}</Text>}</div>
         </Group>
         <Group gap="lg" style={{ flex: '2 1 300px' }}>
-          <Box miw={96}><Result v={v} connected={connected} />{v.enabled && v.result && !v.current && <Text size="xs" c="dimmed">{ago(v.result.t)}</Text>}{v.current && v.exit && <Text size="xs" c="dimmed">{v.exit}</Text>}</Box>
-          <Box miw={110} fz="sm"><Two sub={speed?.error ? speed.error : speed?.usual ? `Usually ${speed.usual} Mbps` : speed?.ms ? `${speed.ms} ms delay` : 'No speed test yet'}>{speed?.error ? 'Speed test failed' : speed?.mbps ? `${speed.mbps} Mbps` : 'Speed unknown'}</Two></Box>
+          <Box miw={96}>{s.spare?.id === v.id && s.spare.state === 'ready' ? <Badge variant="light" tt="none" color="blue">Hot spare</Badge> : <Result v={v} connected={connected} />}{v.enabled && v.result && !v.current && <Text size="xs" c="dimmed">{ago(v.result.t)}</Text>}{v.current && v.exit && <Text size="xs" c="dimmed">{v.exit}</Text>}</Box>
+          <Box miw={110} fz="sm"><Two sub={speed?.error ? speed.error : usual ? `Usually ${usual} Mbps` : speed?.ms ? `${speed.ms} ms delay` : 'No speed test yet'}>{speed?.error ? 'Speed test failed' : speed?.mbps ? `${speed.mbps} Mbps` : 'Speed unknown'}</Two></Box>
           <Box miw={90} fz="sm"><Two sub={`${size(v.tx)} up`}>{size(v.rx)} down</Two></Box>
           <Box miw={90} fz="sm"><Two sub="in use">{duration(v.ms)}</Two></Box>
         </Group>
         <Group gap={4} wrap="nowrap" ml="auto">
-          <ActionIcon variant="subtle" disabled={!i} bg="transparent" bd="none" onClick={() => move(i, i - 1)} aria-label={`Move ${v.name} up`}><IconArrowUp size={16} /></ActionIcon>
-          <ActionIcon variant="subtle" disabled={i === n - 1} bg="transparent" bd="none" onClick={() => move(i, i + 1)} aria-label={`Move ${v.name} down`}><IconArrowDown size={16} /></ActionIcon>
+          {move && <><ActionIcon variant="subtle" disabled={!i} bg="transparent" bd="none" onClick={() => move(i, i - 1)} aria-label={`Move ${v.name} up`}><IconArrowUp size={16} /></ActionIcon>
+          <ActionIcon variant="subtle" disabled={i === n - 1} bg="transparent" bd="none" onClick={() => move(i, i + 1)} aria-label={`Move ${v.name} down`}><IconArrowDown size={16} /></ActionIcon></>}
           <Button size="compact-sm" variant="light" onClick={() => editor.open('vpn', v.id)}>Edit</Button>
           <Menu position="bottom-end">
             <Menu.Target><ActionIcon variant="subtle" aria-label={`More actions for ${v.name}`}><IconDotsVertical size={16} /></ActionIcon></Menu.Target>
@@ -122,11 +129,33 @@ function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; move:
   );
 }
 
+const ORDERS = [{ value: 'best', label: 'Best connection' }, { value: 'mine', label: 'My order' }];
+/** Which VPN to use, and whether the next one waits connected. */
+function Choice() {
+  const s = useStatus(), best = s.settings.order === 'best', set = (part: Partial<Settings>) => void act(() => saveSettings(() => part));
+  return (
+    <Card withBorder>
+      <Stack gap="sm">
+        <div>
+          <SegmentedControl aria-label="Which VPN to use" data={ORDERS} value={s.settings.order} onChange={(v) => set({ order: v as Settings['order'] })} />
+          <Text size="sm" c="dimmed" mt={6}>{best ? 'The gateway tests the speed of your VPNs and uses the best one. VPNs that keep dropping move down.' : 'Tried from top to bottom. If one stops working, the next takes over.'}{s.failback && ` ${backText(s.failback)}`}</Text>
+          {s.failback?.state === 'picked' && <Button mt="xs" size="compact-sm" variant="light" onClick={() => void act(async () => { await api('auto'); await refresh(); }, 'The gateway chooses again')}>Let the gateway choose again</Button>}
+        </div>
+        <div>
+          <Group gap={4} wrap="nowrap"><Switch label="Keep the next VPN connected (hot spare)" checked={s.settings.spare} onChange={(e) => set({ spare: e.currentTarget.checked })} /><Info text={about.spare} /></Group>
+          {s.spare && <Text size="sm" c="dimmed" mt={6}>{s.state !== 'connected' ? 'It connects once a VPN is in use.' : s.spare.state === 'none' ? s.spare.error ? `None right now. ${s.spare.error}.` : 'None right now. It needs a second VPN that works, on another server.' : `${spareText(s.spare)}.`}</Text>}
+        </div>
+      </Stack>
+    </Card>
+  );
+}
+
 export function Vpns() {
   const s = useStatus(), editor = useEditor(), [ids, setIds] = useState<string[] | null>(null);
   const known = s.profiles.map((p) => p.id).join();
   useEffect(() => setIds(null), [known]); // the gateway's own order wins as soon as it is known
-  const list = ids ? ids.flatMap((id) => s.profiles.find((p) => p.id === id) ?? []) : s.profiles;
+  const best = s.settings.order === 'best', place = (p: Vpn) => { const n = s.ranking.findIndex((r) => r.id === p.id); return n < 0 ? s.profiles.length : n; };
+  const list = best ? [...s.profiles].sort((a, b) => place(a) - place(b)) : ids ? ids.flatMap((id) => s.profiles.find((p) => p.id === id) ?? []) : s.profiles;
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 4 } }), useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const move = async (from: number, to: number) => {
     if (from < 0 || to < 0 || from === to) return;
@@ -137,11 +166,12 @@ export function Vpns() {
   const dropped = (e: DragEndEvent) => { if (e.over) void move(list.findIndex((p) => p.id === e.active.id), list.findIndex((p) => p.id === e.over!.id)); };
   return (
     <Stack>
-      <Group justify="space-between"><Text size="sm" c="dimmed">Tried from top to bottom. If one stops working, the next takes over. One that is switched off is passed over.{s.failback && <><br />{backText(s.failback)}</>}</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>New VPN</Button></Group>
+      <Choice />
+      <Group justify="space-between"><Text size="sm" c="dimmed">{best ? 'Best first. ' : ''}One that is switched off is passed over.</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>New VPN</Button></Group>
       {!list.length && <Card withBorder><Text size="sm" c="dimmed" ta="center" py="md">No VPN yet. Add a file from your VPN provider to get started.</Text></Card>}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped}>
         <SortableContext items={list.map((p) => p.id)} strategy={verticalListSortingStrategy}>
-          <Stack gap="xs">{list.map((v, i) => <Row key={v.id} v={v} i={i} n={list.length} move={(a, b) => void move(a, b)} connected={s.state === 'connected'} />)}</Stack>
+          <Stack gap="xs">{list.map((v, i) => <Row key={v.id} v={v} i={i} n={list.length} move={best ? undefined : (a, b) => void move(a, b)} connected={s.state === 'connected'} />)}</Stack>
         </SortableContext>
       </DndContext>
     </Stack>

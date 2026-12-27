@@ -22,7 +22,7 @@ export interface PageGroup { id: string; label?: string; pages: Page[] }
 export const tree: PageGroup[] = [
   { id: 'daily', pages: [
     { id: 'dashboard', label: 'Dashboard', icon: IconLayoutDashboard, render: Dashboard },
-    { id: 'vpns', label: 'VPNs', icon: IconWorld, tabs: [{ id: 'list', label: 'List', render: Vpns }, { id: 'back', label: 'Switching back', render: Switching }] },
+    { id: 'vpns', label: 'VPNs', icon: IconWorld, tabs: [{ id: 'list', label: 'List', render: Vpns }, { id: 'back', label: 'Switching', render: Switching }] },
     { id: 'clients', label: 'Clients', icon: IconDevices, render: Clients },
     { id: 'statistics', label: 'Statistics', icon: IconChartBar, tabs: [{ id: 'overview', label: 'Overview', render: StatsOverview }, { id: 'vpns', label: 'VPNs', render: StatsVpns }, { id: 'clients', label: 'Clients', render: StatsClients }, { id: 'names', label: 'Hostnames', render: StatsNames }] },
     { id: 'checks', label: 'Checks', icon: IconShieldCheck, tabs: [{ id: 'leaks', label: 'Leak tests', render: Leaks }, { id: 'speeds', label: 'Speed tests', render: Speeds }, { id: 'schedule', label: 'Schedule', render: Schedule }] },

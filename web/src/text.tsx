@@ -23,8 +23,9 @@ export const about = {
   backWait: 'Holds the switch until clients use less than 1 Mbps for two minutes. After this many hours it switches anyway. 0 switches at once.',
   keepNames: 'Counts are kept for each client and day, not the time of each visit. From 1 to 400 days.',
   keep: 'Data, time in use and connections for each day. From 7 to 1825 days.',
-  slower: 'How much slower than another VPN the one in use must be before it counts as slow.',
-  delay: 'After this time both are tested again. It only switches if the first is still slow.',
+  slower: 'How much slower than the best other VPN the one in use must be before the gateway thinks of switching.',
+  delay: 'After this time both are tested again. It only switches if the one in use is still slower.',
+  spare: 'If the VPN in use drops, the spare takes over in seconds, without connecting first. Clients are still blocked in between, and never get out another way. It takes up one more connection at your VPN provider all the time.',
   issuer: 'The address of your sign-in provider, exactly as the provider writes it.',
   baseUrl: 'The address you open this page with. The provider sends you back to it.',
   users: 'Usernames or verified email addresses, separated by commas. Nobody else can sign in.',
@@ -41,16 +42,20 @@ export const help: HelpTopic[] = [
     'While the VPN is down or switched off, clients have no internet. They never fall back to your home connection.',
     'Caught by backup block counts packets that got past the main firewall and were stopped by a second, separate one. It should stay at 0. If it doesn\'t, run the leak tests.'] },
   { id: 'vpns', title: 'VPNs', text: [
-    'VPNs are tried from top to bottom. If the one in use stops working, the next takes over, and clients are blocked in between.',
+    'With Best connection, the gateway decides which VPN to use. It ranks them by the speed in recent tests. Each time a VPN dropped in the last week costs it a fifth, and one that failed in the last hour comes last. A new VPN is tested about a minute after you add it.',
+    'With My order, VPNs are tried from top to bottom, and you decide the order.',
+    'Either way, if the VPN in use stops working, the next takes over, and clients are blocked in between. With a hot spare that takes a few seconds, because the next VPN is connected already.',
+    'The hot spare can\'t be on the same server as the VPN in use. It uses one more connection at your provider, and speed tests use another for a moment.',
     'Use the switch to leave a VPN out without removing it or changing the order. It isn\'t connected, tested or used for failover until you switch it on again.',
     'Changing the order doesn\'t interrupt the VPN in use. Press Use now to go to another one yourself.',
     'You can rename a VPN at any time. Replacing the file or login of the one in use reconnects it.',
     'A saved VPN file is never shown again, because it holds your keys. To change it, add the new file.'] },
-  { id: 'vpns/back', title: 'Switching back', text: [
-    'After a failover, the gateway can go back to a VPN higher in the list: once that one has kept working for a while, once a day, or never.',
+  { id: 'vpns/back', title: 'Switching', text: [
+    'With Best connection, a VPN that works is only left when another is clearly faster in two speed tests, some time apart. After a failover the VPNs are tested again after the same time.',
+    'With My order, the gateway can go back to a VPN higher in the list: once that one has kept working for a while, once a day, or never. It does that after a failover.',
     'The higher VPN is tried through a separate tunnel that clients can\'t use. Clients are only blocked for the few seconds of the switch itself.',
     'If it drops again within an hour of going back, it has to work twice as long the next time, up to a day.',
-    'It doesn\'t leave a VPN you picked with Use now, unless you allow that, or one it chose because the higher one was much slower.',
+    'It doesn\'t leave a VPN you picked with Use now, unless you allow that.',
     'Two VPNs on the same server can\'t be tried side by side. Those are only gone back to with the once a day setting. If your provider limits simultaneous connections, allow one more.'] },
   { id: 'statistics', title: 'Statistics', text: [
     'Data, time in use and connections are counted for each day. Open a VPN for the public addresses it has had, or a client for when it used which VPN.',
@@ -81,7 +86,7 @@ export const help: HelpTopic[] = [
   { id: 'checks/schedule', title: 'Schedule', text: [
     'Leak checks, the leak watch and speed tests run by themselves. None of them interrupts clients.',
     'Speed tests run once a day in the quietest hour unless you choose another time. If the VPN is down then, that day is left out.',
-    'If the VPN in use is much slower than another, the gateway waits, tests both again and only then switches. Switching blocks clients for a few seconds.'] },
+    'With Best connection, the results decide which VPN is used. See VPNs, Switching.'] },
   { id: 'activity', title: 'Activity', text: ['The latest things the gateway did, newest first. Older entries are in the container\'s log: journalctl -u vpngw-net.'] },
   { id: 'system/status', title: 'System', text: [
     'Checks the tools the gateway uses, the container it runs in, the kill switch and its services.',

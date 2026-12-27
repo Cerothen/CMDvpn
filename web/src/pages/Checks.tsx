@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Switch, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { api, refresh, useStatus, type Check, type History, type LeakRun, type Settings, type Speed, type TestResult } from '../app/api';
 import { ago, dateTime, time } from '../app/format';
@@ -120,12 +120,11 @@ export function Speeds() {
 const ZONES: string[] = [...new Set([...(Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone'), Intl.DateTimeFormat().resolvedOptions().timeZone])];
 export function Schedule() {
   const s = useStatus().settings;
-  const f = useForm<{ leakEvery: Num; leakWatch: Num; timezone: string; mode: string; at: string; every: Num; auto: boolean; slower: Num; delay: Num }>({ leakEvery: s.leakEvery, leakWatch: s.leakWatch, timezone: s.timezone, mode: s.speed.mode, at: s.speed.at, every: s.speed.every, auto: s.speed.auto, slower: s.speed.slower, delay: s.speed.delay }, {
+  const f = useForm<{ leakEvery: Num; leakWatch: Num; timezone: string; mode: string; at: string; every: Num; }>({ leakEvery: s.leakEvery, leakWatch: s.leakWatch, timezone: s.timezone, mode: s.speed.mode, at: s.speed.at, every: s.speed.every }, {
     leakEvery: (d) => between(d.leakEvery, 0, 168, 'Hours between leak checks'), leakWatch: (d) => between(d.leakWatch, 0, 60, 'Minutes between looks'), every: (d) => between(d.every, 1, 168, 'Hours between speed tests'),
-    slower: (d) => between(d.slower, 10, 90, 'The speed difference'), delay: (d) => between(d.delay, 0, 1440, 'The delay'),
   });
   useUnsaved(f.dirty);
-  const num = (k: 'leakEvery' | 'leakWatch' | 'every' | 'slower' | 'delay') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
+  const num = (k: 'leakEvery' | 'leakWatch' | 'every') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
   return (
     <Card withBorder>
       <Stack gap="sm" maw={716}>
@@ -138,13 +137,8 @@ export function Schedule() {
           {f.d.mode === 'hours' && <NumberInput label="Speed test every" suffix=" hours" min={1} max={168} {...num('every')} />}
           <Select {...info('Time zone', about.timezone)} searchable clearable placeholder="The container's own" data={ZONES} value={f.d.timezone || null} error={f.errors.timezone} onChange={(v) => f.set({ timezone: v ?? '' })} />
         </SimpleGrid>
-        <Switch label="Switch away from a slow VPN" checked={f.d.auto} onChange={(e) => f.set({ auto: e.currentTarget.checked })} />
-        <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <NumberInput {...info('Slow means slower by', about.slower)} suffix=" %" min={10} max={90} disabled={!f.d.auto} {...num('slower')} />
-          <NumberInput {...info('Test again after', about.delay)} suffix=" minutes" min={0} max={1440} disabled={!f.d.auto} {...num('delay')} />
-        </SimpleGrid>
       </Stack>
-      <SaveBar f={f} save={(d) => saveSettings((): Partial<Settings> => ({ leakEvery: Number(d.leakEvery), leakWatch: Number(d.leakWatch), timezone: d.timezone, speed: { mode: d.mode, at: d.at, every: Number(d.every), auto: d.auto, slower: Number(d.slower), delay: Number(d.delay) } }))} />
+      <SaveBar f={f} save={(d) => saveSettings((): Partial<Settings> => ({ leakEvery: Number(d.leakEvery), leakWatch: Number(d.leakWatch), timezone: d.timezone, speed: { ...s.speed, mode: d.mode, at: d.at, every: Number(d.every) } }))} />
     </Card>
   );
 }

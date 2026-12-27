@@ -5,7 +5,7 @@ It runs in a small Debian 13 container on Proxmox, or in Docker.
 
 - **Gateway:** set it as a device's gateway and all its internet traffic uses the VPN
 - **SOCKS5 proxy:** port 1080, with a separate login for each client
-- **Several VPNs:** any number, WireGuard and OpenVPN mixed. If one fails, the next in the list takes over
+- **Several VPNs:** any number, WireGuard and OpenVPN mixed. If one fails, the next takes over. The gateway picks the best one, or follows your own order
 - **Web page:** `https://GATEWAY_IP`, for status, VPNs, clients, checks and settings. Works on a phone
 
 ## Install
@@ -156,22 +156,28 @@ Change these under **Checks > Schedule**. Neither interrupts clients. Results ar
   servers see the VPN and not your home address. A damaged kill switch is loaded again at once.
 - **Speed tests**, once a day in the hour in which clients use the least, or at a time you choose. Each VPN gets the same download of up to 50 MB. VPNs that aren't in use are tested through
   a separate tunnel that clients can't use.
-- **Switching away from a slow VPN.** If the VPN in use is 50% slower than another, the gateway waits 30 minutes and tests
-  both again. It only switches if the first is still slow and the other works. Switching blocks clients for a few seconds.
 - **Leak check**, every 24 hours. Sends real traffic from a simulated client.
 
 Two VPNs on the same server can't be tested side by side. If your provider limits simultaneous connections, allow one more.
 
-## Going back up the list
+## Which VPN is used
 
-When a VPN fails, the next one takes over. **VPNs > Switching back** decides when the gateway returns to one higher in the list:
+Choose this at the top of the **VPNs** page:
 
-- **Once it has kept working for a while.** The default, with 30 minutes. It is tried every 5 minutes through the separate tunnel.
-- **Once a day**, in the quietest hour or at a set time.
-- **Never.**
+- **Best connection.** The default. VPNs are ranked by their speed in recent tests. Each drop in the last week costs a VPN a fifth of its
+  score, and one that failed in the last hour comes last. New VPNs are tested about a minute after you add them. A VPN that works is only left when another is
+  clearly faster (30%) in two tests, 30 minutes apart.
+- **My order.** VPNs are tried from top to bottom. **VPNs > Switching** decides when the gateway returns to one higher in the list:
+  once that has kept working for a while (the default, 30 minutes), once a day, or never. It waits up to 2 hours for clients to use less
+  than 1 Mbps. If the VPN drops again within an hour, it has to work twice as long the next time.
 
-It waits up to 2 hours for clients to use less than 1 Mbps, because the switch blocks them for a few seconds. If the VPN drops
-again within an hour, it has to work twice as long the next time. A VPN you picked with **Use now** is kept, unless you allow leaving it.
+Switching blocks clients for a few seconds. A VPN you picked with **Use now** is kept, unless you allow leaving it.
+
+### Hot spare
+
+**Keep the next VPN connected** is off by default. With it, the VPN that would be next is already connected, so it takes over within
+seconds when the one in use drops. Clients stay blocked in between, and can't use the spare before it has taken over. It needs a second VPN on another server, and one more
+simultaneous connection at your provider.
 
 The switch beside a VPN takes it out of use. It keeps its place in the list, but isn't connected or tested.
 
@@ -225,6 +231,17 @@ the web password aren't in it.
 
 **The file holds your VPN keys and passwords and isn't encrypted.** Keep it somewhere safe.
 
+## Saved keys and passwords
+
+VPN files, VPN logins and the OIDC client secret are encrypted in the settings files. The key is in a folder of its own,
+`/etc/vpngw-key/secrets.key`, so a copy of the settings alone gives nothing away. The web password and proxy passwords are only stored as
+hashes.
+
+The gateway has to connect by itself after a restart, so the key is on the same disk. Whoever has the whole disk, a full backup of the
+container or root access can read everything. Use encrypted storage and encrypted backups if that matters to you.
+
+If you copy settings by hand, copy the key too. Without it the saved VPNs can't be read, and have to be added again.
+
 ## Maintenance
 
 ### Proxmox
@@ -265,7 +282,7 @@ In Proxmox these are systemd services. In Docker, `docker/start.sh` runs them, a
 |---|---|---|
 | vpngw-lockdown | root | Blocks everything at boot |
 | vpngw-net | vpngw-net | Tunnel, routes and firewall. No network port of its own |
-| vpngw-web | vpngw-web | Web page. Can't read VPN keys or change the network |
+| vpngw-web | vpngw-web | Web page. Can't read the saved VPNs or change the network |
 | vpngw-socks | vpngw-socks | SOCKS5 proxy |
 | vpngw-ovpn | vpngw-ovpn | Runs OpenVPN |
 | vpngw-test | vpngw-test | Simulated client for the leak tests |
