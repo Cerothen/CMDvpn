@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 /** The (i) beside a field: what it does, then its limit. */
 export const about = {
   vpnFile: 'Your provider offers this as a WireGuard .conf or an OpenVPN .ovpn file. Commands inside it are never run.',
+  savedLogin: 'Several VPNs from one provider often share a username and password. Save them once, and change them in one place.',
   clientIp: 'The device\'s address on your network. Give the device a fixed address, or the client stops matching when it changes.',
   clientMac: 'The device\'s hardware address. Only works on the gateway\'s own network, not for devices behind another router.',
   proxyUser: 'What this client signs in to the SOCKS5 proxy with. Leave it blank to have one made.',
@@ -50,6 +51,13 @@ export const help: HelpTopic[] = [
     'Changing the order doesn\'t interrupt the VPN in use. Press Use now to go to another one yourself.',
     'You can rename a VPN at any time. Replacing the file or login of the one in use reconnects it.',
     'A saved VPN file is never shown again, because it holds your keys. To change it, add the new file.'] },
+  { id: 'vpns/logins', title: 'Saved logins', text: [
+    'For VPNs from the same provider that share a username and password. Save the login once, then choose it for each VPN, here or in the VPN\'s own window.',
+    'When you change a saved login, every VPN that uses it gets the new one. If the VPN in use is one of them, it reconnects.',
+    'To turn the login of a VPN you already have into a saved one, open that VPN and press Share this login. You don\'t need to enter the password again.',
+    'Deleting a saved login interrupts nothing. The VPNs that used it keep it as their own.',
+    'Only OpenVPN files that ask for a username and password need a login. WireGuard files hold a key instead.',
+    'Passwords are stored encrypted and are never shown again.'] },
   { id: 'vpns/back', title: 'Switching', text: [
     'With Best connection, a VPN that works is only left when another is clearly faster in two speed tests, some time apart. After a failover the VPNs are tested again after the same time.',
     'With My order, the gateway can go back to a VPN higher in the list: once that one has kept working for a while, once a day, or never. It does that after a failover.',

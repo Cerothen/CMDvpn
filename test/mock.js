@@ -5,6 +5,15 @@ const fs = require('fs'), path = require('path'), nft = require('./nft'), { TEST
 const D = process.env.VPNGW_DIR, flag = n => fs.existsSync(path.join(D, n)), HOME = '192.0.2.77';
 const tun = {}; // device -> the server its tunnel goes to
 let atHome = true, rules = null, fx = {}, caught = 0, linked = false, ticks = 0;
+// OpenVPN makes its own device, and this stands in for its service. It accepts any login; the tests look at the file that has it.
+for (const x of ['', '-b', '-test']) {
+  let id = '', dev = ''; const conf = path.join(D, `openvpn${x}.conf`), say = o => { fs.writeFileSync(path.join(D, `ovpn${x}.tmp`), JSON.stringify(o)); fs.renameSync(path.join(D, `ovpn${x}.tmp`), path.join(D, `ovpn${x}.json`)); };
+  if (D && flag('openvpn')) setInterval(() => {
+    let t = ''; try { t = fs.readFileSync(conf, 'utf8'); } catch { /* not wanted now */ } const now = (/^# id (\w+)/.exec(t) || [])[1] || ''; if (now === id || t && !/<\/ca>\n$/.test(t)) return;
+    if (id) delete tun[dev]; id = now; if (!id) return say({ state: 'off' });
+    dev = /^dev (\w+)/m.exec(t)[1]; tun[dev] = /^remote ([\d.]+)/m.exec(t)[1]; say({ id, state: 'up', dns: '10.8.0.1' });
+  }, 10);
+}
 const exit = () => ({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[tun.vpn0] || '';
 const works = () => !!tun.vpn0 && !flag('dead-' + tun.vpn0);
 exports.second = Number(process.env.MOCK_SECOND || 20);

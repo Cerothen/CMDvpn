@@ -3,9 +3,10 @@ import { useSyncExternalStore } from 'react';
 export type State = 'stopped' | 'connecting' | 'connected' | 'down';
 export interface Speed { id: string; name: string; t: number; mbps?: number; ms?: number; error?: string; auto?: boolean; usual?: number }
 export interface Vpn {
-  id: string; name: string; type: 'wireguard' | 'openvpn'; server: string; port: number; proto: string; needsAuth: boolean; user: string;
+  id: string; name: string; type: 'wireguard' | 'openvpn'; server: string; port: number; proto: string; needsAuth: boolean; user: string; /** The saved login it uses. Blank: its own. */ login: string;
   enabled: boolean; current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; rx: number; tx: number; ms: number; connects: number; drops: number; fails: number;
 }
+export interface SavedLogin { id: string; name: string; user: string }
 export interface Client { id: string; name: string; ip: string; mac: string; user: string; enabled: boolean; last: number; up: number; down: number; open: number; at: string[]; /** Whether its hostnames are counted. */ names: boolean; /** The VPN it last used today. */ vpn: string }
 export interface Unknown { ip: string; mac: string; last: number; clash: string; /** Someone uses this page from it. */ self: boolean }
 export interface Check { name: string; ok: boolean; leak?: boolean; skipped?: boolean; detail: string }
@@ -19,7 +20,7 @@ export interface Status {
   lastLeak: { t: number; ok: boolean; leak: boolean } | null; speed: { running: string; next: number; pending: { name: string; at: number } | null };
   /** Null while it is switched off. */ spare: { id: string; name: string; state: 'ready' | 'connecting' | 'none'; error: string } | null; /** The VPNs that are switched on, best first. */ ranking: { id: string; mbps: number; drops: number; failing: boolean }[];
   failback: { name: string; state: 'picked' | 'manual' | 'quiet' | 'daily' | 'steady' | 'waiting'; at: number } | null; watch: { t: number; ok: boolean; leak: boolean; checks: Check[] }; quietHour: string;
-  lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[];
+  lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[]; logins: SavedLogin[];
   dns: { listen: string; upstream: string; source: string; silent: string; seenAs: string; bootstrap: string[]; needed: boolean }; /** ip: what the home address or hostname stands for now. */ home: { ip: string; error: string }; forwards: Forward[]; settings: Settings;
 }
 export interface LeakRun { t: number; auto: boolean; vpn: string; ok: boolean; leak: boolean; list: TestResult[] }

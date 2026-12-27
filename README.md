@@ -87,6 +87,7 @@ Your browser warns about the certificate because the gateway made its own.
 Then, on the web page:
 
 1. Under **VPNs**, add your VPN files in the order they should be tried.
+   If several share a username and password, set it once under **VPNs > Saved logins** and choose it for each.
 2. Wait for **Connected**.
 3. Under **Settings > Network**, enter your home public IP, or a dynamic DNS name if it changes. The leak tests need it to check where DNS
    lookups come from. The name must lead straight to your home, not to a proxy, and the device that updates it must not use the VPN.
@@ -234,7 +235,7 @@ In Docker the page only tells you about new versions. See below for installing t
 
 ## Export and import
 
-**System > Export and import** saves your VPNs, clients, schedules, networks and single sign-on in one file, for a new container or as a backup.
+**System > Export and import** saves your VPNs, saved logins, clients, schedules, networks and single sign-on in one file, for a new container or as a backup.
 Importing replaces everything set up there. The whole file is checked first, so a bad one changes nothing. Statistics, hostnames and
 the web password aren't in it.
 
@@ -242,14 +243,14 @@ the web password aren't in it.
 
 ## Saved keys and passwords
 
-VPN files, VPN logins and the OIDC client secret are encrypted in the settings files. The key is in a folder of its own,
+VPN files, VPN logins (saved ones too) and the OIDC client secret are encrypted in the settings files. The key is in a folder of its own,
 `/etc/vpngw-key/secrets.key`, so a copy of the settings alone gives nothing away. The web password and proxy passwords are only stored as
 hashes.
 
 The gateway has to connect by itself after a restart, so the key is on the same disk. Whoever has the whole disk, a full backup of the
 container or root access can read everything. Use encrypted storage and encrypted backups if that matters to you.
 
-If you copy settings by hand, copy the key too. Without it the saved VPNs can't be read, and have to be added again.
+If you copy settings by hand, copy the key too. Without it the saved VPNs and logins can't be read, and have to be added again.
 
 ## Maintenance
 

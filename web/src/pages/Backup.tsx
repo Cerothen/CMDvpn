@@ -31,7 +31,7 @@ export function Backup() {
       <Card withBorder>
         <Title order={5} mb="xs">Export settings</Title>
         <Stack gap="sm" maw={716}>
-          <Text size="sm" c="dimmed">One file with your VPNs, clients, schedules, networks and single sign-on, for a new container or as a backup. Statistics and the web password aren't in it.</Text>
+          <Text size="sm" c="dimmed">One file with your VPNs, saved logins, clients, schedules, networks and single sign-on, for a new container or as a backup. Statistics and the web password aren't in it.</Text>
           <Alert color="orange" title="The file holds your VPN keys and passwords">Anyone who has it can use your VPN account. It isn't encrypted.</Alert>
           <form onSubmit={(e) => { e.preventDefault(); void f.save(download); }}>
             <Group align="flex-end"><PasswordInput label="Web password" autoComplete="current-password" w={300} {...f.text('password')} /><Button type="submit" loading={f.saving} leftSection={<IconDownload size={16} />}>Export</Button></Group>

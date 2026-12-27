@@ -243,6 +243,32 @@ test('Saved secrets: survive a restart, and a lost key loses the VPNs but not th
   let n = await again(); let s = await n.on(); A.equal(s.publicIp, '198.51.100.24', 'connects with the saved file');
   fs.writeFileSync(path.join(d, 'secrets.key'), 'cd'.repeat(32)); n = await again(); s = await n.until(q => q.clients, 'started'); A.equal(s.profiles.length, 0); A.equal(s.clients.length, 1); A.ok(s.events.some(e => /key file/.test(e.m))); A.ok(fs.existsSync(path.join(d, 'config.json.unreadable'))); noLeaks(d);
 });
+test('Saved logins: set once for several VPNs, kept through updates, restarts and deleting, and never shown', async t => {
+  const ov = h => OV.replace('us.example.com', h + '.example.com'), old = [['a', 'nl'], ['b', 'ch'], ['w', 'us']].map(([id, h]) => ({ id, name: h, text: id === 'w' ? U.wg('us.example.com') : ov(h), ...(id === 'w' ? {} : { user: 'me', pass: 'old-word' }) }));
+  const { d, c, ps } = await boot(t, x => fs.writeFileSync(path.join(x, 'config.json'), JSON.stringify({ order: 'mine', profiles: old })) || fs.writeFileSync(path.join(x, 'openvpn'), '')); // as an older version left it
+  const auth = () => fs.readFileSync(path.join(d, ['openvpn.auth', 'openvpn-b.auth'].find(x => fs.existsSync(path.join(d, x)))), 'utf8'), file = () => JSON.parse(fs.readFileSync(path.join(d, 'config.json'), 'utf8')), safe = vault(path.join(d, 'secrets.key')), pass = i => safe.show(file().profiles[i].pass);
+  await c.call('login', { password: 'demo-password' }); let s = await c.on(); A.deepEqual(s.logins, []); A.equal(s.current, 'a'); A.equal(auth(), 'me\nold-word\n', 'works as before');
+  // the login a VPN has becomes a saved one, and another VPN joins it
+  let r = await c.call('addLogin', { copy: 'a' }); A.deepEqual([r.code, r.reconnecting], [200, false], r.text); const id = r.id; A.equal((await c.call('addLogin', { copy: 'a' })).code, 400, 'has one already'); A.equal((await c.call('addLogin', { copy: 'w' })).code, 400, 'WireGuard has none');
+  r = await c.call('editLogin', { id, name: 'Provider', user: 'me', vpns: ['a', 'b'] }); A.deepEqual([r.code, r.reconnecting], [200, false], 'nothing new for the VPN in use'); s = await c.call('status'); A.deepEqual(s.logins, [{ id, name: 'Provider', user: 'me' }]); A.deepEqual(s.profiles.map(p => p.login), [id, id, '']);
+  for (const [b, field] of [[{ name: '' }, 'name'], [{ user: '' }, 'user'], [{ vpns: ['w'] }, 'vpns'], [{ vpns: 'x' }, 'vpns'], [{ vpns: ['zz'] }], [{ id: 'zz' }]]) { r = await c.call('editLogin', { id, name: 'Provider', user: 'me', pass: 'never-kept', ...b }); A.deepEqual([r.code, r.field], [400, field], JSON.stringify(b)); }
+  r = await c.call('addLogin', { name: 'provider', user: 'x', pass: 'y' }); A.deepEqual([r.code, r.field], [400, 'name']); r = await c.call('addLogin', { name: 'Two', user: 'x' }); A.deepEqual([r.code, r.field], [400, 'pass']); r = await c.call('editProfile', { id: 'a', name: 'nl', login: 'zz' }); A.deepEqual([r.code, r.field], [400, 'login']); A.equal(pass(0), 'old-word');
+  // a new password reaches both, and the one in use reconnects with it
+  r = await c.call('editLogin', { id, name: 'Provider', user: 'me', pass: 'new-word' }); A.equal(r.reconnecting, true); s = await c.on(); A.equal(s.current, 'a'); A.equal(auth(), 'me\nnew-word\n'); await c.call('use', { id: 'b' }); await c.until(x => x.current === 'b' && x.state === 'connected' && !x.busy, 'the other one'); A.equal(auth(), 'me\nnew-word\n');
+  const raw = fs.readFileSync(path.join(d, 'config.json'), 'utf8'); A.ok(!/new-word|old-word/.test(raw), 'encrypted in the file'); A.equal(safe.show(file().logins[0].pass), 'new-word'); A.ok(!/new-word|enc:/.test((await c.call('status')).text));
+  // a new VPN picks it, and a bad file is refused on import
+  r = await c.call('addProfile', { name: 'third', text: ov('us'), login: id }); A.equal(r.code, 200, r.text); A.equal(pass(3), 'new-word'); await c.on();
+  const out = JSON.parse((await c.call('export', { password: 'demo-password' })).text); A.equal(out.gateway.logins[0].pass, 'new-word'); const send = f => { const x = structuredClone(out); f(x.gateway); return c.call('import', { data: x }); };
+  for (const f of [g => { delete g.logins; }, g => { g.logins[0].pass = ''; }, g => { g.logins.push(g.logins[0]); }, g => { g.logins[0].user = 'a\nb'; }]) A.equal((await send(f)).code, 400, String(f));
+  r = await send(g => { g.logins[0].pass = 'imported'; }); A.equal(r.code, 200, r.text); await c.on(); A.deepEqual([0, 1, 3].map(pass), ['imported', 'imported', 'imported']);
+  // an older version that was put back changed one VPN's copy: the saved login counts
+  ps.forEach(p => p.kill()); await wait(600); const f = file(); f.profiles[1].pass = safe.hide('drifted'); fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify(f)); const port = await U.ports(), more = U.start(d, port); t.after(() => more.forEach(p => p.kill())); const n = client(port);
+  for (let i = 0; i < 100; i++) { if (await n.call('methods').then(() => 1, () => 0)) break; await wait(100); } await n.call('login', { password: 'demo-password' }); s = await n.on(); A.equal(s.logins.length, 1); A.equal(pass(1), 'imported');
+  // taking a VPN out, giving it its own again, or deleting the login leaves every VPN with one that works
+  A.equal((await n.call('editLogin', { id, name: 'Provider', user: 'me', vpns: ['a', s.profiles[3].id] })).reconnecting, false); A.equal(pass(1), 'imported'); r = await n.call('editProfile', { id: s.profiles[3].id, name: 'third', login: '', user: 'other' }); A.equal(r.code, 200); A.deepEqual((await n.call('status')).profiles.map(p => p.login), [id, '', '', '']);
+  A.equal((await n.call('editProfile', { id: 'b', name: 'ch', text: U.wg('ch.example.com'), login: id })).code, 200); A.equal((await n.call('status')).profiles[1].login, '', 'WireGuard needs none'); A.equal(file().profiles[1].pass, '');
+  A.equal((await n.call('removeLogin', { id })).code, 200); s = await n.call('status'); A.deepEqual(s.logins, []); A.deepEqual(s.profiles.map(p => p.login), ['', '', '', '']); A.equal(pass(0), 'imported'); A.equal((await n.call('removeLogin', { id })).code, 400); noLeaks(d);
+});
 test('System: says what is wrong, what it affects and how to fix it', async t => {
   const { judge } = require('../app/checks'), mock = (process.env.VPNGW_DIR = U.temp(), require('./mock')), f = await mock.facts(), one = (x, o, name) => judge({ ...f, ...x }, o).find(r => r.name === name);
   A.ok(judge(f).every(r => r.status === 'ok'), JSON.stringify(judge(f).filter(r => r.status !== 'ok')));

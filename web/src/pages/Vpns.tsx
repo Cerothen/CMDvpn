@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SegmentedControl, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -15,6 +15,7 @@ import { about } from '../text';
 import { saveSettings } from './Settings';
 
 const KIND = { wireguard: 'WireGuard', openvpn: 'OpenVPN' };
+const OWN = 'own'; // no saved login has this ID
 const wantsLogin = (text: string) => /^\s*auth-user-pass/m.test(text);
 
 function useRemove() {
@@ -26,13 +27,13 @@ function useRemove() {
 }
 
 function VpnEditor({ id, onClose }: EditorProps) {
-  const s = useStatus(), old = s.profiles.find((p) => p.id === id), remove = useRemove();
+  const s = useStatus(), old = s.profiles.find((p) => p.id === id), remove = useRemove(), editor = useEditor();
   const [file, setFile] = useState(''), [over, setOver] = useState(false);
-  const f = useForm({ name: old?.name ?? '', text: '', user: old?.user ?? '', pass: '' }, {
+  const f = useForm({ name: old?.name ?? '', text: '', login: old?.login ?? '', user: old?.user ?? '', pass: '' }, {
     name: (d) => (d.name.trim() || !old ? '' : 'Give the VPN a name.'),
     text: (d) => (d.text.trim() || old ? '' : 'Choose a VPN file, or paste its contents.'),
-    user: (d) => (needs(d.text) && !d.user ? 'Enter the username from your VPN provider.' : ''),
-    pass: (d) => (needs(d.text) && !d.pass && !old?.needsAuth ? 'Enter the password from your VPN provider.' : ''),
+    user: (d) => (needs(d.text) && !d.login && !d.user ? 'Enter the username from your VPN provider.' : ''),
+    pass: (d) => (needs(d.text) && !d.login && !d.pass && !old?.needsAuth ? 'Enter the password from your VPN provider.' : ''),
   });
   const needs = (text: string) => (text ? wantsLogin(text) : !!old?.needsAuth);
   const take = async (x: File | null | undefined) => {
@@ -51,6 +52,7 @@ function VpnEditor({ id, onClose }: EditorProps) {
     });
     if (ok) onClose();
   };
+  const share = () => act(async () => { const r = await api<{ id: string }>('addLogin', { copy: id }); await refresh(); editor.open('login', r.id); }, 'Login saved. Choose the other VPNs that use it');
   if (id && !old) return <EditorWindow title="VPN not found"><Text size="sm">This VPN has been deleted.</Text></EditorWindow>;
   return (
     <EditorWindow title={f.d.name || (old ? old.name : 'New VPN')} dirty={f.dirty} saving={f.saving} onSave={() => void save()}
@@ -67,11 +69,18 @@ function VpnEditor({ id, onClose }: EditorProps) {
         </Box>
         <Textarea {...info(old ? 'New file contents' : 'File contents', about.vpnFile)} description={old ? 'Leave blank to keep the saved file.' : 'Filled in from the file, or paste it here.'} autosize minRows={4} maxRows={12} spellCheck={false} styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }} {...f.text('text')} />
         {needs(f.d.text) && (
+          <Group align="flex-end" gap="xs">
+            <Select {...info('Login', about.savedLogin)} style={{ flex: '1 1 260px' }} data={[{ value: OWN, label: 'Only for this VPN' }, ...s.logins.map((l) => ({ value: l.id, label: `${l.name} (${l.user})` }))]} allowDeselect={false} value={f.d.login || OWN} error={f.errors.login} onChange={(v) => f.set({ login: !v || v === OWN ? '' : v })} />
+            <Button variant="light" onClick={() => editor.open('login', null, (login) => f.set({ login }))}>New saved login</Button>
+          </Group>
+        )}
+        {needs(f.d.text) && !f.d.login && (
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <TextInput label="VPN username" autoComplete="off" {...f.text('user')} />
             <PasswordInput label="VPN password" autoComplete="new-password" description={old?.needsAuth ? 'Leave blank to keep the saved one.' : undefined} {...f.text('pass')} />
           </SimpleGrid>
         )}
+        {old?.needsAuth && !old.login && !f.dirty && <Group gap="xs"><Button variant="light" size="compact-sm" onClick={() => void share()}>Share this login</Button><Text size="xs" c="dimmed">Saves it so that your other VPNs can use it too.</Text></Group>}
       </Stack>
     </EditorWindow>
   );

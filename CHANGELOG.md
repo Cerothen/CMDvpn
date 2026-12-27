@@ -7,6 +7,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ### New
 - Password sign-in can be turned off when single sign-on is on. `vpngw-password-on` in the container turns it back on.
+- **VPNs > Saved logins** keeps a username and password that several VPNs can use, so a provider's password is only changed in one place. A login you already entered can be shared without typing it again.
 - The home public IP for the leak tests can be a hostname, for connections whose address changes. It is looked up through the VPN before each test.
 
 ### Fixed

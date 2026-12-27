@@ -24,7 +24,7 @@ function newLogin(name, user, pass) { // returns the plain password once, separa
   const o = { user: user || `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'client'}-${crypto.randomBytes(2).toString('hex')}`, salt, hash: hashLogin(plain, salt) };
   Object.defineProperty(o, 'plain', { value: plain, enumerable: false }); return o;
 }
-let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], enabled: true, socks: { enabled: true, port: 1080 }, clients: [], autoApprove: false, managers: [], forwards: [], webOut: null, // managers: MAC or IP addresses the web page was used from
+let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], logins: [], enabled: true, socks: { enabled: true, port: 1080 }, clients: [], autoApprove: false, managers: [], forwards: [], webOut: null, // managers: MAC or IP addresses the web page was used from
   // Speed tests: mode is off, daily or hours (every so many). A blank time of day means the quietest hour. slower: percent. delay: minutes.
   // order: best (by speed tests and drops) or mine (the list). spare: keep the next VPN connected.
   order: 'best', spare: false, speed: {}, leakEvery: 24, leakWatch: 5, timezone: '', // hours, minutes
@@ -32,12 +32,16 @@ let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], en
   // wait: hours to hold out for a quiet moment. to: any or first. manual: also leave a VPN that was picked by hand.
   failback: {}, stats: {},
   ...JSON.parse(fs.readFileSync(CFG, 'utf8')) };
-const safe = vault(), SECRETS = ['text', 'user', 'pass']; // of each VPN. They are only encrypted in the file
+const safe = vault(), SECRETS = ['text', 'user', 'pass']; // of each VPN and saved login. They are only encrypted in the file
 const each = (list, fn) => list.map(p => ({ ...p, ...Object.fromEntries(SECRETS.filter(k => p[k]).map(k => [k, fn(p[k])])) }));
-try { cfg.profiles = each(cfg.profiles, safe.show); } catch {
-  fs.copyFileSync(CFG, CFG + '.unreadable'); cfg.profiles = []; // another key file may still open it
-  log(`The saved VPNs can't be read, because the key file is missing or was replaced. Add them again, or put the old key file back. They are kept in ${CFG}.unreadable`);
+try { [cfg.profiles, cfg.logins] = [cfg.profiles, cfg.logins].map(l => each(l, safe.show)); } catch {
+  fs.copyFileSync(CFG, CFG + '.unreadable'); cfg.profiles = []; cfg.logins = []; // another key file may still open it
+  log(`The saved VPNs and logins can't be read, because the key file is missing or was replaced. Add them again, or put the old key file back. They are kept in ${CFG}.unreadable`);
 }
+// A saved login can be used by several VPNs. Each keeps a copy, so whatever connects needs to know nothing about it, and an older version that is
+// put back still works. The saved login is the one that counts.
+const link = (p, l) => Object.assign(p, { login: l.id, user: l.user, pass: l.pass });
+for (const p of cfg.profiles) if (p.login) { const l = cfg.logins.find(x => x.id === p.login); if (l) link(p, l); else delete p.login; }
 { // choices that are not in the file yet
   const c = cfg;
   c.speed = { mode: 'daily', at: '', every: 6, slower: 30, delay: 30, ...c.speed };
@@ -97,7 +101,7 @@ function countNames() {
   }
 }
 const writeNames = () => put(path.join(RUN, 'names.json'), JSON.stringify({ on: cfg.stats.names }), 'vpngw-names');
-const save = () => put(CFG, JSON.stringify({ ...cfg, profiles: each(cfg.profiles, safe.hide) }, null, 1));
+const save = () => put(CFG, JSON.stringify({ ...cfg, profiles: each(cfg.profiles, safe.hide), logins: each(cfg.logins, safe.hide) }, null, 1));
 
 // ---- state
 const st = { state: 'stopped', since: Date.now(), error: '', current: '', publicIp: '', country: '', resolver: '', leaked: 0 };
@@ -809,14 +813,37 @@ function checkLogin(b, old, others = cfg.clients) {
   if (pass && (pass.length < 8 || Buffer.byteLength(pass) > 255)) throw bad('pass', 'Use a proxy password of at least 8 characters');
   return { user, pass };
 }
-// A VPN file and its login. A blank file or password means "keep the one it has".
-function checkProfile(b, old = { name: '', text: '', user: '', pass: '' }) {
+// A VPN file and its login: a saved one, or its own. A blank file or password means "keep the one it has".
+function checkProfile(b, old = { name: '', text: '', user: '', pass: '' }, logins = cfg.logins) {
   const text = b.text || old.text;
   if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw bad('text', 'Choose a VPN file first');
-  const c = at('text', () => L.parseVpn(text)), user = b.user === undefined ? old.user : str(b.user, 200, 'user'), pass = str(b.pass || '', 200, 'pass') || old.pass;
+  const c = at('text', () => L.parseVpn(text)), id = b.login === undefined ? old.login : b.login, l = id && logins.find(x => x.id === id);
+  if (id && !l) throw bad('login', 'That saved login no longer exists. Choose another');
+  if (l) return { c, text, ...(c.needsAuth ? { login: l.id, user: l.user, pass: l.pass } : { login: undefined, user: '', pass: '' }) };
+  const user = b.user === undefined ? old.user : str(b.user, 200, 'user'), pass = str(b.pass || '', 200, 'pass') || old.pass;
   if (c.needsAuth && !user) throw bad('user', 'This VPN file needs a username and password');
   if (c.needsAuth && !pass) throw bad('pass', 'This VPN file needs a username and password');
-  return { c, text, user, pass };
+  return { c, text, login: undefined, user, pass };
+}
+function checkSaved(b, old = { pass: '' }, others = cfg.logins) {
+  const name = str(b.name || '', 60, 'name'), user = str(b.user || '', 200, 'user'), pass = str(b.pass || '', 200, 'pass') || old.pass;
+  if (!name) throw bad('name', 'Give the login a name'); if (others.some(l => l !== old && l.name.toLowerCase() === name.toLowerCase())) throw bad('name', 'Another saved login already has that name');
+  if (!user) throw bad('user', 'Enter the username'); if (!pass) throw bad('pass', 'Enter the password');
+  return { name, user, pass };
+}
+const loginById = id => { const l = cfg.logins.find(x => x.id === id); if (!l) throw new Error('Unknown login'); return l; };
+function checkUsers(ids) { // the VPNs that are to use a saved login
+  if (!Array.isArray(ids)) throw bad('vpns', 'Choose VPNs from the list'); const list = [...new Set(ids)].map(id => cfg.profiles[byId(id)]);
+  for (const p of list) if (!L.parseVpn(p.text).needsAuth) throw bad('vpns', `"${p.name}" doesn't sign in with a username and password`); return list;
+}
+// Gives the VPNs in the list this login. One that is left out keeps what it has as a login of its own.
+function shareLogin(l, list) {
+  const changed = list.filter(p => p.user !== l.user || p.pass !== l.pass);
+  for (const p of cfg.profiles) if (p.login === l.id && !list.includes(p)) delete p.login;
+  for (const p of list) link(p, l); save();
+  for (const p of changed) { delete results[p.id]; benched.delete(p.id); } // it may work now
+  const on = changed.filter(isOn), mine = on.find(p => p.id === st.current); if (!cfg.enabled || !mine && !(on.length && st.state === 'down')) return false;
+  rounds = 0; gen++; later(() => connect(mine ? Math.max(0, cfg.profiles.indexOf(mine)) : 0, 'changed', !!mine)); return true;
 }
 // Checks settings and returns them clean, filled up with what is there now. Changes nothing.
 function checkSettings(b) {
@@ -850,13 +877,14 @@ function checkImport(g, o) {
   const id = (x, out) => { if (!/^\w{1,40}$/.test(x.id) || out.some(y => y.id === x.id)) throw new Error('Its ID is not valid'); return x.id; };
   if (!g || typeof g !== 'object') throw new Error('The file has no settings in it');
   const settings = checkSettings(g);
-  const profiles = each(g.profiles, 100, 'VPN', (x, out) => { const { c, ...p } = checkProfile(x); return { id: id(x, out), name: str(x.name || '', 60) || c.remotes[0].host, ...p, ...(x.enabled === false ? { enabled: false } : {}) }; });
+  const logins = each(g.logins, 100, 'Saved login', (x, out) => ({ id: id(x, out), ...checkSaved(x, undefined, out) }));
+  const profiles = each(g.profiles, 100, 'VPN', (x, out) => { const { c, ...p } = checkProfile(x, undefined, logins); return { id: id(x, out), name: str(x.name || '', 60) || c.remotes[0].host, ...p, ...(x.enabled === false ? { enabled: false } : {}) }; });
   const clients = each(g.clients, 250, 'Client', (x, out) => {
     if (!/^[0-9a-f]{1,64}$/.test(x.salt) || !/^[0-9a-f]{64}$/.test(x.hash)) throw new Error('Its proxy login is not valid');
     const { user } = checkLogin({ user: x.user }, null, out); if (!user) throw new Error('It has no proxy username');
     return { id: id(x, out), ...checkClient({ ...x, ...o }, null, out), enabled: !!x.enabled, ...(x.names === false ? { names: false } : {}), user, salt: x.salt, hash: x.hash };
   });
-  return { ...settings, profiles, clients, forwards: each(g.forwards, 64, 'Forwarded port', (x, out) => checkForward(x, clients, out)), enabled: g.enabled !== false, webOut: null };
+  return { ...settings, profiles, logins, clients, forwards: each(g.forwards, 64, 'Forwarded port', (x, out) => checkForward(x, clients, out)), enabled: g.enabled !== false, webOut: null };
 }
 const clientById = id => { const c = cfg.clients.find(x => x.id === id); if (!c) throw new Error('Unknown client'); return c; };
 const applyClients = async () => { save(); writeSocks(); await lock(refresh); };
@@ -870,7 +898,8 @@ const api = {
       spare: !cfg.spare ? null : { id: spare ? spare.id : '', name: spare ? spare.name : '', state: spare ? spare.ready ? 'ready' : 'connecting' : 'none', error: spare ? '' : spareError }, ranking: ranking().map(({ p, mbps, drops, failing: f }) => ({ id: p.id, mbps, drops, failing: f })),
       failback: failbackView(), watch: { t: watch.t, ok: watch.ok, leak: watch.leak, checks: watch.checks }, quietHour: stats.quietClock(),
       lan: info && { ip: info.ip, router: info.router, own: info.own }, ...people(proxy),
-      profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); const { ips, ...sum } = totals.vpn[p.id] || {}; return { id: p.id, name: p.name, enabled: isOn(p), type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ms: 0, connects: 0, drops: 0, fails: 0, ...sum }; }),
+      profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); const { ips, ...sum } = totals.vpn[p.id] || {}; return { id: p.id, name: p.name, enabled: isOn(p), type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', login: p.login || '', current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ms: 0, connects: 0, drops: 0, fails: 0, ...sum }; }),
+      logins: cfg.logins.map(({ id, name, user }) => ({ id, name, user })),
       dns: { listen: info ? info.ip : '', upstream: live ? live.dns : '', source: live ? live.source : '', silent: live && live.choices[0] && live.dns !== live.choices[0].ip ? live.choices[0].ip : '', seenAs: st.resolver, bootstrap: bootstrap(), needed: usable().some(p => L.parseVpn(p.text).remotes.some(r => !net.isIPv4(r.host))) },
       home: { ip: homeIp(), error: home.host === cfg.homeIp ? home.error : '' },
       forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, autoApprove: cfg.autoApprove, socks: { ...cfg.socks }, order: cfg.order, spare: cfg.spare, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, timezone: cfg.timezone } };
@@ -907,6 +936,20 @@ const api = {
     if (reconnecting) { rounds = 0; gen++; later(() => connect(Math.max(0, cfg.profiles.findIndex(x => x.id === b.id)), 'changed')); }
     return { warnings: c.warnings, reconnecting };
   },
+  async addLogin(b) { // copy: a VPN whose own login becomes a saved one, since its password can't be read here
+    if (cfg.logins.length >= 100) throw new Error('Too many saved logins'); let l, list;
+    if (b.copy !== undefined) {
+      const p = cfg.profiles[byId(b.copy)]; list = checkUsers([p.id]); if (p.login) throw new Error('This VPN already uses a saved login');
+      let name = p.name; for (let n = 2; cfg.logins.some(x => x.name.toLowerCase() === name.toLowerCase()); n++) name = `${p.name.slice(0, 55)} ${n}`;
+      l = checkSaved({ name, user: p.user, pass: p.pass });
+    } else { l = checkSaved(b); list = checkUsers(b.vpns || []); }
+    l = { id: crypto.randomBytes(6).toString('hex'), ...l }; cfg.logins.push(l); log(`Login "${l.name}" saved`); return { id: l.id, reconnecting: shareLogin(l, list) };
+  },
+  async editLogin(b) {
+    const old = loginById(b.id), n = checkSaved(b, old), list = b.vpns === undefined ? cfg.profiles.filter(p => p.login === old.id) : checkUsers(b.vpns);
+    Object.assign(old, n); log(`Login "${n.name}" changed`); return { reconnecting: shareLogin(old, list) };
+  },
+  async removeLogin(b) { const l = loginById(b.id); cfg.logins = cfg.logins.filter(x => x !== l); shareLogin(l, []); log(`Login "${l.name}" deleted`); return {}; }, // its VPNs keep working
   async orderProfiles(b) { // the whole list at once. It only changes what is tried next, never the VPN in use
     const ids = Array.isArray(b.ids) ? b.ids : []; if (ids.length !== cfg.profiles.length || new Set(ids).size !== ids.length) throw new Error('The list of VPNs has changed. Try again');
     cfg.profiles = ids.map(id => cfg.profiles[byId(id)]); save(); return {};
@@ -960,7 +1003,7 @@ const api = {
     info = await lanInfo(); const next = checkImport(b.gateway, { from: b.from, confirmSelf: b.confirmSelf });
     cfg = { ...cfg, ...next }; save(); rounds = 0; pending = null; for (const k of Object.keys(results)) delete results[k]; exits.clear();
     useZone(); planSpeed(); restart(); benched.clear(); testSoon(1); writeNames(); stats.prune(); watch.next = Date.now(); if (!cfg.leakWatch) Object.assign(watch, { t: 0, ok: true, leak: false, checks: [] });
-    log(`Settings imported: ${cfg.profiles.length} VPNs and ${cfg.clients.length} clients`); gen++;
+    log(`Settings imported: ${cfg.profiles.length} VPNs, ${cfg.logins.length} saved logins and ${cfg.clients.length} clients`); gen++;
     return later(() => cfg.enabled && usable().length ? connect(0, 'changed', false) : disconnect());
   },
   async system() { // tools, container and services, with what to do about each problem

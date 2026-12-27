@@ -159,7 +159,7 @@ const scenarios = {
   async openvpn() {
     await start({ ...await openvpn(1, { host: 'vpn1.test' }), pass: 'wrong' }, await openvpn(2, { proto: 'tcp' })); let s = await on(2);
     check('OpenVPN: a wrong password is named as the reason', /password/.test(s.profiles[0].result.error), s.profiles[0].result); await working('OpenVPN over TCP', 2);
-    await must('editProfile', { id: s.profiles[0].id, name: s.profiles[0].name, user: 'user', pass: 'right' }); await use(0); await working('OpenVPN over UDP', 1);
+    await must('addLogin', { name: 'Provider', user: 'user', pass: 'right', vpns: s.profiles.map(p => p.id) }); await use(0); await working('OpenVPN over UDP, with a saved login', 1);
     check('OpenVPN: commands in the file did not run', !(await inside('ls /tmp')).includes('evil')); await builtIn('current', 'drop', 'switching', 'none'); await caught();
   },
   async failover() {
