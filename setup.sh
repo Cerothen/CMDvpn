@@ -68,8 +68,9 @@ table inet vpngw {
 R
 # A second lock, in the routing: what devices send is never sent on to the home router, only into a VPN or to a local network, and DNS
 # only into a VPN. When a container is killed, Linux removes its firewall a moment before its network card, and in some versions these
-# rules too. So the main table has no way to the internet or to other local networks either: the controller moves those routes
-# into tables 5160 and 5161, which are only found through these rules. app/net.js checks them (LOCK).
+# rules too. So the main table has no way to the internet or to other local networks either: the controller moves the
+# first to a table that nothing uses, and the others to 5161, which is only found through these rules. 5160 only has routes for looking up
+# the names of VPN servers, while that lasts. app/net.js checks the rules (LOCK).
 # ipproto 17 is UDP and 6 is TCP: the names need a file that not every system has.
 cat > /opt/vpngw/lockdown.sh <<'S'
 #!/bin/sh

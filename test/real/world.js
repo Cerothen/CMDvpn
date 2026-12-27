@@ -181,7 +181,7 @@ const scenarios = {
     await inside('systemctl kill -s KILL vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1);
     await inside('systemctl stop vpngw-net'); await inside('ip link del vpn0 2>/dev/null || true'); await cut('Controller stopped and tunnel gone');
     // What a killed container goes through for a moment: no firewall, and on some kernels no routing rules either. Its network card still works.
-    await inside('systemctl stop vpngw-socks; nft flush ruleset'); await cut('Firewall gone'); await inside('ip rule flush; ip rule add pref 32766 lookup main'); await cut('Firewall and routing rules gone');
+    await inside('nft flush ruleset'); await cut('Firewall gone'); await inside('ip rule flush; ip rule add pref 32766 lookup main'); await cut('Firewall and routing rules gone');
     await inside('systemctl restart vpngw-lockdown vpngw-net vpngw-socks'); await on(1); await working('Services restarted', 1);
     for (const how of ['reboot --force', 'reboot', 'reboot --force']) { const old = pid; await inside(`systemctl ${how}`).catch(() => {}); await plug(old); await booted(); await signIn('sign-in after the restart'); await on(1); await working(`After "${how}"`, 1); }
     await builtIn('current'); await caught();
@@ -220,10 +220,10 @@ const scenarios = {
     offer(['good', '2099.01.01.0000']); await must('updateCheck'); const u = await until('the new version to be found', async () => { const x = await call('updates'); return !x.running && x.found && x; });
     check('Docker: a new version is found, and installing it is left to Docker', u.docker && u.found.newer && /image/.test((await call('updateInstall')).error), u); await caught();
   },
-  // Proves the observers work: with the kill switch removed by hand, all three must notice.
+  // Proves the observers work: with the kill switch and the lock in the routing removed by hand, all three must notice.
   async alarm() {
     await start(await wireguard(1)); await on(1); await working('Before', 1); await noLeaks();
-    await inside('systemctl stop vpngw-net; ip link del vpn0; nft flush ruleset; nft \'add table ip t; add chain ip t p { type nat hook postrouting priority 100; }; add rule ip t p masquerade\'');
+    await inside('systemctl stop vpngw-net; ip link del vpn0; ip rule flush; ip rule add pref 32766 lookup main; ip route add default via 192.168.50.1; nft flush ruleset; nft \'add table ip t; add chain ip t p { type nat hook postrouting priority 100; }; add rule ip t p masquerade\'');
     await until('the leak to show', async () => await counter('leaked') > 5 && lines(`${T}/device.log`).some(x => x.got === HOME) && lines(`${T}/net.log`).some(x => x.src === HOME && x.kind === 'web'), 30); check('Kill switch removed: router, internet and device all notice', true);
   },
 };

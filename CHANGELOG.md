@@ -5,7 +5,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
-## v2026.12.27.1717
+## v2026.12.27.1729
 
 The first release. CMDvpn sends the devices you choose through a VPN, and blocks them whenever the VPN is down.
 

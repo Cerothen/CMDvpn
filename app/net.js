@@ -109,15 +109,16 @@ const testLogin = { user: 'vpngw-test', pass: crypto.randomBytes(18).toString('h
 let routerMac = '', because = '', counted = false; // because: why the VPN in use was chosen. counted: the firewall's counters have been read once
 
 let neigh = new Map();
-// Moves the route to the home router out of the main table, into one that only the gateway's own traffic looks at. While a container is
+// Moves the route to the home router out of the main table, into one that nothing looks at: VPN servers and lookups of
+// their names get a route each, and nothing else may go there. So even the gateway itself has no way to the internet without a VPN. While a container is
 // being killed Linux drops the firewall first and, in some versions, the routing rules next. What is left then must not lead anywhere.
 async function homeRoute() {
   const ways = async table => JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'show', 'default', 'dev', LAN, 'table', table]) || '[]').filter(r => r.gateway), main = await ways('main');
   if (main.length) {
-    await run('ip', ['route', 'replace', 'default', 'via', main[0].gateway, 'dev', LAN, 'table', '5160']); await routeLock();
+    await run('ip', ['route', 'replace', 'default', 'via', main[0].gateway, 'dev', LAN, 'table', '5162']); await routeLock();
     for (const r of main) await quiet('ip', ['route', 'del', 'default', 'via', r.gateway, 'dev', LAN, 'table', 'main']);
   }
-  return ((main[0] || (await ways('5160'))[0]) || {}).gateway;
+  return ((main[0] || (await ways('5162'))[0]) || {}).gateway;
 }
 async function lanInfo() {
   const a = JSON.parse(await run('ip', ['-j', '-4', 'addr', 'show', 'dev', LAN])), r = await homeRoute();
@@ -202,17 +203,19 @@ async function pickDns() {
 function seeResolver() { const id = st.current; viaVpn().resolve('o-o.myaddr.l.google.com', 'TXT').then(x => { if (st.current === id) st.resolver = x.flat()[0] || ''; }).catch(() => {}); }
 const bootstrap = () => cfg.bootstrapDns.length ? cfg.bootstrapDns : [DEFAULT_DNS];
 async function resolveAll(remotes) {
-  const out = [], need = remotes.some(r => !net.isIPv4(r.host));
+  const out = [], need = remotes.some(r => !net.isIPv4(r.host)), far = need ? bootstrap().filter(d => !inLan(d)) : [];
+  for (const d of far) await run('ip', ['route', 'replace', `${d}/32`, 'via', info.router, 'dev', LAN, 'table', '5160']);
   if (need) await applyFirewall({ bootstrapDns: bootstrap() });
   try {
     const res = sys.resolver(bootstrap());
     for (const r of remotes) for (const ip of net.isIPv4(r.host) ? [r.host] : (await res.resolve4(r.host).catch(() => [])).slice(0, 2)) out.push({ ip, port: r.port, proto: r.proto });
-  } finally { if (need) await applyFirewall(); }
+  } finally { for (const d of far) await quiet('ip', ['route', 'del', `${d}/32`, 'table', '5160']); if (need) await applyFirewall(); }
   if (!out.length) throw new Error('Could not look up the VPN server address');
   return out;
 }
+async function routeServers() { for (const ip of new Set(live.endpoints.map(e => e.ip))) await run('ip', ['route', 'replace', `${ip}/32`, 'via', info.router, 'dev', LAN]); }
 async function routes() {
-  for (const ip of new Set(live.endpoints.map(e => e.ip))) await run('ip', ['route', 'replace', `${ip}/32`, 'via', info.router, 'dev', LAN]);
+  await routeServers();
   for (const n of ['0.0.0.0/1', '128.0.0.0/1', ...live.choices.map(c => `${c.ip}/32`)]) await run('ip', ['route', 'replace', n, 'dev', 'vpn0']);
 }
 const ovpnStatus = (x = '') => { try { return JSON.parse(fs.readFileSync(OVPN_STATUS.replace(/\.json$/, x + '.json'), 'utf8')); } catch { return {}; } };
@@ -266,7 +269,7 @@ async function bringUp(p, my, why) {
   const c = L.parseVpn(p.text), endpoints = byWhom(c, await resolveAll(c.remotes)); alive();
   if (spare && (spare.id === p.id || sameServer(endpoints, spare))) await dropSpare();
   live = { id: p.id, type: c.type, slot: freeSlot(), endpoints: c.type === 'wireguard' ? endpoints.slice(0, 1) : endpoints, choices: [] }; useChoices(c, '');
-  await applyFirewall();
+  await applyFirewall(); await routeServers();
   const token = await startTunnel(p, c, live.endpoints, live.slot, 'vpn0');
   if (token) {
     const s = await waitOpenvpn(token, alive, live.slot);
@@ -594,7 +597,7 @@ function failbackView() { // what the page says about it
 
 // ---- leak watch
 // The lock in the routing, from lockdown.sh: devices never use the route to the home router, even while there is no firewall.
-// 5160 has the way to the home router and 5161 the other local networks.
+// 5160 has the routes for looking up VPN servers' names and 5161 the other local networks.
 const VPN_ONLY = 'lookup main suppress_prefixlength 0', LOCK = { 5110: `iif ${LAN} ${VPN_ONLY}`, 5111: `iif ${LAN} blackhole`, 5112: `iif ${TEST.dev} ${VPN_ONLY}`, 5113: `iif ${TEST.dev} blackhole`,
   5100: `iif ${LAN} ipproto 17 dport 53 goto 5110`, 5101: `iif ${LAN} ipproto 6 dport 53 goto 5110`, 5102: `iif ${LAN} ipproto 17 dport 853 goto 5110`, 5103: `iif ${LAN} ipproto 6 dport 853 goto 5110`,
   5105: `iif ${LAN} lookup 5161`, 5120: 'lookup 5161', 32800: 'iif lo lookup 5160' }; // lo: what the gateway sends itself
