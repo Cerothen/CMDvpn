@@ -166,6 +166,26 @@ DNS is part of a VPN's health. A VPN whose DNS doesn't work isn't used. If DNS s
 switches to another DNS server through the same VPN (`1.1.1.1`, then `9.9.9.9`), and only moves to the next VPN if none answers. It goes back to
 the usual server once that works again. These lookups always go through the VPN. The dashboard shows which server is in use.
 
+## Alerts
+
+Under **Alerts**, the gateway can send you a message when:
+
+- a leak is caught, by the leak watch or a leak test
+- all VPNs are down, and when one works again
+- the VPN switches to another one by itself
+- a new device is waiting for approval
+
+There are forms for ntfy, Discord, Telegram, Pushover, Slack, email, Gotify, Microsoft Teams, Google Chat, Mattermost, Matrix, Signal,
+Home Assistant, Pushbullet and a plain webhook. **Custom** takes an [Apprise URL](https://github.com/caronc/apprise/wiki), which covers every
+other service [Apprise](https://github.com/caronc/apprise) supports. Add as many as you like, each with its own choice of events, and press
+**Send test** to see if it arrives.
+
+- **On the internet:** only reached through the VPN. What happens while no VPN works is sent once one does, for up to three days.
+- **At home**, such as your own ntfy, Gotify or Home Assistant: reached directly, so it can tell you about an outage while it lasts. If you
+  enter the server by name, also enter its local IP address, because names are looked up through the VPN.
+- The firewall holds the service that sends them to that: the VPN, and the addresses at home you entered.
+- The service you choose sees the text of the alerts: names of your VPNs, and the IP and MAC addresses of new devices. Your home address is left out.
+
 ## Automatic checks
 
 Change these under **Checks > Schedule**. Neither interrupts clients. Results are kept under **Leak tests** and **Speed tests** there.
@@ -267,7 +287,7 @@ In Docker the page only tells you about new versions. See below for installing t
 ## Backups
 
 **System > Backups** lists the settings as they were after each change, for the newest 30 changes. **Roll back** first shows what would be
-different, then puts that set back: VPNs, saved logins, clients, networks, single sign-on and the other settings. The settings it replaces are
+different, then puts that set back: VPNs, saved logins, clients, alerts, networks, single sign-on and the other settings. The settings it replaces are
 kept as a backup too, so you can undo it.
 
 - The VPN only reconnects if its own settings change. Client access changes at once.
@@ -280,22 +300,22 @@ The backups are in `/etc/vpngw/backups`, so they are lost together with the cont
 
 ### Export and import
 
-**Export settings** on the same page saves your VPNs, saved logins, clients, schedules, networks and single sign-on in one file, for a new container or as a backup.
+**Export settings** on the same page saves your VPNs, saved logins, clients, schedules, alerts, networks and single sign-on in one file, for a new container or as a backup.
 Importing replaces everything set up there. The whole file is checked first, so a bad one changes nothing. Statistics, hostnames and
 the web password aren't in it.
 
-**The file holds your VPN keys and passwords and isn't encrypted.** Keep it somewhere safe.
+**The file holds your VPN keys, passwords and alert tokens and isn't encrypted.** Keep it somewhere safe.
 
 ## Saved keys and passwords
 
-VPN files, VPN logins (saved ones too) and the OIDC client secret are encrypted in the settings files. The key is in a folder of its own,
+VPN files, VPN logins (saved ones too), the services alerts are sent to and the OIDC client secret are encrypted in the settings files. The key is in a folder of its own,
 `/etc/vpngw-key/secrets.key`, so a copy of the settings alone gives nothing away. The web password and proxy passwords are only stored as
 hashes.
 
 The gateway has to connect by itself after a restart, so the key is on the same disk. Whoever has the whole disk, a full backup of the
 container or root access can read everything. Use encrypted storage and encrypted backups if that matters to you.
 
-If you copy settings by hand, copy the key too. Without it the saved VPNs and logins can't be read, and have to be added again.
+If you copy settings by hand, copy the key too. Without it the saved VPNs, logins and alerts can't be read, and have to be added again.
 
 ## Maintenance
 
@@ -344,6 +364,7 @@ In Proxmox these are systemd services. In Docker, `docker/start.sh` runs them, a
 | vpngw-ovpn | vpngw-ovpn | Runs OpenVPN |
 | vpngw-test | vpngw-test | Simulated client for the leak tests |
 | vpngw-names | vpngw-names | Counts the hostnames clients look up. Only listens |
+| vpngw-alert | vpngw-alert | Sends alerts with Apprise. Only reaches the VPN and the servers at home you entered |
 | vpngw-updater | root | Looks for or installs an update when the web page asks, then exits |
 | vpngw-testlink | root | Connects the simulated client to the gateway each time vpngw-test starts, then exits |
 

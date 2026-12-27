@@ -19,6 +19,7 @@ export const about = {
   proxyPort: 'Where apps reach the proxy on this gateway. From 1024 to 65535.',
   forwardPort: 'The port your VPN provider opened for you. Not every provider offers this.',
   forwardTo: 'The port the app on the client listens on. Leave it blank if it is the same.',
+  alertKind: 'If yours isn\'t listed, choose Custom. It takes an Apprise URL, which covers more than a hundred services.',
   leakEvery: 'Tests the connection in use without interrupting it. 0 turns it off.',
   speedEvery: 'Tests each VPN with the main provider, without interrupting clients. VPNs that are switched off are left out.',
   sourceUrl: 'The direct address of a big file, best 100 MB or more. A page with a download button doesn\'t work.',
@@ -120,6 +121,13 @@ export const help: HelpTopic[] = [
     'Speed tests run once a day in the quietest hour unless you choose another time. If the VPN is down then, that day is left out.',
     'With Best connection, the results decide which VPN is used. See VPNs, Switching.'] },
   { id: 'activity', title: 'Activity', text: ['The latest things the gateway did, newest first. Older entries are in the container\'s log: journalctl -u vpngw-net.'] },
+  { id: 'alerts', title: 'Alerts', text: [
+    'Sends you a message when a leak is caught, all VPNs are down, the VPN switches, or a new device is waiting for approval. Choose which of them for each alert. After you save one, use Send test to see if it arrives.',
+    'You get one message for each event, not one for every check or try. The leak tests interrupt the VPN on purpose, so only the leaks they find are sent.',
+    'A service on the internet is only reached through the VPN. What happens while no VPN works is sent once one does, for up to three days.',
+    'To hear about an outage while it lasts, use a service at home, such as your own ntfy, Gotify or Home Assistant. It is reached directly on your network. If you enter it by name, add its local IP address.',
+    'The service you choose sees the text: names of your VPNs, and the IP and MAC addresses of new devices. Your home address is left out.',
+    'Tokens, passwords and webhook addresses are stored encrypted and are never shown again.'] },
   { id: 'system/status', title: 'System', text: [
     'Checks the tools the gateway uses, the container it runs in, the kill switch and its services.',
     'Each problem says what it affects and how to fix it. Commands are only shown here. Nothing is run for you, and nothing on the Proxmox host is ever changed.',
@@ -130,8 +138,8 @@ export const help: HelpTopic[] = [
     'In the container, the command update does the same. update --branch=dev switches to the development version, and update --branch=main back to releases.'] },
   { id: 'system/backup', title: 'Backups', text: [
     'After each change, the gateway keeps a backup of the settings. Changes within 10 seconds of each other share one. Rolling back shows what will change first, and can be undone the same way.',
-    'Backups are only on this gateway, with the keys and passwords in them encrypted. For a new container, or in case this one is lost, export a file.',
-    'The file holds your VPN keys and passwords and isn\'t encrypted, so keep it somewhere safe. Clients keep their proxy passwords.',
+    'Backups are only on this gateway, with the keys, passwords and tokens in them encrypted. For a new container, or in case this one is lost, export a file.',
+    'The file holds your VPN keys, passwords and alert tokens and isn\'t encrypted, so keep it somewhere safe. Clients keep their proxy passwords.',
     'Importing replaces everything except the web password and the statistics. On another network, check the clients\' IP addresses afterwards.'] },
   { id: 'settings/network', title: 'Network', text: ['Which networks at home may use the gateway, and your home address for the leak tests.', 'Changing the networks reconnects the VPN.'] },
   { id: 'settings/dns', title: 'DNS', text: [

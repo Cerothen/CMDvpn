@@ -6,7 +6,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 if [ "${1:-}" != --offline ]; then
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl tcpdump iperf3 xz-utils libatomic1 openssh-server unattended-upgrades >/dev/null
+  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl tcpdump iperf3 python3 python3-requests python3-requests-oauthlib python3-yaml python3-markdown python3-click python3-certifi python3-cryptography python3-paho-mqtt xz-utils libatomic1 openssh-server unattended-upgrades >/dev/null
   # Node.js LTS through nvm. It lives in /opt because the service users cannot read /root.
   NVM_VERSION=v0.42.0
   export NVM_DIR=/opt/nvm
@@ -24,6 +24,21 @@ if [ "${1:-}" != --offline ]; then
 fi
 NODE=/usr/local/bin/node
 [ -x $NODE ] || ln -sfn "$(command -v node)" $NODE
+# >>> apprise
+# Apprise sends the alerts. Debian's own version is too old for some services, such as Microsoft Teams, so this gets one file from PyPI and
+# checks it. What it needs comes from Debian. Without it everything but the alerts works.
+apprise() {
+  local to=/opt/vpngw-apprise v=2.4.0 sum=99c154c730ec8bec469aeb7b35c110801f74c89947c566cfa285e67cf16655ac t
+  [ ! -d "$to/apprise-$v.dist-info" ] || return 0
+  t=$(mktemp -d /opt/.apprise.XXXXXX)
+  if curl -fsSL --retry 2 -o "$t/apprise.whl" "https://files.pythonhosted.org/packages/cf/38/71c1bb9d94f60ea50928383acd8b9d536697b432d290000d5aeb3a7fb661/apprise-$v-py3-none-any.whl" \
+    && echo "$sum  $t/apprise.whl" | sha256sum -c --quiet && python3 -m zipfile -e "$t/apprise.whl" "$t/new" && python3 -m compileall -q "$t/new" >/dev/null; then
+    rm -rf "$to"; mv "$t/new" "$to"; chmod -R go+rX,go-w "$to"
+  else echo "Apprise could not be installed, so alerts can't be sent. To try again: bash /opt/vpngw/setup.sh" >&2; fi
+  rm -rf "$t"
+}
+# <<< apprise
+if [ "${1:-}" != --offline ]; then apprise; fi
 for c in nft wg openvpn openssl curl sysctl; do command -v $c >/dev/null || { echo "$c is missing. Connect the VPN and update again" >&2; exit 1; }; done
 
 # Root login with a password. The gateway firewall only accepts SSH from the local networks, never from clients.
@@ -39,10 +54,10 @@ systemctl disable --now openvpn iperf3 >/dev/null 2>&1 || true
 # The Docker image uses the parts between >>> and <<< too. See docker/start.sh.
 # >>> users
 # One user per job. The controller joins the other groups so it can hand each service its own settings file.
-for u in net web socks ovpn test names; do
+for u in net web socks ovpn test names alert; do
   id "vpngw-$u" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "vpngw-$u"
 done
-usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names vpngw-net
+usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names,vpngw-alert vpngw-net
 # May read the key that the saved VPNs and sign-in secrets are encrypted with.
 getent group vpngw-key >/dev/null || groupadd --system vpngw-key
 usermod -aG vpngw-key vpngw-net
@@ -213,6 +228,24 @@ $SAFE
 [Install]
 WantedBy=multi-user.target
 U
+unit vpngw-alert <<U
+[Unit]
+Description=VPN gateway: sends alerts with Apprise
+After=vpngw-net.service
+ConditionPathExists=/usr/bin/python3
+ConditionPathExists=/opt/vpngw/app/alert.py
+[Service]
+User=vpngw-alert
+ExecStart=/usr/bin/python3 -I /opt/vpngw/app/alert.py
+# Only the controller may ask it to send something. The firewall decides what it can reach.
+RuntimeDirectory=vpngw-alert
+RuntimeDirectoryMode=0750
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
 unit vpngw-test <<U
 [Unit]
 Description=VPN gateway simulated client for leak tests
@@ -368,11 +401,11 @@ chown vpngw-net /etc/resolv.conf
 
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/vpngw.conf
-systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-updater.path
+systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-updater.path
 [ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
 # A version that kept crashing uses up systemd's restarts. Without this the old one couldn't start again when an update is undone.
 systemctl reset-failed 'vpngw-*' 2>/dev/null || true
 systemctl restart vpngw-lockdown
 systemctl restart vpngw-updater.path
-systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names
+systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert
 if [ -f /etc/vpngw-web/auth.json ]; then systemctl restart vpngw-web; fi

@@ -8,6 +8,7 @@ function source(root = path.join(__dirname, '..')) {
   let l = []; try { l = fs.readFileSync(path.join(root, 'source'), 'utf8').trim().split(/\s+/); } catch { /* the defaults below */ }
   return { repo: /^[\w.-]+\/[\w.-]+$/.test(l[0] || '') ? l[0] : REPO, branch: isBranch(l[1] || '') ? l[1] : 'main' };
 }
+// Without vpngw-alert: an update while the VPN is down can't install what that needs, and is no reason to undo it.
 const SERVICES = ['lockdown', 'net', 'web', 'socks', 'ovpn', 'test', 'names'];
 
 // Versions are dates (YYYY.MM.DD.HHmm, UTC) of fixed width, so they sort as text. Tags have a "v" in front.

@@ -18,7 +18,7 @@ service() {
 
 case "${1:-}" in
 build) # while the image is built
-  eval "$(part users)"; eval "$(part lockdown)"; eval "$(part commands)"
+  eval "$(part users)"; eval "$(part lockdown)"; eval "$(part commands)"; eval "$(part apprise)"; apprise
   cat > /usr/local/sbin/vpngw-update <<'C'
 #!/bin/sh
 echo "In Docker, update on the Docker host, in the folder with compose.yaml: docker compose pull && docker compose up -d"
@@ -43,7 +43,7 @@ if [ "${1:-}" != services ]; then
   install -d -m 711 -o vpngw-net -g vpngw-net /run/vpngw
   install -d -m 700 -o vpngw-web -g vpngw-web /run/vpngw-update/ask
   for u in socks ovpn names; do install -d -o vpngw-$u -g vpngw-$u /run/vpngw-$u; done
-  install -d -m 750 -o vpngw-test -g vpngw-test /run/vpngw-test
+  for u in test alert; do install -d -m 750 -o vpngw-$u -g vpngw-$u /run/vpngw-$u; done
   install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
   install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web
 
@@ -74,6 +74,7 @@ service vpngw-net vpngw-net net_admin $NODE $HERE/app/net.js &
 service vpngw-ovpn vpngw-ovpn net_admin $NODE $HERE/app/ovpn.js &
 service vpngw-socks vpngw-socks "" $NODE $HERE/app/socks.js &
 service vpngw-names vpngw-names net_raw $NODE $HERE/app/names.js &
+service vpngw-alert vpngw-alert "" /usr/bin/python3 -I $HERE/app/alert.py &
 (until [ -f /etc/vpngw-web/auth.json ]; do sleep 1; done; service vpngw-web vpngw-web net_bind_service $NODE $HERE/app/web.js) &
 # Looks for a new version when the web page asks. Installing one is up to Docker.
 (while sleep 1; do if [ -e /run/vpngw-update/ask/request ]; then $NODE $HERE/app/updater.js || true; fi; done) &

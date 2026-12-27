@@ -24,6 +24,11 @@ exports.tester = cmd => new Promise((ok, no) => {
   const q = http.request({ socketPath: '/run/vpngw-test/test.sock', method: 'POST', timeout: 30000 }, r => { let b = ''; r.on('data', d => { b += d; }); r.on('end', () => { try { const j = JSON.parse(b); j.error ? no(new Error(j.error)) : ok(j); } catch (e) { no(e); } }); });
   q.on('error', () => no(new Error('The test client is not running'))); q.on('timeout', () => q.destroy()); q.end(JSON.stringify(cmd));
 });
+// job: see alert.py. Answers { ok } or { error }.
+exports.alert = job => new Promise((ok, no) => {
+  const q = http.request({ socketPath: '/run/vpngw-alert/alert.sock', path: '/', method: 'POST', timeout: 60000 }, r => { let b = ''; r.on('data', d => { b += d; }); r.on('end', () => { try { ok(JSON.parse(b)); } catch (e) { no(e); } }); });
+  q.on('error', () => no(new Error('The service that sends alerts is not running. See System'))); q.on('timeout', () => q.destroy()); const b = JSON.stringify(job); q.setHeader('Content-Length', Buffer.byteLength(b)); q.end(b);
+});
 exports.gid = name => { const l = fs.readFileSync('/etc/group', 'utf8').split('\n').find(x => x.startsWith(name + ':')); if (!l) throw new Error(`Group ${name} is missing`); return Number(l.split(':')[2]); };
 exports.setResolv = ip => fs.writeFileSync('/etc/resolv.conf', `nameserver ${ip}\n`);
 // Speed tests use curl because it can be tied to one tunnel ("if!vpn1"), whatever the routes say.
@@ -74,7 +79,8 @@ async function facts({ wireguard }) {
   // Some tools end with an error code after printing their version, so only the text counts.
   const version = (cmd, ...a) => new Promise(ok => execFile(cmd, a, { timeout: 5000 }, (e, out, err) => ok(e && e.code === 'ENOENT' ? '' : `${out}${err}`.trim().split('\n')[0].slice(0, 60) || 'Installed')));
   const works = (...a) => exports.run(...a).then(() => true, () => false);
-  const [nft, ip, wg, openvpn, curl, tcpdump, iperf3] = await Promise.all([version('nft', '--version'), version('ip', '-V'), version('wg', '--version'), version('openvpn', '--version'), version('curl', '--version'), version('tcpdump', '--version'), version('iperf3', '--version')]);
+  const python = new Promise(ok => execFile('python3', ['-I', '-c', 'import sys; sys.path.insert(0, "/opt/vpngw-apprise"); import apprise; print("Apprise", apprise.__version__)'], { timeout: 10000 }, (e, out) => ok(e ? '' : out.trim())));
+  const [apprise, nft, ip, wg, openvpn, curl, tcpdump, iperf3] = await Promise.all([python, version('nft', '--version'), version('ip', '-V'), version('wg', '--version'), version('openvpn', '--version'), version('curl', '--version'), version('tcpdump', '--version'), version('iperf3', '--version')]);
   const link = 'vpncheck'; let wire = wireguard;
   if (!wire && ip) { wire = await works('ip', ['link', 'add', link, 'type', 'wireguard']); if (wire) await works('ip', ['link', 'del', link]); }
   let tun = 'ok'; try { fs.accessSync('/dev/net/tun', fs.constants.R_OK | fs.constants.W_OK); } catch (e) { tun = e.code === 'ENOENT' ? 'missing' : 'denied'; }
@@ -83,10 +89,10 @@ async function facts({ wireguard }) {
   if (fs.existsSync(groups)) for (const u of Object.keys(require('./checks').SERVICES)) services[u] = /^populated 1$/m.test(read(`${groups}/${u}.service/cgroup.events`));
   const docker = !!process.env.VPNGW_DOCKER;
   if (docker) { // no systemd here, so the running processes tell
-    const running = fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).map(p => read(`/proc/${p}/cmdline`).split('\0')).filter(a => /\/node$/.test(a[0])).map(a => a[1]);
-    for (const u of Object.keys(require('./checks').SERVICES)) services[u] = running.includes(`/opt/vpngw/app/${{ 'vpngw-test': 'tester' }[u] || u.slice(6)}.js`);
+    const running = fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).map(p => read(`/proc/${p}/cmdline`).split('\0')).filter(a => /\/(node|python3)$/.test(a[0])).map(a => a.find(x => x.startsWith('/opt/vpngw/app/')));
+    for (const u of Object.keys(require('./checks').SERVICES)) services[u] = running.includes(`/opt/vpngw/app/${{ 'vpngw-test': 'tester.js', 'vpngw-alert': 'alert.py' }[u] || `${u.slice(6)}.js`}`);
   }
-  return { tools: { nft, ip, wg, openvpn, curl, tcpdump, iperf3 }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
+  return { tools: { nft, ip, wg, openvpn, curl, tcpdump, iperf3, apprise }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
     container: { kind: docker ? 'docker' : read('/run/systemd/container').trim(), unprivileged: !/^\s*0\s+0\s/m.test(read('/proc/self/uid_map')) }, tun, wireguard: wire, tester,
     guard: await works('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']), forward: read('/proc/sys/net/ipv4/ip_forward').trim() === '1',
     ipv6: read('/proc/sys/net/ipv6/conf/all/disable_ipv6').trim() === '0', resolv: docker || fs.existsSync('/etc/.pve-ignore.resolv.conf'), services };

@@ -1,6 +1,6 @@
 import { Modal, NavLink, ScrollArea, Text, TextInput } from '@mantine/core';
 import { useHotkeys } from '@mantine/hooks';
-import { IconDevices, IconHelpCircle, IconKey, IconSearch, IconWorld } from '@tabler/icons-react';
+import { IconBell, IconDevices, IconHelpCircle, IconKey, IconSearch, IconWorld } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { useEditor } from '../kit/EditorStack';
@@ -23,6 +23,7 @@ export function Search({ opened, setOpened }: { opened: boolean; setOpened: (v: 
     ]),
     ...s.profiles.map((v) => ({ key: v.id, name: v.name, kind: 'VPN', icon: <IconWorld size={16} />, go: () => editor.open('vpn', v.id) })),
     ...s.logins.map((l) => ({ key: `login-${l.id}`, name: l.name, kind: 'Saved login', icon: <IconKey size={16} />, go: () => editor.open('login', l.id) })),
+    ...s.alerts.map((a) => ({ key: `alert-${a.id}`, name: a.name, kind: 'Alert', icon: <IconBell size={16} />, go: () => editor.open('alert', a.id) })),
     ...s.clients.map((c) => ({ key: c.id, name: c.name, kind: 'Client', icon: <IconDevices size={16} />, go: () => editor.open('client', c.id) })),
     ...help.map((h) => ({ key: `help-${h.id}`, name: h.title, kind: 'Help', icon: <IconHelpCircle size={16} />, go: () => topics.open(h.id) })),
   ];

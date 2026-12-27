@@ -8,6 +8,7 @@ COPY setup.sh /tmp/setup.sh
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends systemd systemd-sysv dbus \
   $(sed -n 's/^ *apt-get install .*--no-install-recommends \(.*\) >.*/\1/p' /tmp/setup.sh) >/dev/null && rm -rf /var/lib/apt/lists/* /usr/sbin/policy-rc.d
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
+RUN eval "$(sed -n '/^# >>> apprise/,/^# <<< apprise/p' /tmp/setup.sh)"; apprise; [ -d /opt/vpngw-apprise ]
 COPY test/real/certs.sh /ci/certs.sh
 RUN bash /ci/certs.sh
 # The network card appears at once, but as on Proxmox it's the container's own network service that gives it an address.

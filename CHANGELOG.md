@@ -18,6 +18,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - Many VPN files can be added at once, with one saved login for all that need one. Files that can't be used, or that you already have, are named and left out.
 - Several VPNs can be selected in the list and deleted at once. If the one in use is among them, the gateway switches to another only once.
 - **System > Backups** keeps the settings after each change, for the newest 30 changes, and can roll back to any of them. It shows what would change first, and a rollback can be undone.
+- **Alerts** sends a message when a leak is caught, all VPNs are down, the VPN switches or a new device is waiting for approval. It has forms for 15 services, such as ntfy, Discord, Telegram, email and Home Assistant, and takes any other Apprise URL. Services on the internet are only reached through the VPN, and those at home directly.
 
 ### Improved
 - The client window says that an IP address or a MAC address is enough, and that a device must match both if you enter both.

@@ -124,7 +124,7 @@ const TEST = { net: '100.127.255.252/30', gw: '100.127.255.253', ip: '100.127.25
 // "ct direction reply" (not "established") matters: a proxy connection opened through the
 // VPN stays "established" when the tunnel drops and would otherwise leave by the LAN port.
 // The "guard" chain is a second, independent block that also counts anything it catches.
-function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, test = false, probe = false, spare = false }) {
+function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, alertTo = [], test = false, probe = false, spare = false }) {
   // While rules are being replaced, Linux can look something up in a { } set that isn't filled yet. So a single value goes without one.
   const braces = a => `{ ${a.join(', ')} }`, set = a => a.length === 1 ? a[0] : braces(a), L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
@@ -173,6 +173,9 @@ function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], v
     ...(webOut && webOut.ip ? [`  oifname ${L} ip daddr ${webOut.ip} tcp dport ${webOut.port} meta skuid "vpngw-web" accept`] : []),
     ...(webOut && !webOut.ip ? [`  oifname "vpn0" tcp dport ${set([...new Set([53, 443, webOut.port])])} meta skuid "vpngw-web" accept`, '  oifname "vpn0" udp dport 53 meta skuid "vpngw-web" accept'] : []),
     '  meta skuid "vpngw-web" ct direction original drop', '  oifname "vpn0" accept',
+    // Alerts to a server at home, such as your own ntfy. Only to its address, only from the service that sends them, and never to a DNS
+    // server there, which could pass a lookup on to the internet. Everything else it sends has to go through the VPN.
+    ...(alertTo.length ? [...['udp', 'tcp'].map(p => `  oifname ${L} ${p} dport { 53, 853 } meta skuid "vpngw-alert" drop`), `  oifname ${L} ip daddr ${set(alertTo)} meta l4proto { tcp, udp } meta skuid "vpngw-alert" accept`] : []),
     // vpn1 only exists while a VPN that is not in use is being tested. Only the controller may use it: nothing is ever forwarded to it.
     ...(probe ? ['  oifname "vpn1" meta skuid "vpngw-net" accept'] : []),
     // vpn2 is the hot spare. It is just as closed until it is renamed to vpn0, which is when it takes over.

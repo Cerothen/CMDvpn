@@ -72,8 +72,8 @@ export function Backup() {
       <Card withBorder>
         <Title order={5} mb="xs">Export settings</Title>
         <Stack gap="sm" maw={716}>
-          <Text size="sm" c="dimmed">One file with your VPNs, saved logins, clients, schedules, networks and single sign-on, for a new container or to keep somewhere else. The automatic backups are only on this gateway. Statistics and the web password aren't in it.</Text>
-          <Alert color="orange" title="The file holds your VPN keys and passwords">Anyone who has it can use your VPN account. It isn't encrypted.</Alert>
+          <Text size="sm" c="dimmed">One file with your VPNs, saved logins, clients, schedules, alerts, networks and single sign-on, for a new container or to keep somewhere else. The automatic backups are only on this gateway. Statistics and the web password aren't in it.</Text>
+          <Alert color="orange" title="The file holds your VPN keys, passwords and alert tokens">Anyone who has it can use your VPN account and send messages in your name. It isn't encrypted.</Alert>
           <form onSubmit={(e) => { e.preventDefault(); void f.save(download); }}>
             <Group align="flex-end"><PasswordInput label="Web password" autoComplete="current-password" w={300} {...f.text('password')} /><Button type="submit" loading={f.saving} leftSection={<IconDownload size={16} />}>Export</Button></Group>
           </form>

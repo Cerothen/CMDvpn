@@ -1,6 +1,7 @@
-import { IconActivity, IconChartBar, IconDevices, IconHelpCircle, IconLayoutDashboard, IconServerCog, IconSettings, IconShieldCheck, IconWorld } from '@tabler/icons-react';
+import { IconActivity, IconBell, IconChartBar, IconDevices, IconHelpCircle, IconLayoutDashboard, IconServerCog, IconSettings, IconShieldCheck, IconWorld } from '@tabler/icons-react';
 import type { ComponentType } from 'react';
 import { Activity } from '../pages/Activity';
+import { Alerts } from '../pages/Alerts';
 import { Logins } from '../pages/Logins';
 import { Leaks, Schedule, Speeds } from '../pages/Checks';
 import { Providers } from '../pages/Providers';
@@ -31,6 +32,7 @@ export const tree: PageGroup[] = [
   ] },
   { id: 'gateway', label: 'Gateway', pages: [
     { id: 'activity', label: 'Activity', icon: IconActivity, render: Activity },
+    { id: 'alerts', label: 'Alerts', icon: IconBell, render: Alerts },
     { id: 'system', label: 'System', icon: IconServerCog, tabs: [{ id: 'status', label: 'Status', render: System }, { id: 'updates', label: 'Updates', render: Updates }, { id: 'backup', label: 'Backups', render: Backup }] },
     { id: 'settings', label: 'Settings', icon: IconSettings, tabs: [
       { id: 'network', label: 'Network', render: Network }, { id: 'dns', label: 'DNS', render: Dns }, { id: 'proxy', label: 'SOCKS5 proxy', render: Proxy },

@@ -14,6 +14,11 @@ export interface Vpn {
   enabled: boolean; current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; rx: number; tx: number; ms: number; connects: number; drops: number; fails: number;
 }
 export interface SavedLogin { id: string; name: string; user: string }
+/** One field of the form for a service. A secret is never sent back to the page. */
+export interface AlertField { key: string; label: string; type: 'text' | 'secret' | 'choice' | 'number' | 'yes'; optional?: boolean; about?: string; need?: string; placeholder?: string; start?: string | number; options?: [string, string][]; link?: string }
+export interface AlertForm { id: string; name: string; fields: AlertField[] }
+/** Somewhere alerts are sent. kept: the secrets it has. home: the local address it is reached at, or blank for the internet. waiting: messages not sent yet. */
+export interface Alert { id: string; name: string; kind: string; enabled: boolean; events: string[]; fields: Record<string, string | number | boolean>; kept: string[]; place: string; home: string; waiting: number; last: { t: number; error: string } | null }
 /** Days are 0 (Sunday) to 6. If `to` isn't later than `from`, it is on the next day. */
 export interface Hours { days: number[]; from: string; to: string }
 export interface Client { /** When access ends for good, or 0. */ until: number; /** When it has access. Empty: always. */ hours: Hours[]; access: { open: boolean; why: '' | 'off' | 'ended' | 'hours' | 'data'; /** When that changes by itself, or 0. */ next: number }; limit: Limit | null; quota: Quota | null; id: string; name: string; ip: string; mac: string; user: string; enabled: boolean; last: number; up: number; down: number; open: number; at: string[]; /** Whether its hostnames are counted. */ names: boolean; /** The VPN it last used today. */ vpn: string }
@@ -29,7 +34,7 @@ export interface Status {
   lastLeak: { t: number; ok: boolean; leak: boolean } | null; speed: { running: string; next: number; pending: { name: string; at: number } | null; sources: Source[] };
   /** Null while it is switched off. */ spare: { id: string; name: string; state: 'ready' | 'connecting' | 'none'; error: string } | null; /** The VPNs that are switched on, best first. */ ranking: { id: string; mbps: number; drops: number; failing: boolean }[];
   failback: { name: string; state: 'picked' | 'manual' | 'quiet' | 'daily' | 'steady' | 'waiting'; at: number } | null; watch: { t: number; ok: boolean; leak: boolean; checks: Check[] }; quietHour: string;
-  lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[]; logins: SavedLogin[];
+  lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[]; logins: SavedLogin[]; alerts: Alert[];
   dns: { listen: string; upstream: string; source: string; silent: string; seenAs: string; bootstrap: string[]; needed: boolean }; /** ip: what the home address or hostname stands for now. */ home: { ip: string; error: string }; forwards: Forward[]; settings: Settings;
 }
 export interface LeakRun { t: number; auto: boolean; vpn: string; ok: boolean; leak: boolean; list: TestResult[] }

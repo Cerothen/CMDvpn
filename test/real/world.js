@@ -248,6 +248,23 @@ const scenarios = {
     offer(['good', '2099.01.01.0000']); await must('updateCheck'); const u = await until('the new version to be found', async () => { const x = await call('updates'); return !x.running && x.found && x; });
     check('Docker: a new version is found, and installing it is left to Docker', u.docker && u.found.newer && /image/.test((await call('updateInstall')).error), u); await caught();
   },
+  // Alerts: directly to a server at home, also while every VPN is down, and to the internet only through a VPN.
+  async alerts() {
+    for (const [n, ip] of [['admin', '192.168.50.5'], ['stranger', '192.168.50.52']]) bg(`hook-${n}`, ...ns(n, 'node', `${CI}/internet.js`, 'hook', `${T}/hook-${n}.log`, ip));
+    const home = () => lines(`${T}/hook-admin.log`), far = () => lines(`${T}/net.log`).filter(x => x.kind === 'hook'), got = (what, list, re, s) => until(what, async () => list().find(x => re.test(x.body)), s).catch(async e => { const x = await call('status').catch(() => ({})); throw new Error(`${e.message}\n    ${JSON.stringify((x.alerts || []).map(a => [a.name, a.waiting, a.last]))} ${x.state}\n    ${list().map(x => x.body.slice(0, 200)).join('\n    ')}\n    ${(x.events || []).slice(0, 12).map(v => v.m).join('\n    ')}`); });
+    await start(await openvpn(1), await openvpn(2)); await on(1); await working('Before', 1); const events = ['leak', 'down', 'switch', 'device'];
+    const near = await must('saveAlert', { name: 'Home', kind: 'webhook', events, fields: { webhook: 'http://hook.lan:8090/x', ip: '192.168.50.5' } }), away = await must('saveAlert', { name: 'Internet', kind: 'custom', events, fields: { url: 'jsons://files.test/hook' } });
+    await must('testAlert', { id: near.id }); await must('testAlert', { id: away.id }); const h = await got('the test at home', home, /work/), f = await got('the test on the internet', far, /work/); check('Alerts: at home from the gateway itself, on the internet from the VPN', h.src === GW && f.src === EXIT(1), [h, f]);
+    await got('the unapproved device to be reported', far, /192\.168\.50\.52/, 60); check('Alerts: a device waiting for approval is reported', true);
+    await power(1, false); await on(2); const sw = await got('the switch to be reported', far, /Switched to/, 60); check('Alerts: a switch is reported through the new VPN', sw.src === EXIT(2), sw);
+    await power(2, false); await settled('every VPN to be down', s => s.state === 'down', 220); await got('the outage to be reported at home', home, /All VPNs are down/, 150); check('Alerts: an outage is reported at home while it lasts', true);
+    const as = (to, more = '') => inside(`runuser -u vpngw-alert -- curl -sk -m 3 ${more} ${to} >/dev/null && echo through || echo blocked`).then(x => x.trim());
+    check('Alerts: their user only gets to the server at home', await as('http://192.168.50.5:8090') === 'through'); for (const to of ['https://1.1.1.1', 'https://192.0.2.50/hook', 'http://192.168.50.52:8090', 'http://192.168.50.1']) check(`Alerts: their user is kept from ${to}`, await as(to) === 'blocked');
+    check('Alerts: the one for the internet waits', !far().some(x => /are down/.test(x.body)) && (await call('status')).alerts[1].waiting > 0); await cut('Every VPN down');
+    await power(1, true); await settled('recovery by itself', s => s.state === 'connected' && s.publicIp === EXIT(1), 200); const l = await got('the outage on the internet', far, /All VPNs are down/, 60); check('Alerts: what waited is sent through the VPN once one works', l.src === EXIT(1), l);
+    await must('removeAlert', { id: near.id }); check('Alerts: a deleted one closes the way to its server', await as('http://192.168.50.5:8090') === 'blocked'); check('Alerts: nothing reached another device at home', !lines(`${T}/hook-stranger.log`).length);
+    const wrong = (await must('system')).checks.filter(c => /[Aa]pprise|Alerts/.test(c.name)); check('System: Apprise and its service are fine', wrong.length === 2 && wrong.every(c => c.status === 'ok'), wrong); await working('Afterwards', 1); await caught();
+  },
   // Proves the observers work: with the kill switch and the lock in the routing removed by hand, all three must notice.
   async alarm() {
     await start(await wireguard(1)); await on(1); await working('Before', 1); await noLeaks();

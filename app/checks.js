@@ -11,12 +11,13 @@ const TOOLS = [
   ['openvpn', 'openvpn', 'OpenVPN VPNs', 'openvpn'],
   ['curl', 'curl', 'Speed tests'],
   ['iperf3', 'iperf3', 'Speed tests with an iperf3 provider', 'iperf3'],
+  ['apprise', 'python3', 'Alerts', 'alerts'],
   ['tcpdump', 'tcpdump', 'Hostname counts in the statistics', 'names'],
 ];
-const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'SOCKS5 proxy', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client', 'vpngw-names': 'Hostname counter' };
+const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'SOCKS5 proxy', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client', 'vpngw-names': 'Hostname counter', 'vpngw-alert': 'Alerts' };
 
-// f: see facts() in real.js. types: the kinds of VPN in the list. tests: a leak test is running. iperf3: the scheduled speed tests use it.
-function judge(f, { types = [], tests = false, names = false, iperf3 = false } = {}) {
+// f: see facts() in real.js. types: the kinds of VPN in the list. tests: a leak test is running. iperf3: the scheduled speed tests use it. alerts: there are some.
+function judge(f, { types = [], tests = false, names = false, iperf3 = false, alerts = false } = {}) {
   const out = [], add = (group, name, status, detail, more = {}) => out.push({ group, name, status, detail, ...more });
   const docker = f.container.kind === 'docker';
   // In Docker nothing is installed or restarted by hand, so there the advice is the same for everything inside the container.
@@ -26,6 +27,7 @@ function judge(f, { types = [], tests = false, names = false, iperf3 = false } =
     const version = f.tools[cmd];
     if (version) { add('Tools', cmd, 'ok', version); continue; }
     if (type === 'names') { add('Tools', cmd, 'warn', names ? 'Not installed. Only the proxy\'s hostnames are counted' : 'Not installed. Counting hostnames is off', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
+    if (type === 'alerts') { add('Tools', cmd, alerts ? 'bad' : 'warn', alerts ? 'Not installed' : 'Not installed. You have no alerts', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, 'bash /opt/vpngw/setup.sh') }); continue; }
     if (type === 'iperf3') { add('Tools', cmd, iperf3 ? 'bad' : 'warn', iperf3 ? 'Not installed' : 'Not installed. Your main speed test provider doesn\'t need it', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
     const needed = !type || types.includes(type);
     add('Tools', cmd, needed ? 'bad' : 'warn', needed ? 'Not installed' : 'Not installed. No VPN in your list needs it', { effect: `Needed for: ${use}`,
