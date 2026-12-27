@@ -7,11 +7,11 @@ export interface Vpn {
   enabled: boolean; current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; rx: number; tx: number; ms: number; connects: number; drops: number; fails: number;
 }
 export interface Client { id: string; name: string; ip: string; mac: string; user: string; enabled: boolean; last: number; up: number; down: number; open: number; at: string[]; /** Whether its hostnames are counted. */ names: boolean; /** The VPN it last used today. */ vpn: string }
-export interface Unknown { ip: string; mac: string; last: number; clash: string }
+export interface Unknown { ip: string; mac: string; last: number; clash: string; /** Someone uses this page from it. */ self: boolean }
 export interface Check { name: string; ok: boolean; leak?: boolean; skipped?: boolean; detail: string }
 export interface TestResult { title: string; ok: boolean; checks: Check[] }
 export interface Forward { proto: 'tcp' | 'udp'; port: number; toPort: number; client: string; name: string }
-export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; socks: { enabled: boolean; port: number }; speed: { mode: string; /** Blank: the quietest hour. */ at: string; every: number; auto: boolean; slower: number; delay: number }; leakEvery: number; leakWatch: number;
+export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; autoApprove: boolean; socks: { enabled: boolean; port: number }; speed: { mode: string; /** Blank: the quietest hour. */ at: string; every: number; auto: boolean; slower: number; delay: number }; leakEvery: number; leakWatch: number;
   failback: { mode: string; after: number; every: number; at: string; wait: number; to: string; manual: boolean }; stats: { names: boolean; keepNames: number; keep: number }; timezone: string }
 export interface Status {
   state: State; since: number; error: string; current: string; publicIp: string; country: string; leaked: number; rx: number; tx: number; retryAt: number; enabled: boolean; busy: boolean;

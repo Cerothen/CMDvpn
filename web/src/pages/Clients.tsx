@@ -10,6 +10,7 @@ import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../ki
 import { act, Cancelled, saved, useForm } from '../kit/form';
 import { Copy, info, Line, Two } from '../kit/parts';
 import { about } from '../text';
+import { saveSettings } from './Settings';
 
 const IP = /^(\d{1,3}\.){3}\d{1,3}$/, MAC = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
 
@@ -92,6 +93,7 @@ function Waiting({ u }: { u: Unknown }) {
   return (
     <Group justify="space-between" gap="xs">
       <Text size="sm">{[u.ip, u.mac || 'behind the router', `last tried ${ago(u.last).toLowerCase()}`].join(' · ')}</Text>
+      {u.self && <Text size="sm" c="dimmed">This page was opened from this device. As a client it can't open it.</Text>}
       {u.clash ? <Text size="sm" c="dimmed">Uses the IP address of "{u.clash}" with a different MAC address</Text> : (
         <Group gap="xs" wrap="nowrap"><TextInput size="xs" aria-label={`Name for ${u.ip}`} placeholder="Name, such as TV" maxLength={60} value={name} onChange={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') void approve(); }} /><Button size="compact-sm" loading={busy} onClick={() => void approve()}>Approve</Button></Group>
       )}
@@ -100,15 +102,25 @@ function Waiting({ u }: { u: Unknown }) {
 }
 /** Devices that tried to use the gateway and aren't clients. Shown only while there are any. */
 export function UnknownDevices() {
-  const { unknown } = useStatus();
+  const { unknown, settings } = useStatus();
   if (!unknown.length) return null;
   return (
     <Card withBorder>
       <Title order={5}>Waiting for approval</Title>
-      <Text size="sm" c="dimmed" mb="xs">These devices tried to use the gateway and are blocked. Ignore any you don't know.</Text>
+      <Text size="sm" c="dimmed" mb="xs">These devices tried to use the gateway and are blocked. {settings.autoApprove ? 'They could not be approved automatically, or it happens within a minute.' : 'Ignore any you don\'t know.'}</Text>
       <Stack gap="xs">{unknown.map((u) => <Waiting key={u.ip} u={u} />)}</Stack>
     </Card>
   );
+}
+
+/** Off unless someone chooses otherwise: with it, anything on the local networks can use the VPN. */
+function AutoApprove() {
+  const s = useStatus(), confirm = useConfirm();
+  const turn = async (on: boolean) => {
+    if (on && !(await confirm({ title: 'Approve new devices automatically?', body: 'Any device on your local networks that uses this gateway then gets access without you looking at it, including the ones waiting now. To keep a device out, switch it off instead of deleting it.', confirmLabel: 'Switch on' }))) return;
+    await act(() => saveSettings(() => ({ autoApprove: on })));
+  };
+  return <Switch label="Approve new devices automatically" checked={s.settings.autoApprove} onChange={(e) => void turn(e.currentTarget.checked)} />;
 }
 
 export function Clients() {
@@ -117,6 +129,7 @@ export function Clients() {
   return (
     <Stack>
       <Group justify="space-between"><Text size="sm" c="dimmed">Only these can use the VPN.</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('client', null)}>New client</Button></Group>
+      <AutoApprove />
       <UnknownDevices />
       <DataTable rows={s.clients} id={(c) => c.id} name={(c) => c.name} onOpen={(c) => editor.open('client', c.id)} onBulkDelete={(c) => void remove(c)} empty="No clients yet. Add one, or point a device at the gateway and approve it here."
         bulk={[{ label: 'Switch on', onClick: (c) => void turn(c, true) }, { label: 'Switch off', onClick: (c) => void turn(c, false) }]}

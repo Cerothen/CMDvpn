@@ -85,7 +85,7 @@ function watch(q, s) {
 async function look() {
   looking = true;
   while (watchers.size) {
-    const r = await ask('status', '{}').catch(() => null), data = r && r.code === 200 ? `event: status\ndata: ${JSON.stringify(r.body)}\n\n` : 'event: offline\ndata: {}\n\n';
+    const r = await ask('status', JSON.stringify({ from: [...watchers].map(w => from(w.q)) })).catch(() => null), data = r && r.code === 200 ? `event: status\ndata: ${JSON.stringify(r.body)}\n\n` : 'event: offline\ndata: {}\n\n';
     for (const w of watchers) {
       let ok = false; try { ok = authed(w.q); } catch { /* no password file: nobody is signed in */ }
       if (!ok) { w.s.end('event: signedout\ndata: {}\n\n'); watchers.delete(w); continue; }

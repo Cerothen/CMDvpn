@@ -24,7 +24,7 @@ function newLogin(name, user, pass) { // returns the plain password once, separa
   const o = { user: user || `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'client'}-${crypto.randomBytes(2).toString('hex')}`, salt, hash: hashLogin(plain, salt) };
   Object.defineProperty(o, 'plain', { value: plain, enumerable: false }); return o;
 }
-let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], enabled: true, socks: { enabled: true, port: 1080 }, clients: [], forwards: [], webOut: null,
+let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], enabled: true, socks: { enabled: true, port: 1080 }, clients: [], autoApprove: false, managers: [], forwards: [], webOut: null, // managers: MAC or IP addresses the web page was used from
   // Speed tests: mode is off, daily or hours (every so many). A blank time of day means the quietest hour. slower: percent. delay: minutes.
   speed: {}, leakEvery: 24, leakWatch: 5, timezone: '', // hours, minutes
   // Going back up the list after a failover. mode: off, stable (once it has worked for "after" minutes) or daily. every: minutes between tries.
@@ -493,6 +493,7 @@ const lastAuto = () => (hist.leaks.find(x => x.auto) || { t: 0 }).t;
 const nextLeak = () => Math.max(lastAuto() + cfg.leakEvery * 3600 * sys.second, startedAt + 300 * sys.second), startedAt = Date.now();
 const planner = setInterval(() => {
   if (busy || speeding || tests.running || watch.running) return;
+  autoApprove().catch(e => log(e.message));
   if (cfg.leakWatch && Date.now() >= watch.next && info && !back.trying) return void leakWatch().catch(e => log(e.message));
   if (st.state !== 'connected' || back.trying) return;
   if (cfg.leakEvery && Date.now() >= nextLeak()) { Object.assign(tests, { running: true, step: 'Starting', list: [] }); return later(() => runTests(['current'], true)); }
@@ -593,6 +594,20 @@ const byId = id => { const i = cfg.profiles.findIndex(p => p.id === id); if (i <
 const span = d => Math.min(400, Math.max(1, Math.floor(Number(d)) || 7));
 const zoneOk = z => { if (typeof z !== 'string' || !/^[A-Za-z][\w+/-]{1,60}$/.test(z)) return false; try { return !!new Intl.DateTimeFormat('en', { timeZone: z }); } catch { return false; } };
 const refresh = async () => { info = await lanInfo(); await applyFirewall(); };
+// A client can't open the web page, so devices that someone manages the gateway from are never approved automatically.
+const isManager = (ip, mac) => cfg.managers.some(m => m === ip || m === mac);
+function noteManager(ip) { const m = neigh.get(ip) || ip; if (!net.isIPv4(ip) || cfg.managers.includes(m)) return; cfg.managers = [m, ...cfg.managers].slice(0, 20); save(); }
+async function autoApprove() {
+  if (!cfg.autoApprove || !info || tests.running) return; let any = false;
+  for (const u of people([]).unknown) {
+    if (u.clash || u.self || Date.now() - u.last > 600e3 || cfg.clients.length >= 250) continue;
+    try { // by MAC address alone where there is one, so the device stays approved when its IP address changes
+      const c = checkClient({ name: `Device ${u.ip}`, ip: u.mac ? '' : u.ip, mac: u.mac });
+      cfg.clients.push({ id: crypto.randomBytes(6).toString('hex'), ...c, enabled: true, ...newLogin(c.name) }); any = true; log(`Approved "${c.name}" automatically${u.mac ? ` (${u.mac})` : ''}`);
+    } catch { /* it stays in the list, for someone to look at */ }
+  }
+  if (any) await applyClients();
+}
 function people(proxy) {
   const clients = cfg.clients.map(c => {
     const sum = totals.clients[c.id] || {}, o = { id: c.id, name: c.name, ip: c.ip, mac: c.mac, user: c.user, enabled: c.enabled, last: 0, up: sum.up || 0, down: sum.down || 0, open: 0, at: [], names: c.names !== false, vpn: stats.using(c.id) };
@@ -602,7 +617,7 @@ function people(proxy) {
   });
   const unknown = [...seen].filter(([ip, s]) => !cfg.clients.some(c => matches(c, ip, s.mac))).map(([ip, s]) => {
     const clash = cfg.clients.find(c => c.ip === ip);
-    return { ip, mac: info && onOwnNet(ip) && s.mac !== routerMac ? s.mac : '', last: s.last, clash: clash ? clash.name : '' };
+    return { ip, mac: info && onOwnNet(ip) && s.mac !== routerMac ? s.mac : '', last: s.last, clash: clash ? clash.name : '', self: isManager(ip, s.mac) };
   }).sort((a, b) => b.last - a.last);
   return { clients, unknown };
 }
@@ -651,7 +666,7 @@ function checkSettings(b) {
   const keeping = { names: !!keepIt.names, keepNames: whole('keepNames', keepIt.keepNames, 1, 400, 'Days to keep hostnames'), keep: whole('keep', keepIt.keep, 7, 1825, 'Days to keep statistics') };
   const leakEvery = b.leakEvery === undefined ? cfg.leakEvery : whole('leakEvery', b.leakEvery, 0, 168, 'Hours between leak checks'), leakWatchEvery = b.leakWatch === undefined ? cfg.leakWatch : whole('leakWatch', b.leakWatch, 0, 60, 'Minutes between looks');
   const timezone = b.timezone === undefined ? cfg.timezone : b.timezone; if (timezone && !zoneOk(timezone)) throw bad('timezone', 'Choose a time zone from the list');
-  return { lanNets, dns, bootstrapDns, homeIp, speed, leakEvery, leakWatch: leakWatchEvery, failback, stats: keeping, timezone, socks: { enabled: !!s.enabled, port: Number(s.port) } };
+  return { lanNets, dns, bootstrapDns, homeIp, autoApprove: b.autoApprove === undefined ? cfg.autoApprove : b.autoApprove === true, speed, leakEvery, leakWatch: leakWatchEvery, failback, stats: keeping, timezone, socks: { enabled: !!s.enabled, port: Number(s.port) } };
 }
 function checkForward(b, clients, forwards) {
   if (!['tcp', 'udp'].includes(b.proto) || !L.portOk(b.port)) throw bad('port', 'Choose TCP or UDP and a port from 1 to 65535');
@@ -689,7 +704,7 @@ const api = {
       lan: info && { ip: info.ip, router: info.router, own: info.own }, ...people(proxy),
       profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); const { ips, ...sum } = totals.vpn[p.id] || {}; return { id: p.id, name: p.name, enabled: isOn(p), type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ms: 0, connects: 0, drops: 0, fails: 0, ...sum }; }),
       dns: { listen: info ? info.ip : '', upstream: live ? live.dns : '', source: live ? live.source : '', silent: live && live.choices[0] && live.dns !== live.choices[0].ip ? live.choices[0].ip : '', seenAs: st.resolver, bootstrap: bootstrap(), needed: usable().some(p => L.parseVpn(p.text).remotes.some(r => !net.isIPv4(r.host))) },
-      forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, socks: { ...cfg.socks }, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, timezone: cfg.timezone } };
+      forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, autoApprove: cfg.autoApprove, socks: { ...cfg.socks }, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, timezone: cfg.timezone } };
   },
   async health() { // shown without signing in, so no names or addresses
     const l = hist.leaks[0]; return { ok: st.state === 'connected' && !(l && l.leak) && !watch.leak, status: st.state, since: new Date(st.since).toISOString(), leakTest: !l ? 'never run' : l.leak ? 'leak' : l.ok ? 'passed' : 'incomplete', leakTestAt: l ? new Date(l.t).toISOString() : null,
@@ -769,7 +784,7 @@ const api = {
     if (again && cfg.enabled && usable().length) { const i = Math.max(0, cfg.profiles.findIndex(p => p.id === st.current)); gen++; return { reconnecting: true, ...later(() => connect(i, because || 'start')) }; }
     await lock(async () => { await refresh(); writeSocks(); }); return {};
   },
-  async exportSettings() { const { webOut, ...gateway } = cfg; return gateway; }, // with VPN keys: the web service asks for the password first
+  async exportSettings() { const { webOut, managers, ...gateway } = cfg; return gateway; }, // with VPN keys: the web service asks for the password first
   async importSettings(b) {
     if (tests.running) throw new Error('Wait for the leak test to finish');
     info = await lanInfo(); const next = checkImport(b.gateway, { from: b.from, confirmSelf: b.confirmSelf });
@@ -800,7 +815,7 @@ const api = {
 if (!SOCK.startsWith('\\\\')) fs.rmSync(SOCK, { force: true }); // left over from the last run. Windows pipes have no file
 const server = http.createServer((q, s) => { let b = ''; q.on('data', d => { b += d; if (b.length > (q.url === '/importSettings' ? 2e7 : 400000)) q.destroy(); }); q.on('end', async () => {
   const send = (c, o) => { s.writeHead(c, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(o)); };
-  try { const n = q.url.slice(1); if (!Object.hasOwn(api, n)) return send(404, { error: 'Not found' }); send(200, await api[n](JSON.parse(b || '{}'))); } catch (e) { send(e.self ? 409 : 400, { error: e.message, field: e.field }); }
+  try { const n = q.url.slice(1); if (!Object.hasOwn(api, n)) return send(404, { error: 'Not found' }); const o = JSON.parse(b || '{}'); for (const ip of [].concat(o.from || [])) noteManager(ip); send(200, await api[n](o)); } catch (e) { send(e.self ? 409 : 400, { error: e.message, field: e.field }); }
 }); });
 server.listen(SOCK, () => { if (!MOCK) { fs.chownSync(SOCK, -1, sys.gid('vpngw-web')); fs.chmodSync(SOCK, 0o660); } });
 process.on('SIGTERM', () => { clearInterval(timer); clearInterval(planner); try { clock(); countVpn(); countProxy(); countNames(); stats.sessionEnd('restart'); dirty = true; saveTotals(true); } catch { /* counted up to the last save */ } process.exit(0); }); // the firewall stays loaded

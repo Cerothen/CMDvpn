@@ -63,6 +63,7 @@ export const help: HelpTopic[] = [
     'Nothing can use the VPN until it is a client. Add one yourself, or point a device at the gateway and approve it here.',
     'A client is known by its IP address, its MAC address or both. If you give both, both must match. With neither, it can only use the SOCKS5 proxy, from any local device that has the login.',
     'The switch turns gateway and proxy access on or off together, and cuts open connections.',
+    'With "Approve new devices automatically", any device that uses the gateway becomes a client by itself, known by its MAC address. Devices this page was opened from are left out, because they would lose access to it. To keep a device out, switch it off: a deleted one is approved again when it comes back.',
     'A client with an IP or MAC address can\'t open this page or SSH, even while switched off. That can\'t be done for proxy-only clients, because they have no fixed address.'] },
   { id: 'connect', title: 'Connecting a device', text: [
     'To send everything through the VPN, set the gateway\'s address as both the gateway and the DNS server on the device, and turn IPv6 off there.',

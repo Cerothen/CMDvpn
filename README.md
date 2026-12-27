@@ -97,6 +97,9 @@ Then, on the web page:
 Nothing can use the VPN until it is a client. Add one yourself, or point a device at the gateway and approve it under
 **Waiting for approval**, on the dashboard or under **Clients**. Approving fills in its IP and MAC address and creates its proxy login.
 
+**Approve new devices automatically**, under **Clients**, does this for every device that uses the gateway. It is off by default, because
+then anything on your local networks can use the VPN. To keep one device out, switch it off instead of deleting it.
+
 | Identified by | What it can use |
 |---|---|
 | IP, MAC or both (both must match) | Gateway and proxy |

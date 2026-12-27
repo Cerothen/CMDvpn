@@ -122,8 +122,8 @@ function client(port) {
   const until = async (f, what) => { for (let i = 0; i < 300; i++) { const s = await call('status').catch(() => ({})); if (s.code === 200 && f(s)) return s; await wait(50); } A.fail('never happened: ' + what + ' ' + JSON.stringify(await call('status')).slice(0, 1500)); };
   return { jar, req, call, until, on: () => until(s => s.state === 'connected' && !s.busy, 'connected'), tests: async which => { A.equal((await call('test', { which })).code, 200); const s = await until(x => !x.tests.running && !x.busy, 'tests finish'); return s.tests.list; } };
 }
-async function boot(t) {
-  const d = U.temp(), port = 30000 + Math.floor(Math.random() * 20000), ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
+async function boot(t, before = () => {}) {
+  const d = U.temp(); before(d); const port = 30000 + Math.floor(Math.random() * 20000), ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
   for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0)) break; await wait(100); }
   const flag = (n, on = true) => on ? fs.writeFileSync(path.join(d, n), '') : fs.rmSync(path.join(d, n)); return { d, port, c, flag, ps };
 }
@@ -296,6 +296,18 @@ test('Usage: address history, time in use, hostnames and the VPN each client use
   A.equal((await c.call('timezone', { zone: 'America/New_York' })).code, 200); A.equal((await c.call('status')).settings.timezone, 'America/New_York'); await c.call('timezone', { zone: 'Europe/Paris' }); A.equal((await c.call('status')).settings.timezone, 'America/New_York', 'only the first time'); A.equal((await c.call('settings', { ...SET, timezone: 'Mars/Base' })).field, 'timezone');
   await Promise.all(ps.map(p => new Promise(r => { p.on('exit', r); p.kill(); }))); const again = U.start(d, port); t.after(() => again.forEach(p => p.kill())); for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0)) break; await wait(100); } await c.call('login', { password: 'demo-password' }); await c.on();
   A.equal((await json('names', { days: 7 })).lookups, 1, 'not counted again after a restart'); A.equal((await json('stats', { days: 1 })).sessions.at(-1).name, 'nl'); await c.call('clearStats', { what: 'names' }); A.equal((await json('names', { days: 7 })).total, 0); await c.call('removeClient', { id: qb.id }); A.equal((await json('stats', { days: 1 })).clients.length, 0); noLeaks(d);
+});
+test('Clients: new devices are approved automatically only when that is switched on', async t => {
+  const { d, c } = await boot(t); await c.call('login', { password: 'demo-password' }); await add(c, 'nl'); let s = await c.on();
+  s = await c.until(x => x.unknown.length, 'a waiting device'); A.equal(s.settings.autoApprove, false, 'off by default'); await wait(1500); s = await c.call('status'); A.deepEqual([s.clients.length, s.unknown.length > 0], [0, true]);
+  A.equal((await c.call('settings', { ...s.settings, autoApprove: true })).code, 200); s = await c.until(x => !x.unknown.length, 'all approved');
+  const tv = s.clients.find(x => x.mac === M(77)), n = s.clients.length; A.deepEqual([tv.ip, tv.enabled], ['', true]); A.ok(s.events.some(e => /automatically/.test(e.m)));
+  A.equal((await c.call('enableClient', { id: tv.id, on: false })).code, 200); await wait(1500); s = await c.call('status'); A.deepEqual([s.clients.length, s.clients.find(x => x.id === tv.id).enabled], [n, false], 'one that is switched off stays off');
+});
+test('Clients: a device the page is used from is never approved automatically', async t => {
+  const { d, port, c } = await boot(t, d => fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ autoApprove: true, managers: [M(77)] })));
+  await c.call('login', { password: 'demo-password' }); const mine = x => x.unknown.find(u => u.mac === M(77)); await c.until(mine, 'the device'); await wait(1500);
+  const s = await c.call('status'); A.equal(mine(s).self, true); A.ok(!s.clients.some(x => x.mac === M(77))); A.ok(!('managers' in (await c.call('export', { password: 'demo-password' })).gateway));
 });
 test('Interface files: the built page in app/ui is complete', async t => {
   const { c } = await boot(t), r = await c.req('GET', '/'); A.equal(r.code, 200);
