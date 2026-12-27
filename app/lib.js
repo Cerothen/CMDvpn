@@ -207,4 +207,15 @@ function judge(samples, { exits, homeIp, blockedFrom, blockedTo }) {
   return { ok: !bad.size && samples.length > 0, problems: [...bad], blocked, through };
 }
 
-module.exports = { TEST, judge, parseCidr, within, inNet, isPublic, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };
+// Reads the loaded rules back (nft -j -t list table) and says what is missing from the kill switch.
+function firewallHoles(j) {
+  const chain = n => (j.nftables.find(o => o.chain && o.chain.name === n) || {}).chain, rules = n => j.nftables.filter(o => o.rule && o.rule.chain === n).map(o => o.rule.expr), out = [];
+  for (const [n, what] of [['input', 'incoming'], ['forward', 'client'], ['output', 'the gateway\'s own']]) { const c = chain(n); if (!c || c.hook !== n || c.policy !== 'drop') out.push(`Nothing blocks ${what} traffic by default`); }
+  const g = chain('guard'), last = rules('guard').at(-1) || [];
+  if (!g || g.hook !== 'postrouting' || last.length !== 2 || last[0].counter !== 'leaked' || !('drop' in last[1])) out.push('The backup block is missing');
+  return out;
+}
+// The rules without what changes by itself, to notice if something else changed them.
+const rulesPrint = j => JSON.stringify(j.nftables.filter(o => o.chain || o.rule || o.set).map(o => { const [k, { handle, ...v }] = Object.entries(o)[0]; if (k === 'set') delete v.elem; return [k, v]; }));
+
+module.exports = { firewallHoles, rulesPrint, TEST, judge, parseCidr, within, inNet, isPublic, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };

@@ -4,23 +4,36 @@ export type State = 'stopped' | 'connecting' | 'connected' | 'down';
 export interface Speed { id: string; name: string; t: number; mbps?: number; ms?: number; error?: string; auto?: boolean; usual?: number }
 export interface Vpn {
   id: string; name: string; type: 'wireguard' | 'openvpn'; server: string; port: number; proto: string; needsAuth: boolean; user: string;
-  current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; rx: number; tx: number;
+  enabled: boolean; current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; rx: number; tx: number; ms: number; connects: number; drops: number; fails: number;
 }
-export interface Client { id: string; name: string; ip: string; mac: string; user: string; enabled: boolean; last: number; up: number; down: number; open: number; at: string[] }
+export interface Client { id: string; name: string; ip: string; mac: string; user: string; enabled: boolean; last: number; up: number; down: number; open: number; at: string[]; /** Whether its hostnames are counted. */ names: boolean; /** The VPN it last used today. */ vpn: string }
 export interface Unknown { ip: string; mac: string; last: number; clash: string }
 export interface Check { name: string; ok: boolean; leak?: boolean; skipped?: boolean; detail: string }
 export interface TestResult { title: string; ok: boolean; checks: Check[] }
 export interface Forward { proto: 'tcp' | 'udp'; port: number; toPort: number; client: string; name: string }
-export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; socks: { enabled: boolean; port: number }; speed: { every: number; auto: boolean; slower: number; delay: number }; leakEvery: number }
+export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; socks: { enabled: boolean; port: number }; speed: { mode: string; /** Blank: the quietest hour. */ at: string; every: number; auto: boolean; slower: number; delay: number }; leakEvery: number; leakWatch: number;
+  failback: { mode: string; after: number; every: number; at: string; wait: number; to: string; manual: boolean }; stats: { names: boolean; keepNames: number; keep: number }; timezone: string }
 export interface Status {
   state: State; since: number; error: string; current: string; publicIp: string; country: string; leaked: number; rx: number; tx: number; retryAt: number; enabled: boolean; busy: boolean;
   events: { t: number; m: string }[]; tests: { running: boolean; step: string; list: TestResult[]; at: number }; histAt: number; totalsSince: number;
   lastLeak: { t: number; ok: boolean; leak: boolean } | null; speed: { running: string; next: number; pending: { name: string; at: number } | null };
+  failback: { name: string; state: 'faster' | 'manual' | 'quiet' | 'daily' | 'steady' | 'waiting'; at: number } | null; watch: { t: number; ok: boolean; leak: boolean; checks: Check[] }; quietHour: string;
   lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[];
   dns: { listen: string; upstream: string; source: string; seenAs: string; bootstrap: string[]; needed: boolean }; forwards: Forward[]; settings: Settings;
 }
 export interface LeakRun { t: number; auto: boolean; vpn: string; ok: boolean; leak: boolean; list: TestResult[] }
-export interface History { leaks: LeakRun[]; speeds: Speed[] }
+export interface WatchRun { t: number; leak: boolean; vpn: string; checks: Check[] }
+export interface History { leaks: LeakRun[]; speeds: Speed[]; watch: WatchRun[] }
+export interface Session { vpn: string; name: string; ip: string; country: string; why: string; from: number; to: number; end: string }
+export interface Host { name: string; n: number; last: number; by: Record<string, number> }
+export interface Hosts { total: number; lookups: number; list: Host[] }
+export interface Overview {
+  days: { day: string; on: number; down: number; off: number; vpn: Record<string, number>; clients: Record<string, number> }[]; hours: number[]; watch: number; bad: number; quietHour: string; sessions: Session[];
+  vpns: { id: string; name: string; rx: number; tx: number; ms: number; connects: number; drops: number; fails: number; peak: number }[];
+  clients: { id: string; up: number; down: number; ms: number; vpn: Record<string, number>; hosts: number }[];
+}
+export interface VpnUse { days: { day: string; rx: number; tx: number; ms: number }[]; sessions: Session[]; ips: { ip: string; country: string; first: number; last: number; times: number }[]; total: Partial<Record<'rx' | 'tx' | 'ms' | 'connects' | 'drops' | 'fails', number>>; speeds: Speed[] }
+export interface ClientUse { days: { day: string; up: number; down: number }[]; hours: number[]; spells: { vpn: string; name: string; from: number; to: number; up: number; down: number }[]; hosts: Hosts }
 export interface SystemCheck { group: string; name: string; status: 'ok' | 'warn' | 'bad' | 'unknown'; detail: string; effect?: string; fix?: { where: string; commands: string[] } }
 export interface Login { user: string; pass: string; address: string }
 export interface Oidc { enabled?: boolean; issuer?: string; baseUrl?: string; clientId?: string; users?: string[]; groups?: string[]; ip?: string; ca?: string; hasSecret?: boolean }

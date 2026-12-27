@@ -1,10 +1,13 @@
 import { Alert, Button, Card, Group, NumberInput, PasswordInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, refresh, useStatus, type Oidc, type Settings, type Status } from '../app/api';
-import { saved, useForm, useUnsaved } from '../kit/form';
+import { useConfirm } from '../kit/Confirm';
+import { act, saved, useForm, useUnsaved } from '../kit/form';
 import { Copy, info, Line } from '../kit/parts';
 import { about } from '../text';
 
+export type Num = number | string;
+export const between = (v: Num, lo: number, hi: number, what: string) => (v !== '' && Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi ? '' : `${what} must be a whole number from ${lo} to ${hi}.`);
 export const list = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
 const IP = /^(\d{1,3}\.){3}\d{1,3}$/;
 
@@ -82,6 +85,33 @@ export function Proxy() {
       </Stack>
       <SaveBar f={f} save={(d) => saveSettings(() => ({ socks: { enabled: d.enabled, port: Number(d.port) } }))} />
     </Card>
+  );
+}
+
+export function Statistics() {
+  const s = useStatus().settings.stats, confirm = useConfirm(), queries = useQueryClient();
+  const f = useForm<{ names: boolean; keepNames: Num; keep: Num }>(s, { keepNames: (d) => between(d.keepNames, 1, 400, 'Days to keep hostnames'), keep: (d) => between(d.keep, 7, 1825, 'Days to keep statistics') });
+  useUnsaved(f.dirty);
+  const num = (k: 'keepNames' | 'keep') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
+  const clear = async (what: 'names' | 'all') => {
+    if (!(await confirm({ title: what === 'names' ? 'Delete all hostname counts?' : 'Delete all statistics?', body: what === 'names' ? 'The rest of the statistics stays.' : 'The totals of each VPN and client, their address history and the test results stay.', confirmLabel: 'Delete', danger: true }))) return;
+    await act(async () => { await api('clearStats', { what }); await queries.invalidateQueries(); }, 'Deleted');
+  };
+  return (
+    <Stack>
+      <Card withBorder>
+        <Stack gap="sm" maw={716}>
+          <Text size="sm" c="dimmed">Everything is kept in this container only.</Text>
+          <Switch label="Count the hostnames clients look up" checked={f.d.names} onChange={(e) => f.set({ names: e.currentTarget.checked })} />
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <NumberInput {...info('Keep hostnames for', about.keepNames)} suffix=" days" min={1} max={400} {...num('keepNames')} />
+            <NumberInput {...info('Keep the rest for', about.keep)} suffix=" days" min={7} max={1825} {...num('keep')} />
+          </SimpleGrid>
+        </Stack>
+        <SaveBar f={f} save={(d) => saveSettings(() => ({ stats: { names: d.names, keepNames: Number(d.keepNames), keep: Number(d.keep) } }))} />
+      </Card>
+      <Card withBorder><Title order={5} mb="xs">Delete</Title><Group><Button variant="light" color="red" onClick={() => void clear('names')}>Delete hostname counts</Button><Button variant="light" color="red" onClick={() => void clear('all')}>Delete all statistics</Button></Group></Card>
+    </Stack>
   );
 }
 

@@ -5,7 +5,7 @@ import { Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { EditorStack, useEditor } from '../kit/EditorStack';
 import { helpFor } from '../text';
-import { signOut, useLive, useStatus } from './api';
+import { api, signOut, useLive, useStatus } from './api';
 import { HelpProvider, useHelp } from './Help';
 import { Logo } from './Logo';
 import { LoginCard } from './ProxyLogin';
@@ -60,6 +60,9 @@ function Frame() {
   const crumbs = [page?.label, page?.tabs?.find((x) => x.id === at.tab)?.label].filter((x) => !!x);
   useDocumentTitle([...crumbs].reverse().concat(APP).join(' · '));
   useOpenLink();
+  // The gateway needs a time zone for "4 at night" to mean that here. It takes this one only if it has none.
+  const zoned = !!s.settings.timezone;
+  useEffect(() => { if (!zoned) void api('timezone', { zone: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => {}); }, [zoned]);
   const waiting = s.unknown.length;
   return (
     <AppShell header={{ height: 52 }} navbar={{ width: 230, breakpoint: 'sm', collapsed: { mobile: !open } }} padding="md" styles={{ main: { background: 'var(--app-page)' } }}>
@@ -83,7 +86,7 @@ function Frame() {
               {g.label && <Text size="xs" c="dimmed" tt="uppercase" px="sm" pt="sm" pb={4}>{g.label}</Text>}
               {g.pages.map((p) => (
                 <NavLink key={p.id} component="button" label={p.label} leftSection={<p.icon size={18} />} active={page?.id === p.id} aria-current={page?.id === p.id ? 'page' : undefined}
-                  rightSection={p.id === 'clients' && waiting ? <Badge size="sm" variant="light" color="orange" tt="none" title="Devices waiting for approval">{waiting} waiting</Badge> : p.id === 'checks' && s.lastLeak?.leak ? <Badge size="sm" variant="light" color="red" tt="none">Leak found</Badge> : undefined}
+                  rightSection={p.id === 'clients' && waiting ? <Badge size="sm" variant="light" color="orange" tt="none" title="Devices waiting for approval">{waiting} waiting</Badge> : p.id === 'checks' && (s.lastLeak?.leak || s.watch.leak) ? <Badge size="sm" variant="light" color="red" tt="none">Leak found</Badge> : undefined}
                   onClick={() => { close(); void nav({ to: '/$page', params: { page: p.id } }); }} />
               ))}
             </div>

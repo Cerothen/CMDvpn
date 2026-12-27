@@ -1,7 +1,7 @@
 // Updates the gateway from inside the container, from a release on GitHub. Run as root, through vpngw-update.
 const crypto = require('crypto'), fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
 const API = 'https://api.github.com/repos/Cerothen/CMDvpn/releases?per_page=30';
-const SERVICES = ['lockdown', 'net', 'web', 'socks', 'ovpn', 'test'];
+const SERVICES = ['lockdown', 'net', 'web', 'socks', 'ovpn', 'test', 'names'];
 
 // Versions are dates (YYYY.MM.DD.HHmm, UTC) of fixed width, so they sort as text. Tags have a "v" in front.
 const plain = tag => (/^v?(\d{4}\.\d{2}\.\d{2}\.\d{4})$/.exec(tag || '') || [])[1] || '';
@@ -24,7 +24,8 @@ function run(cmd, args) {
 function setup(root, offline) {
   run('bash', [path.join(root, 'setup.sh'), ...(offline ? ['--offline'] : [])]);
   spawnSync('sleep', ['5']);
-  for (const s of SERVICES) if (spawnSync('systemctl', ['is-active', '-q', `vpngw-${s}`]).status !== 0) throw new Error(`vpngw-${s} did not start`);
+  // An older version that is put back has no "names".
+  for (const s of SERVICES) if (fs.existsSync(path.join(root, 'app/names.js')) || s !== 'names') if (spawnSync('systemctl', ['is-active', '-q', `vpngw-${s}`]).status !== 0) throw new Error(`vpngw-${s} did not start`);
   if (spawnSync('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']).status !== 0) throw new Error('the firewall did not load');
 }
 

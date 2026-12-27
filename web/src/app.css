@@ -1,5 +1,9 @@
 :root[data-mantine-color-scheme='light'] { --mantine-color-dimmed: #666d75; }
 
+/* Chart colors, in the one order that color-blind people can tell apart next to each other. */
+:root[data-mantine-color-scheme='light'] { --chart-1: #257de0; --chart-2: #f47230; --chart-3: #00b894; --chart-4: #f2a600; --chart-5: #ee7fac; --chart-rest: #9a9a9a; }
+:root[data-mantine-color-scheme='dark'] { --chart-1: #338ced; --chart-2: #e76624; --chart-3: #00a888; --chart-4: #d28e05; --chart-5: #e24d8b; --chart-rest: #808080; }
+
 /* Fields and buttons in one row start at the same height, whether or not they have a label. */
 .ui-row { --ui-label: calc(var(--mantine-font-size-md) * var(--mantine-line-height)); }
 .ui-row:has(.mantine-InputWrapper-label) > :not(:has(.mantine-InputWrapper-label)) { margin-top: var(--ui-label); }

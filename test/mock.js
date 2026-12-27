@@ -52,6 +52,12 @@ const act = async (cmd, a, input) => {
   if (/list set .* seen/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.77', '02:00:00:00:00:77'] }, expires: 590 } }]);
   if (/list set .* up/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.51', '02:00:00:00:00:51'] }, expires: 597, counter: { bytes: ++ticks * 1e6 } } }]);
   if (/list set .* down/.test(s)) return set([{ elem: { val: '192.168.70.51', expires: 598, counter: { bytes: ticks * 8e6 } } }]);
+  if (/list table inet vpngw/.test(s)) { // the way nft shows its rules as JSON. "holed" stands for something else having removed them
+    if (!rules || flag('holed')) { if (flag('holed')) fs.rmSync(path.join(D, 'holed')); throw new Error('No such file or directory'); }
+    const out = Object.entries(rules.chains).flatMap(([name, c]) => [{ chain: { name, handle: Math.random(), ...(c.policy === 'return' ? {} : { hook: name === 'guard' ? 'postrouting' : name, policy: c.policy }) } }, ...c.rules.map(r => ({ rule: { chain: name, handle: Math.random(), expr: r === 'counter name leaked drop' ? [{ counter: 'leaked' }, { drop: null }] : [{ text: r }] } }))]);
+    return JSON.stringify({ nftables: [{ metainfo: {} }, { table: { name: 'vpngw' } }, ...out] });
+  }
+  if (/route get/.test(s)) return JSON.stringify([{ dst: '1.1.1.1', dev: vpn ? 'vpn0' : 'eth0' }]);
   if (/list counter/.test(s)) return JSON.stringify({ nftables: [{ counter: { packets: caught } }] });
   return '';
 };
@@ -70,6 +76,6 @@ exports.tester = async ({ cmd, socks }) => {
   if (cmd === 'probe') { const q = quick(socks); return { ...q, dns: q.udp, resolver: q.udp === 'answered' ? exit() : '', v6: 'blocked' }; }
   return {};
 };
-exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
+exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1', tcpdump: 'tcpdump version 4.99.5' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
   container: { kind: 'lxc', unprivileged: true }, tun: flag('no-tun') ? 'missing' : 'ok', wireguard: true, tester: 'ok', guard: true, forward: true, ipv6: false, resolv: true,
-  services: { 'vpngw-net': true, 'vpngw-web': true, 'vpngw-socks': true, 'vpngw-ovpn': true, 'vpngw-test': true } });
+  services: { 'vpngw-net': true, 'vpngw-web': true, 'vpngw-socks': true, 'vpngw-ovpn': true, 'vpngw-test': true, 'vpngw-names': true } });

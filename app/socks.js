@@ -1,7 +1,7 @@
 'use strict';
 // SOCKS5 proxy (TCP CONNECT). Runs as its own user; the firewall only lets that user out through vpn0.
-const net = require('net'), fs = require('fs'), dns = require('dns'), crypto = require('crypto');
-const { isPublic } = require('./lib');
+const path = require('path'), net = require('net'), fs = require('fs'), dns = require('dns'), crypto = require('crypto');
+const { isPublic } = require('./lib'), { createRing } = require('./names');
 
 function createSocks(cfg, opts = {}) {
   const allowed = opts.allowed || isPublic, clients = new Map(), MAX = 1024;
@@ -58,6 +58,7 @@ function createSocks(cfg, opts = {}) {
       (net.isIPv4(host) ? Promise.resolve(host) : lookup(host)).then(addr => {
         if (sock.destroyed) return;
         if (!allowed(addr)) return fail(2);
+        if (who && opts.seen && !net.isIPv4(host)) opts.seen(ip, who.user, host);
         out = net.connect({ host: addr, port, family: 4 });
         out.setTimeout(20000, () => { out.destroy(); if (stage !== 'open') fail(4); });
         out.on('error', () => { stage === 'open' ? sock.destroy() : fail(5); });
@@ -88,21 +89,23 @@ function createSocks(cfg, opts = {}) {
 const hashLogin = (pass, salt) => crypto.createHmac('sha256', salt).update(pass).digest('hex');
 module.exports = { createSocks, hashLogin };
 
-function runner(file, statsFile) {
+function runner(file, statsFile, namesFile = path.join(path.dirname(statsFile), 'names.json')) {
+  const names = createRing(namesFile); let counting = false; // hostnames, for the statistics
   let last = '', srv = null, socks = new Set();
   const stop = () => new Promise(r => { for (const s of socks) s.destroy(); socks = new Set(); if (!srv) return r(); srv.close(() => r()); srv = null; });
   const check = async () => {
     let text = ''; try { text = fs.readFileSync(file, 'utf8'); } catch { /* proxy off */ }
     if (text !== last) {
-      const cfg = text ? JSON.parse(text) : null, key = c => c && JSON.stringify({ ...c, users: 0 });
+      const cfg = text ? JSON.parse(text) : null, key = c => c && JSON.stringify({ ...c, users: 0, names: 0 }); counting = !!(cfg && cfg.names); if (!counting) names.clear();
       if (srv && cfg && key(cfg) === key(last && JSON.parse(last))) { last = text; srv.setUsers(cfg.users); }
       else { last = text; await stop(); if (cfg) {
-        srv = createSocks(cfg);
+        srv = createSocks(cfg, { seen: (...a) => { if (counting) names.add(...a); } });
         srv.on('connection', s => { socks.add(s); s.on('close', () => socks.delete(s)); });
         srv.on('error', e => { console.error(e.message); last = ''; srv = null; });
         srv.listen(cfg.port, cfg.host || '0.0.0.0', () => console.log(`SOCKS5 listening on ${cfg.port}`));
       } }
     }
+    names.flush();
     try { fs.writeFileSync(statsFile + '.tmp', JSON.stringify(srv ? srv.stats() : [])); fs.renameSync(statsFile + '.tmp', statsFile); } catch (e) { console.error(e.message); }
   };
   let on = true; (async () => { while (on) { await check().catch(e => console.error(e.message)); await new Promise(r => setTimeout(r, 1000)); } })();

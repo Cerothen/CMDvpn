@@ -74,7 +74,7 @@ test('Leak judge: spots home, unknown and mid-outage addresses', () => {
 });
 test('Leak judge: attempts still in progress stay with their own test', async () => {
   const { recorder } = require('../app/tester'), slow = tag => async () => { await wait(60); return tag; };
-  const a = recorder(slow('a'), 10, 5); await wait(40); const ra = await a.stop(), n = ra.length, b = recorder(slow('b'), 10, 5); await wait(100); const rb = await b.stop();
+  const a = recorder(slow('a'), 10, 5); await wait(120); const ra = await a.stop(), n = ra.length, b = recorder(slow('b'), 10, 5); await wait(100); const rb = await b.stop();
   A.ok(n >= 2, 'waited for attempts in progress'); A.equal(ra.length, n); A.ok(ra.every(x => x === 'a')); A.ok(rb.length && rb.every(x => x === 'b'));
 });
 
@@ -175,7 +175,7 @@ test('OIDC: full sign-in against a test provider, and refusals', async t => {
   await c.call('oidcSave', { enabled: false }); A.equal((await b.call('status')).code, 401, 'turning it off ends those sessions'); A.equal((await c.call('status')).code, 200);
 });
 const noLeaks = d => { A.ok(fs.statSync(path.join(d, 'audits')).size > 20, 'leaks were looked for'); A.ok(!fs.existsSync(path.join(d, 'LEAKS')), fs.existsSync(path.join(d, 'LEAKS')) && fs.readFileSync(path.join(d, 'LEAKS'), 'utf8').slice(0, 600)); };
-const SET = { lanNets: ['192.168.71.0/24'], dns: '', bootstrapDns: [], homeIp: '', socks: { enabled: true, port: 1080 }, leakEvery: 0, speed: { every: 0, auto: true, slower: 50, delay: 1 } };
+const SET = { lanNets: ['192.168.71.0/24'], dns: '', bootstrapDns: [], homeIp: '', socks: { enabled: true, port: 1080 }, leakEvery: 0, leakWatch: 0, failback: { mode: 'off' }, speed: { mode: 'off', every: 6, auto: true, slower: 50, delay: 1 } };
 const get = (port, url) => new Promise((ok, no) => require('http').get({ host: '127.0.0.1', port, path: url }, r => { let b = ''; r.on('data', x => { b += x; }); r.on('end', () => ok({ code: r.statusCode, body: b })); }).on('error', no));
 test('Speed: tests every VPN beside the one in use, waits, retests, then switches, with nothing leaking', async t => {
   const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('settings', SET)).code, 200); A.equal((await c.call('addClient', { name: 'qb', ip: '192.168.70.51' })).code, 200); A.equal((await c.call('speedNow')).code, 400, 'needs a VPN');
@@ -238,6 +238,64 @@ test('Live updates: only for signed-in pages, only on change, and they end with 
   const r = await open(); A.equal(r.statusCode, 200); const till = async (f, what) => { for (let i = 0; i < 100 && !f(); i++) await wait(50); A.ok(f(), what); };
   await till(() => got.length, 'first state'); A.equal(got[0].data.state, 'stopped'); await add(c, 'nl'); await till(() => got.some(g => g.event === 'status' && g.data.state === 'connected'), 'connected'); A.ok(!JSON.stringify(got).includes(U.K), 'keys never reach the browser');
   await c.call('logout'); await till(() => got.ended, 'closed'); A.equal(got.at(-1).event, 'signedout');
+});
+test('Names: read from tcpdump, repeats counted once, junk ignored', async () => {
+  const { parseLine, createRing, runner: listen } = require('../app/names'), line = (q, port = 53) => `02:00:00:00:00:51 > 02:00:00:00:00:60, ethertype IPv4 (0x0800), length 75: 192.168.70.51.52914 > 192.168.70.60.${port}: ${q}`;
+  A.deepEqual(parseLine(line('5018+ A? WWW.Example.com. (33)')), { mac: M(51), ip: '192.168.70.51', name: 'www.example.com' }); A.equal(parseLine(line('1+ [1au] AAAA? a.b.org. (44)')).name, 'a.b.org');
+  for (const bad of ['1+ PTR? 1.1.1.1.in-addr.arpa. (38)', '1+ A? localhost. (20)', '1+ A? <script>.com. (20)', '1+ A? . (20)', 'tcp junk']) A.equal(parseLine(line(bad)), null, bad);
+  const d = U.temp(), f = path.join(d, 'n.json'), ring = createRing(f, { max: 3 }), read = x => JSON.parse(fs.readFileSync(x, 'utf8')).items.map(i => i[3]); ring.add('1', 'a', 'x.com'); ring.add('1', 'a', 'X.com.'); ring.add('1', 'b', 'x.com'); ring.flush(); A.deepEqual(read(f), ['x.com', 'x.com']);
+  for (const n of ['b.com', 'c.com', 'd.com']) ring.add('1', 'a', n); ring.flush(); A.deepEqual(read(f), ['b.com', 'c.com', 'd.com']);
+  const conf = path.join(d, 'c.json'), out = path.join(d, 'o.json'), fake = path.join(d, 'fake.js'); fs.writeFileSync(fake, `console.log(${JSON.stringify(line('7+ A? shop.example. (30)'))});setInterval(()=>{},1000)`); fs.writeFileSync(conf, '{"on":true}');
+  const stop = listen(conf, out, process.execPath, [fake]); await wait(2300); A.deepEqual(read(out), ['shop.example']); fs.writeFileSync(conf, '{"on":false}'); await wait(1300); A.deepEqual(read(out), [], 'switched off: nothing is kept'); stop();
+});
+test('Statistics: by day, client and VPN, with a quiet hour, and gone when deleted or too old', async () => {
+  const { createStats, nextAt } = require('../app/stats'), d = U.temp(); let t = new Date(2026, 5, 1, 12, 0).getTime(); const keep = { days: 10, names: 3 }, make = () => createStats(d, { write: (f, x) => fs.writeFileSync(f, x), keep: () => keep, now: () => t }); let s = make();
+  A.equal(s.quietClock(), '04:00'); A.equal(nextAt('04:00', t), new Date(2026, 5, 2, 4, 0).getTime()); A.equal(nextAt('13:30', t), new Date(2026, 5, 1, 13, 30).getTime());
+  for (let day = 0; day < 5; day++) { for (let h = 0; h < 24; h++) { t = new Date(2026, 5, 1 + day, h, 30).getTime(); if (h !== 2) s.client('c', 'down', 1000, 'v'); s.time('on', 1000, 'v', 'NL'); } s.host('c', `day${day}.com`); s.host('c', 'same.com'); }
+  A.equal(await s.findQuiet(), 2); let o = await s.overview(5); A.equal(o.days.length, 5); A.equal(o.clients[0].down, 115000); A.equal(o.clients[0].hosts, 4, 'three days of names'); A.equal(o.vpns[0].ms, 120000); A.equal(o.vpns[0].name, 'NL');
+  s.client('c', 'up', 5, 'v'); s.client('c', 'up', 5, 'w'); t += 1000; s.client('c', 'up', 5, 'w'); let c = await s.client1('c', 1); A.deepEqual(c.spells.slice(0, 2).map(x => [x.vpn, x.up]), [['w', 10], ['v', 5]], 'one line for each VPN it used');
+  s.session({ vpn: 'v', name: 'NL', ip: '1.2.3.4', why: 'start' }); t += 5000; s.save(); s = make(); A.equal((await s.vpn1('v', 1)).sessions[0].to - (await s.vpn1('v', 1)).sessions[0].from, 5000, 'kept after a crash'); A.equal((await s.client1('c', 5)).days.reduce((n, x) => n + x.down, 0), 115000);
+  const h = await s.hosts(30); A.deepEqual([h.total, h.lookups, h.list[0].name, h.list[0].n, h.list[0].by.c], [4, 6, 'same.com', 3, 3]);
+  s.forget('c'); A.equal((await s.hosts(30)).total, 0); A.equal((await s.overview(5)).clients.length, 0); A.ok(!fs.readdirSync(d).some(f => /same\.com|"c"/.test(fs.readFileSync(path.join(d, f), 'utf8'))), 'nothing left on disk');
+  t = new Date(2026, 6, 1, 12).getTime(); s.client('x', 'up', 1, 'v'); A.deepEqual(fs.readdirSync(d).filter(f => /2026-06/.test(f)), [], 'old days are deleted'); s.clear('all'); A.equal((await s.overview(1)).clients.length, 0);
+});
+const FAST = { ...SET, failback: { mode: 'stable', after: 1, every: 1, at: '', wait: 0, to: 'any', manual: false } };
+test('Switching VPNs off: passed over everywhere, without losing their place', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', SET); await add(c, 'nl', 'ch', 'us'); let s = await c.on(); const [nl, ch, us] = s.profiles.map(p => p.id), turn = (id, on) => c.call('enableProfile', { id, on });
+  const tried = () => fs.readFileSync(path.join(d, 'calls'), 'utf8'); await turn(ch, false); s = await c.call('status'); A.equal(s.current, nl, 'the one in use carries on'); A.deepEqual(s.profiles.map(p => p.enabled), [true, false, true]);
+  A.equal((await c.call('use', { id: ch })).code, 400); await c.call('speedNow'); await c.until(x => x.profiles[2].speed && !x.speed.running, 'speed'); A.equal((await c.call('status')).profiles[1].speed, null, 'not speed tested'); const r = await c.tests(['switching']); A.ok(r[0].ok && !r[0].checks.some(x => /"ch"/.test(x.name))); await c.on();
+  flag('dead-203.0.113.9'); await c.until(x => x.current === us && x.state === 'connected', 'skipped to the third'); A.doesNotMatch(tried(), /203\.0\.113\.10/); flag('dead-203.0.113.9', false);
+  await turn(us, false); await c.until(x => x.current === nl && x.state === 'connected', 'switching off the one in use moves on'); await turn(nl, false); s = await c.until(x => x.state === 'stopped' && !x.busy, 'none left'); A.equal((await c.call('connect')).code, 400);
+  await turn(ch, true); s = await c.until(x => x.current === ch && x.state === 'connected', 'connects again by itself'); A.deepEqual(s.profiles.map(p => p.name), ['nl', 'ch', 'us']); A.equal(JSON.parse(fs.readFileSync(path.join(d, 'config.json'), 'utf8')).profiles[0].enabled, false); noLeaks(d);
+});
+test('Going back up the list: once stable, once a day, or not at all, and never when told to stay', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('settings', SET)).code, 200); await add(c, 'nl', 'ch', 'us'); let s = await c.on(); const [nl, ch] = s.profiles.map(p => p.id), fall = async () => { flag('dead-203.0.113.9'); await c.until(x => x.current === ch && x.state === 'connected', 'failover'); };
+  await fall(); flag('dead-203.0.113.9', false); await wait(1500); A.equal((await c.call('status')).current, ch, 'off: it stays'); A.equal((await c.call('status')).failback, null);
+  flag('dead-203.0.113.9'); A.equal((await c.call('settings', FAST)).code, 200); await wait(1800); s = await c.call('status'); A.equal(s.current, ch, 'the first one still fails'); A.equal(s.failback.state, 'waiting'); A.ok(!s.profiles[0].result.ok);
+  const at = Date.now(); flag('dead-203.0.113.9', false); await c.until(x => x.failback && x.failback.state === 'steady', 'works again, being watched'); await c.until(x => x.current === nl && x.state === 'connected', 'back'); A.ok(Date.now() - at > 1100, 'only after it kept working'); A.ok((await c.call('status')).events.some(e => /Switching back to "nl"/.test(e.m)));
+  await c.call('use', { id: ch }); await c.until(x => x.current === ch && x.state === 'connected', 'picked by hand'); await wait(2600); s = await c.call('status'); A.equal(s.current, ch, 'a manual choice is kept'); A.equal(s.failback.state, 'manual');
+  await c.call('settings', { ...FAST, failback: { ...FAST.failback, manual: true, after: 0 } }); await c.until(x => x.current === nl && x.state === 'connected', 'unless told otherwise');
+  await c.call('settings', { ...FAST, failback: { ...FAST.failback, mode: 'daily', at: '03:00' } }); await fall(); flag('dead-203.0.113.9', false); await wait(1500); s = await c.call('status'); A.equal(s.current, ch); A.equal(s.failback.state, 'daily'); A.equal(new Date(s.failback.at).getMinutes(), 0); A.ok(s.failback.at > Date.now());
+  for (const [k, v] of [['mode', 'x'], ['after', -1], ['every', 0], ['at', '25:00'], ['wait', 99], ['to', 'x']]) A.equal((await c.call('settings', { ...FAST, failback: { ...FAST.failback, [k]: v } })).field, k); noLeaks(d);
+});
+test('Leak watch: quiet when sound, repairs a removed kill switch, and notices the home address', async t => {
+  const { d, port, c, flag } = await boot(t), W = { ...SET, leakWatch: 1 }; await c.call('login', { password: 'demo-password' }); await c.call('settings', W); let s = await c.until(x => x.watch.t, 'runs without a VPN too'); A.ok(s.watch.ok);
+  await add(c, 'nl'); await c.on(); s = await c.until(x => x.watch.checks.length >= 5, 'full look'); A.ok(s.watch.ok, JSON.stringify(s.watch)); A.equal(JSON.parse((await get(port + 1, '/health')).body).leakWatch, 'passed');
+  flag('holed'); s = await c.until(x => x.watch.leak, 'noticed'); A.match(s.watch.checks[0].detail, /not loaded\. It was loaded again/); A.equal((await get(port + 1, '/health')).code, 503); await c.until(x => x.watch.ok, 'and repaired'); A.equal((await get(port + 1, '/health')).code, 200);
+  await c.call('settings', { ...W, homeIp: '198.51.100.24' }); s = await c.until(x => x.watch.leak, 'home address'); A.equal(s.watch.checks.filter(x => x.leak).length, 2); A.ok(JSON.parse((await c.call('history')).text).watch.length >= 2); await c.call('settings', { ...W, leakWatch: 0 }); s = await c.call('status'); A.ok(s.watch.ok && !s.watch.t); noLeaks(d);
+});
+test('Usage: address history, time in use, hostnames and the VPN each client used', async t => {
+  const { d, port, c, ps } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', SET); await c.call('addClient', { name: 'qb', ip: '192.168.70.51' }); await add(c, 'nl', 'ch'); let s = await c.on(); const [nl, ch] = s.profiles.map(p => p.id), qb = s.clients[0], json = async (n, b) => JSON.parse((await c.call(n, b)).text);
+  fs.writeFileSync(path.join(d, 'dns-names.json'), JSON.stringify({ run: 'a', items: [[1, '192.168.70.51', M(51), 'one.com'], [2, '192.168.70.51', M(51), 'one.com'], [3, '192.168.70.99', M(99), 'stranger.com']] })); fs.writeFileSync(path.join(d, 'proxy-names.json'), JSON.stringify({ run: 'b', items: [[1, '192.168.70.9', qb.user, 'two.com']] }));
+  await wait(600); await c.call('use', { id: ch }); await c.until(x => x.current === ch && x.state === 'connected', 'second'); await wait(600);
+  const n = await json('names', { days: 7 }); A.deepEqual(n.list.map(x => [x.name, x.n]), [['one.com', 2], ['two.com', 1]], 'counted once, and only for clients');
+  const o = await json('stats', { days: 7 }); A.equal(o.days.length, 7); A.deepEqual(o.sessions.map(x => [x.name, x.why, x.end]), [['ch', 'manual', ''], ['nl', 'start', 'switched']]); A.equal(o.clients[0].hosts, 2); A.deepEqual(Object.keys(o.clients[0].vpn).sort(), [nl, ch].sort()); A.ok(o.vpns.every(v => v.ms > 0 && v.connects === 1));
+  const v = await json('vpnStats', { id: nl, days: 1 }); A.equal(v.ips[0].ip, '198.51.100.24'); A.equal(v.ips[0].times, 1); A.ok(v.total.ms > 300); const u = await json('clientStats', { id: qb.id, days: 1 }); A.deepEqual(u.spells.map(x => x.name), ['ch', 'nl']); A.equal(u.hosts.total, 2); s = await c.call('status'); A.equal(s.clients[0].vpn, ch); A.ok(!s.text.includes('"ips"'));
+  A.equal((await c.call('editClient', { id: qb.id, name: 'qb', ip: '192.168.70.51', user: qb.user, names: false })).code, 200); fs.writeFileSync(path.join(d, 'proxy-names.json'), JSON.stringify({ run: 'b', items: [[2, '192.168.70.9', qb.user, 'three.com']] })); await wait(400); A.equal((await json('names', { days: 7 })).total, 0, 'switched off for this client, and its names deleted'); A.equal((await json('stats', { days: 1 })).clients.length, 1, 'the rest stays');
+  await c.call('editClient', { id: qb.id, name: 'qb', ip: '192.168.70.51', user: qb.user, names: true }); fs.writeFileSync(path.join(d, 'proxy-names.json'), JSON.stringify({ run: 'b', items: [[3, '192.168.70.9', qb.user, 'four.com']] })); await wait(400);
+  A.equal((await c.call('timezone', { zone: 'America/New_York' })).code, 200); A.equal((await c.call('status')).settings.timezone, 'America/New_York'); await c.call('timezone', { zone: 'Europe/Paris' }); A.equal((await c.call('status')).settings.timezone, 'America/New_York', 'only the first time'); A.equal((await c.call('settings', { ...SET, timezone: 'Mars/Base' })).field, 'timezone');
+  await Promise.all(ps.map(p => new Promise(r => { p.on('exit', r); p.kill(); }))); const again = U.start(d, port); t.after(() => again.forEach(p => p.kill())); for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0)) break; await wait(100); } await c.call('login', { password: 'demo-password' }); await c.on();
+  A.equal((await json('names', { days: 7 })).lookups, 1, 'not counted again after a restart'); A.equal((await json('stats', { days: 1 })).sessions.at(-1).name, 'nl'); await c.call('clearStats', { what: 'names' }); A.equal((await json('names', { days: 7 })).total, 0); await c.call('removeClient', { id: qb.id }); A.equal((await json('stats', { days: 1 })).clients.length, 0); noLeaks(d);
 });
 test('Interface files: the built page in app/ui is complete', async t => {
   const { c } = await boot(t), r = await c.req('GET', '/'); A.equal(r.code, 200);

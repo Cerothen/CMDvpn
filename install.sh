@@ -170,7 +170,7 @@ set_web_password() { printf '%s\n' "$WEB_PASSWORD" | run /usr/local/sbin/vpngw-p
 check_running() {
   local u on=${CT:+pct exec $CT -- }
   sleep 5
-  for u in lockdown net web socks ovpn test; do
+  for u in lockdown net web socks ovpn test names; do
     run systemctl is-active -q "vpngw-$u" || die "vpngw-$u did not start. See: ${on}journalctl -u vpngw-$u -n 50"
   done
   run nft list chain inet vpngw forward | grep 'policy drop' >/dev/null || die "the firewall did not load. Do not use this gateway"

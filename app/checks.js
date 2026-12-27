@@ -9,17 +9,19 @@ const TOOLS = [
   ['wg', 'wireguard-tools', 'WireGuard VPNs', 'wireguard'],
   ['openvpn', 'openvpn', 'OpenVPN VPNs', 'openvpn'],
   ['curl', 'curl', 'Speed tests'],
+  ['tcpdump', 'tcpdump', 'Hostname counts in the statistics', 'names'],
 ];
-const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'SOCKS5 proxy', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client' };
+const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'SOCKS5 proxy', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client', 'vpngw-names': 'Hostname counter' };
 
 // f: see facts() in real.js. types: the kinds of VPN in the list. tests: a leak test is running.
-function judge(f, { types = [], tests = false } = {}) {
+function judge(f, { types = [], tests = false, names = false } = {}) {
   const out = [], add = (group, name, status, detail, more = {}) => out.push({ group, name, status, detail, ...more });
   const fix = (where, ...commands) => ({ fix: { where, commands } });
 
   for (const [cmd, pkg, use, type] of TOOLS) {
     const version = f.tools[cmd];
     if (version) { add('Tools', cmd, 'ok', version); continue; }
+    if (type === 'names') { add('Tools', cmd, 'warn', names ? 'Not installed. Only the proxy\'s hostnames are counted' : 'Not installed. Counting hostnames is off', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
     const needed = !type || types.includes(type);
     add('Tools', cmd, needed ? 'bad' : 'warn', needed ? 'Not installed' : 'Not installed. No VPN in your list needs it', { effect: `Needed for: ${use}`,
       ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) });

@@ -42,7 +42,7 @@ function matchText(ip: string, mac: string) {
 
 function ClientEditor({ id, onClose }: EditorProps) {
   const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), confirm = useConfirm(), remove = useRemove();
-  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '' }, {
+  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true }, {
     name: (d) => (d.name.trim() ? '' : 'Give the client a name.'),
     ip: (d) => (!d.ip.trim() || IP.test(d.ip.trim()) ? '' : 'Enter an IP address such as 192.168.1.50.'),
     mac: (d) => (!d.mac.trim() || MAC.test(d.mac.trim()) ? '' : 'Enter a MAC address such as aa:bb:cc:dd:ee:ff.'),
@@ -73,6 +73,7 @@ function ClientEditor({ id, onClose }: EditorProps) {
           {old ? <div><Text size="sm" fw={500}>Proxy password</Text><Button variant="light" onClick={() => void renew()}>Make new password</Button></div>
             : <PasswordInput label="Proxy password" autoComplete="new-password" placeholder="Made for you" {...f.text('pass')} />}
         </SimpleGrid>
+        <Switch label="Count the hostnames it looks up" description={!s.settings.stats.names ? 'Counting is off for every client, under Settings, Statistics.' : old?.names && !f.d.names ? 'Saving deletes the ones already counted for this client.' : undefined} checked={f.d.names} onChange={(e) => f.set({ names: e.currentTarget.checked })} />
       </Stack>
     </EditorWindow>
   );
@@ -119,13 +120,14 @@ export function Clients() {
       <UnknownDevices />
       <DataTable rows={s.clients} id={(c) => c.id} name={(c) => c.name} onOpen={(c) => editor.open('client', c.id)} onBulkDelete={(c) => void remove(c)} empty="No clients yet. Add one, or point a device at the gateway and approve it here."
         bulk={[{ label: 'Switch on', onClick: (c) => void turn(c, true) }, { label: 'Switch off', onClick: (c) => void turn(c, false) }]}
-        actions={[{ label: 'Delete', color: 'red', onClick: (c) => void remove([c]) }]}
+        actions={[{ label: 'Statistics', onClick: (c) => editor.open('clientstats', c.id) }, { label: 'Delete', color: 'red', onClick: (c) => void remove([c]) }]}
         columns={[
           { key: 'name', title: 'Name', card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={!c.ip && c.at.length ? `Now at ${c.at.join(', ')}` : undefined}>{c.name}</Two> },
           { key: 'on', title: 'Access', card: 'badge', filter: 'select', value: (c) => (c.enabled ? 'On' : 'Off'), render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled} aria-label={`Allow ${c.name}`} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
           { key: 'match', title: 'Known by', card: 'line', filter: 'text', value: (c) => [c.ip, c.mac].filter(Boolean).join(' ') || 'Proxy only', render: (c) => (c.ip || c.mac ? <Two sub={c.ip && c.mac}>{c.ip || c.mac}</Two> : <Badge variant="light" color="gray" size="sm" tt="none">Proxy only</Badge>) },
           { key: 'user', title: 'Proxy username', value: (c) => c.user, render: (c) => <Two sub={c.open ? `${c.open} open` : undefined}>{c.user}</Two> },
           { key: 'last', title: 'Last active', card: 'line', value: (c) => c.last, render: (c) => ago(c.last) },
+          { key: 'vpn', title: 'VPN used', card: 'line', filter: 'select', value: (c) => s.profiles.find((p) => p.id === c.vpn)?.name ?? 'None today' },
           { key: 'data', title: 'Traffic', card: 'line', value: (c) => c.up + c.down, render: (c) => <Two sub={`${size(c.up)} up`}>{size(c.down)} down</Two> },
         ]} />
       <Card withBorder>

@@ -1,14 +1,15 @@
-import { Alert, Badge, Button, Card, Group, Loader, NumberInput, SimpleGrid, Stack, Switch, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Loader, NumberInput, Select, SimpleGrid, Stack, Switch, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { api, refresh, useStatus, type Check, type History, type LeakRun, type Settings, type Speed, type TestResult } from '../app/api';
-import { dateTime, time } from '../app/format';
+import { ago, dateTime, time } from '../app/format';
 import { useConfirm } from '../kit/Confirm';
 import { DataTable } from '../kit/DataTable';
 import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../kit/EditorStack';
 import { act, useForm, useUnsaved } from '../kit/form';
 import { info } from '../kit/parts';
 import { about } from '../text';
-import { SaveBar, saveSettings } from './Settings';
+import { between, SaveBar, saveSettings, type Num } from './Settings';
+import { AtTime } from './Switching';
 
 /** Fetched again whenever the gateway says that something was added. */
 function useHistory() {
@@ -19,7 +20,7 @@ const word = (c: Check) => (c.skipped ? ['Not run', 'gray'] : c.ok ? ['Passed', 
 function Results({ list }: { list: TestResult[] }) {
   return list.map((g) => (
     <div key={g.title}>
-      <Text size="sm" fw={600} mb={6}>{g.title}</Text>
+      {g.title && <Text size="sm" fw={600} mb={6}>{g.title}</Text>}
       <Stack gap={6}>
         {g.checks.map((c, i) => { const [w, color] = word(c); return (
           <Group key={i} gap="sm" wrap="nowrap" align="flex-start"><Badge variant="light" tt="none" color={color} miw={76} style={{ flexShrink: 0 }}>{w}</Badge><div><Text size="sm">{c.name}</Text>{c.detail && <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{c.detail}</Text>}</div></Group>
@@ -47,6 +48,18 @@ const TESTS = [
   { id: 'switching', label: 'Switch VPNs', text: 'Goes through every VPN in the list.' },
   { id: 'none', label: 'No VPN', text: 'Turns the VPN off for a moment.' },
 ];
+/** The quick look every few minutes, and what it found before. */
+function Watch() {
+  const s = useStatus(), w = s.watch, { data } = useHistory(), past = data?.watch ?? [], every = s.settings.leakWatch;
+  return (
+    <Card withBorder>
+      <Group justify="space-between" mb="xs"><Title order={5}>Leak watch</Title><Badge variant="light" tt="none" color={!every || !w.t ? 'gray' : w.leak ? 'red' : w.ok ? 'green' : 'orange'}>{!every ? 'Off' : !w.t ? 'Not looked yet' : w.leak ? 'Leak' : w.ok ? 'No leaks' : 'Problem'}</Badge></Group>
+      <Text size="sm" c="dimmed" mb={w.checks.length ? 'sm' : 0}>{every ? `Looks every ${every} minutes without interrupting anything.${w.t ? ` Last time: ${ago(w.t).toLowerCase()}.` : ''}` : 'Turn it on under Schedule.'}</Text>
+      {w.checks.length > 0 && <Results list={[{ title: '', ok: w.ok, checks: w.checks }]} />}
+      {past.length > 0 && <Stack gap={4} mt="md"><Text size="sm" fw={600}>Found before</Text>{past.slice(0, 5).map((x) => <Text key={x.t} size="sm">{dateTime(x.t)}{x.vpn && `, on "${x.vpn}"`}: {x.checks.map((c) => c.detail).join('. ')}</Text>)}</Stack>}
+    </Card>
+  );
+}
 export function Leaks() {
   const s = useStatus(), t = s.tests, { data, isLoading } = useHistory(), confirm = useConfirm(), editor = useEditor();
   const why = (id: string) => (t.running ? 'A test is running' : id === 'switching' && s.profiles.length < 2 ? 'Add a second VPN first' : ['current', 'drop'].includes(id) && s.state !== 'connected' ? 'Connect a VPN first' : '');
@@ -64,6 +77,7 @@ export function Leaks() {
         </SimpleGrid>
         {t.running && <Group gap="xs" mt="md" role="status"><Loader size="xs" /><Text size="sm">Running: {t.step}</Text></Group>}
       </Card>
+      <Watch />
       {t.list.length > 0 && <Card withBorder><Title order={5} mb="xs">{t.running ? 'Results so far' : `Results from ${time(t.at)}`}</Title><Stack><Results list={t.list} /></Stack></Card>}
       <Text size="sm" c="dimmed">{s.settings.leakEvery ? `Runs by itself every ${s.settings.leakEvery} hours.` : 'Automatic leak checks are off.'} The latest 100 results are shown.</Text>
       <DataTable rows={data?.leaks ?? []} loading={isLoading} id={(r) => String(r.t)} name={(r) => dateTime(r.t)} pageSize={25} sort={{ columnAccessor: 't', direction: 'desc' }} openLabel="Open" onOpen={(r) => editor.open('leak', String(r.t))} empty="No leak tests yet. Run all of them before pointing anything at the gateway."
@@ -89,7 +103,7 @@ export function Speeds() {
           <div><Title order={5}>Run a test</Title><Text size="sm" c="dimmed">Downloads up to 50 MB through each VPN, without interrupting clients.</Text></div>
           <Button loading={!!sp.running} disabled={!!why} title={why || undefined} onClick={() => void act(async () => { await api('speedNow'); await refresh(); })}>Test speeds</Button>
         </Group>
-        <Text size="sm" c="dimmed" mt="xs" role="status">{sp.running ? `Testing "${sp.running}"…` : why ? `${why}.` : sp.next ? `The next test runs by itself at ${time(sp.next)}.` : 'Automatic speed tests are off.'}</Text>
+        <Text size="sm" c="dimmed" mt="xs" role="status">{sp.running ? `Testing "${sp.running}"…` : why ? `${why}.` : sp.next ? `The next test runs by itself: ${time(sp.next)}.` : 'Automatic speed tests are off.'}</Text>
       </Card>
       <DataTable rows={data?.speeds ?? []} loading={isLoading} id={(r: Speed) => `${r.t}-${r.id}`} pageSize={25} sort={{ columnAccessor: 't', direction: 'desc' }} empty="No speed tests yet."
         columns={[
@@ -103,23 +117,26 @@ export function Speeds() {
   );
 }
 
-type Num = number | string;
-const between = (v: Num, lo: number, hi: number, what: string) => (v !== '' && Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi ? '' : `${what} must be a whole number from ${lo} to ${hi}.`);
+const ZONES: string[] = [...new Set([...(Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone'), Intl.DateTimeFormat().resolvedOptions().timeZone])];
 export function Schedule() {
   const s = useStatus().settings;
-  const f = useForm<{ leakEvery: Num; every: Num; auto: boolean; slower: Num; delay: Num }>({ leakEvery: s.leakEvery, every: s.speed.every, auto: s.speed.auto, slower: s.speed.slower, delay: s.speed.delay }, {
-    leakEvery: (d) => between(d.leakEvery, 0, 168, 'Hours between leak checks'), every: (d) => between(d.every, 0, 168, 'Hours between speed tests'),
+  const f = useForm<{ leakEvery: Num; leakWatch: Num; timezone: string; mode: string; at: string; every: Num; auto: boolean; slower: Num; delay: Num }>({ leakEvery: s.leakEvery, leakWatch: s.leakWatch, timezone: s.timezone, mode: s.speed.mode, at: s.speed.at, every: s.speed.every, auto: s.speed.auto, slower: s.speed.slower, delay: s.speed.delay }, {
+    leakEvery: (d) => between(d.leakEvery, 0, 168, 'Hours between leak checks'), leakWatch: (d) => between(d.leakWatch, 0, 60, 'Minutes between looks'), every: (d) => between(d.every, 1, 168, 'Hours between speed tests'),
     slower: (d) => between(d.slower, 10, 90, 'The speed difference'), delay: (d) => between(d.delay, 0, 1440, 'The delay'),
   });
   useUnsaved(f.dirty);
-  const num = (k: 'leakEvery' | 'every' | 'slower' | 'delay') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
+  const num = (k: 'leakEvery' | 'leakWatch' | 'every' | 'slower' | 'delay') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
   return (
     <Card withBorder>
       <Stack gap="sm" maw={716}>
-        <Text size="sm" c="dimmed">What the gateway tests by itself. Neither test interrupts clients.</Text>
+        <Text size="sm" c="dimmed">What the gateway tests by itself. None of it interrupts clients.</Text>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <NumberInput {...info('Leak check every', about.leakEvery)} suffix=" hours" min={0} max={168} {...num('leakEvery')} />
-          <NumberInput {...info('Speed test every', about.speedEvery)} suffix=" hours" min={0} max={168} {...num('every')} />
+          <NumberInput {...info('Leak watch every', about.leakWatch)} suffix=" minutes" min={0} max={60} {...num('leakWatch')} />
+          <Select {...info('Speed tests', about.speedEvery)} allowDeselect={false} data={[{ value: 'daily', label: 'Once a day' }, { value: 'hours', label: 'Every few hours' }, { value: 'off', label: 'Only when I start one' }]} value={f.d.mode} onChange={(v) => f.set({ mode: v ?? 'daily' })} />
+          {f.d.mode === 'daily' && <AtTime value={f.d.at} error={f.errors.at} onChange={(at) => f.set({ at })} />}
+          {f.d.mode === 'hours' && <NumberInput label="Speed test every" suffix=" hours" min={1} max={168} {...num('every')} />}
+          <Select {...info('Time zone', about.timezone)} searchable clearable placeholder="The container's own" data={ZONES} value={f.d.timezone || null} error={f.errors.timezone} onChange={(v) => f.set({ timezone: v ?? '' })} />
         </SimpleGrid>
         <Switch label="Switch away from a slow VPN" checked={f.d.auto} onChange={(e) => f.set({ auto: e.currentTarget.checked })} />
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -127,7 +144,7 @@ export function Schedule() {
           <NumberInput {...info('Test again after', about.delay)} suffix=" minutes" min={0} max={1440} disabled={!f.d.auto} {...num('delay')} />
         </SimpleGrid>
       </Stack>
-      <SaveBar f={f} save={(d) => saveSettings((): Partial<Settings> => ({ leakEvery: Number(d.leakEvery), speed: { every: Number(d.every), auto: d.auto, slower: Number(d.slower), delay: Number(d.delay) } }))} />
+      <SaveBar f={f} save={(d) => saveSettings((): Partial<Settings> => ({ leakEvery: Number(d.leakEvery), leakWatch: Number(d.leakWatch), timezone: d.timezone, speed: { mode: d.mode, at: d.at, every: Number(d.every), auto: d.auto, slower: Number(d.slower), delay: Number(d.delay) } }))} />
     </Card>
   );
 }

@@ -1,11 +1,13 @@
-import { IconActivity, IconDevices, IconHelpCircle, IconLayoutDashboard, IconServerCog, IconSettings, IconShieldCheck, IconWorld } from '@tabler/icons-react';
+import { IconActivity, IconChartBar, IconDevices, IconHelpCircle, IconLayoutDashboard, IconServerCog, IconSettings, IconShieldCheck, IconWorld } from '@tabler/icons-react';
 import type { ComponentType } from 'react';
 import { Activity } from '../pages/Activity';
 import { Leaks, Schedule, Speeds } from '../pages/Checks';
 import { Clients } from '../pages/Clients';
 import { Dashboard } from '../pages/Dashboard';
-import { Dns, Network, Password, Proxy, Sso } from '../pages/Settings';
+import { Dns, Network, Password, Proxy, Sso, Statistics } from '../pages/Settings';
 import { Ports } from '../pages/Ports';
+import { StatsClients, StatsNames, StatsOverview, StatsVpns } from '../pages/Statistics';
+import { Switching } from '../pages/Switching';
 import { System } from '../pages/System';
 import { Vpns } from '../pages/Vpns';
 import { HelpTopics } from './Help';
@@ -18,8 +20,9 @@ export interface PageGroup { id: string; label?: string; pages: Page[] }
 export const tree: PageGroup[] = [
   { id: 'daily', pages: [
     { id: 'dashboard', label: 'Dashboard', icon: IconLayoutDashboard, render: Dashboard },
-    { id: 'vpns', label: 'VPNs', icon: IconWorld, render: Vpns },
+    { id: 'vpns', label: 'VPNs', icon: IconWorld, tabs: [{ id: 'list', label: 'List', render: Vpns }, { id: 'back', label: 'Switching back', render: Switching }] },
     { id: 'clients', label: 'Clients', icon: IconDevices, render: Clients },
+    { id: 'statistics', label: 'Statistics', icon: IconChartBar, tabs: [{ id: 'overview', label: 'Overview', render: StatsOverview }, { id: 'vpns', label: 'VPNs', render: StatsVpns }, { id: 'clients', label: 'Clients', render: StatsClients }, { id: 'names', label: 'Hostnames', render: StatsNames }] },
     { id: 'checks', label: 'Checks', icon: IconShieldCheck, tabs: [{ id: 'leaks', label: 'Leak tests', render: Leaks }, { id: 'speeds', label: 'Speed tests', render: Speeds }, { id: 'schedule', label: 'Schedule', render: Schedule }] },
   ] },
   { id: 'gateway', label: 'Gateway', pages: [
@@ -27,7 +30,7 @@ export const tree: PageGroup[] = [
     { id: 'system', label: 'System', icon: IconServerCog, render: System },
     { id: 'settings', label: 'Settings', icon: IconSettings, tabs: [
       { id: 'network', label: 'Network', render: Network }, { id: 'dns', label: 'DNS', render: Dns }, { id: 'proxy', label: 'SOCKS5 proxy', render: Proxy },
-      { id: 'ports', label: 'Port forwarding', render: Ports }, { id: 'sso', label: 'Single sign-on', render: Sso }, { id: 'password', label: 'Password', render: Password }] },
+      { id: 'ports', label: 'Port forwarding', render: Ports }, { id: 'statistics', label: 'Statistics', render: Statistics }, { id: 'sso', label: 'Single sign-on', render: Sso }, { id: 'password', label: 'Password', render: Password }] },
     { id: 'help', label: 'Help', icon: IconHelpCircle, render: HelpTopics },
   ] },
 ];

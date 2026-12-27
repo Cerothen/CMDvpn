@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { api, refresh, useStatus, type Status } from '../app/api';
 import { ago, plural, size, time } from '../app/format';
-import { StateBadge, stateText } from '../app/state';
+import { backText, StateBadge, stateText } from '../app/state';
 import { useEditor } from '../kit/EditorStack';
 import { act } from '../kit/form';
 import { Line } from '../kit/parts';
@@ -16,6 +16,7 @@ function Warnings({ s }: { s: Status }) {
   const go = (tab: string, page = 'checks') => () => void nav({ to: '/$page/$tab', params: { page, tab } });
   const list: { color: string; title: string; text: string; label: string; go: () => void }[] = [];
   if (s.lastLeak?.leak) list.push({ color: 'red', title: 'The last leak test found a leak', text: 'Take devices off this gateway until the tests pass.', label: 'Open leak tests', go: go('leaks') });
+  if (s.watch.leak) list.push({ color: 'red', title: 'The leak watch found a possible leak', text: `${s.watch.checks.filter((c) => !c.ok).map((c) => c.detail).join('. ')}.`, label: 'Open leak tests', go: go('leaks') });
   if (s.leaked) list.push({ color: 'red', title: `The backup block caught ${plural(s.leaked, 'packet')}`, text: 'The main firewall missed these. Nothing got out. Run the leak tests to find out more.', label: 'Open leak tests', go: go('leaks') });
   if (s.speed.pending) list.push({ color: 'yellow', title: 'The VPN in use is slow', text: `It may switch to "${s.speed.pending.name}" after another test at ${time(s.speed.pending.at)}.`, label: 'Open speed tests', go: go('speeds') });
   if (s.profiles.length && !s.settings.homeIp) list.push({ color: 'orange', title: 'Leak tests can\'t check DNS fully', text: 'Enter your home public IP, so they notice lookups that come from home.', label: 'Open network settings', go: go('network', 'settings') });
@@ -65,7 +66,7 @@ export function Dashboard() {
       <UnknownDevices />
       <Card withBorder>
         <Group justify="space-between" align="flex-start" wrap="nowrap" mb="sm">
-          <Stack gap={4} style={{ minWidth: 0 }}><Group gap="xs"><Title order={4}>{vpn ? vpn.name : off ? 'VPN off' : 'No VPN connected'}</Title><StateBadge s={s} /></Group><Text size="sm" c="dimmed">{stateText(s)}</Text></Stack>
+          <Stack gap={4} style={{ minWidth: 0 }}><Group gap="xs"><Title order={4}>{vpn ? vpn.name : off ? 'VPN off' : 'No VPN connected'}</Title><StateBadge s={s} /></Group><Text size="sm" c="dimmed">{stateText(s)}{s.failback && ` ${backText(s.failback)}`}</Text></Stack>
           <Button style={{ flexShrink: 0 }} variant={off ? 'filled' : 'light'} onClick={() => void toggle()} disabled={!s.profiles.length || s.tests.running} title={!s.profiles.length ? 'Add a VPN first' : s.tests.running ? 'Wait for the leak test to finish' : undefined}>{off ? 'Connect' : 'Disconnect'}</Button>
         </Group>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xl" verticalSpacing={6}>
@@ -81,10 +82,11 @@ export function Dashboard() {
           </Stack>
         </SimpleGrid>
       </Card>
-      <SimpleGrid cols={{ base: 1, xs: 3 }}>
+      <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }}>
         <Tile label="VPNs" value={s.profiles.length} sub={plural(s.profiles.filter((p) => p.result && !p.result.ok).length, 'failed at the last try', 'failed at the last try')} page="vpns" />
         <Tile label="Clients" value={s.clients.length} sub={`${active} switched on`} page="clients" />
         <Tile label="Last leak test" value={leakWord(s.lastLeak)} sub={s.lastLeak ? ago(s.lastLeak.t) : 'Run one before using the gateway'} page="checks" tab="leaks" />
+        <Tile label="Leak watch" value={!s.settings.leakWatch ? 'Off' : !s.watch.t ? 'Not yet' : s.watch.leak ? 'Leak' : s.watch.ok ? 'No leaks' : 'Problem'} sub={!s.settings.leakWatch ? 'Turn it on under Checks, Schedule' : s.watch.t ? `Looked ${ago(s.watch.t).toLowerCase()}` : 'Looks soon after the gateway starts'} page="checks" tab="leaks" />
       </SimpleGrid>
       {s.events.length > 0 && (
         <Card withBorder>

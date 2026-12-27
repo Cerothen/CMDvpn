@@ -14,7 +14,15 @@ export const about = {
   forwardPort: 'The port your VPN provider opened for you. Not every provider offers this.',
   forwardTo: 'The port the app on the client listens on. Leave it blank if it is the same.',
   leakEvery: 'Tests the connection in use without interrupting it. 0 turns it off.',
-  speedEvery: 'Downloads up to 50 MB through each VPN without interrupting clients. 0 turns it off.',
+  speedEvery: 'Downloads up to 50 MB through each VPN without interrupting clients. VPNs that are switched off are left out.',
+  leakWatch: 'A quick look at the kill switch, the backup block, the public address and DNS. If the kill switch is damaged, it is loaded again at once. 0 turns it off.',
+  quietHour: 'The hour of the day in which clients used the least over the last two weeks. It is 04:00 until there are three days to go by.',
+  timezone: 'Used for times of day and for the days in the statistics. Taken from your browser the first time.',
+  backAfter: 'How long the higher VPN has to keep working before the gateway goes back to it. If it drops again within an hour of going back, this time doubles.',
+  backEvery: 'Each try connects to the higher VPN beside the one in use, which clients don\'t notice.',
+  backWait: 'Holds the switch until clients use less than 1 Mbps for two minutes. After this many hours it switches anyway. 0 switches at once.',
+  keepNames: 'Counts are kept for each client and day, not the time of each visit. From 1 to 400 days.',
+  keep: 'Data, time in use and connections for each day. From 7 to 1825 days.',
   slower: 'How much slower than another VPN the one in use must be before it counts as slow.',
   delay: 'After this time both are tested again. It only switches if the first is still slow.',
   issuer: 'The address of your sign-in provider, exactly as the provider writes it.',
@@ -34,9 +42,23 @@ export const help: HelpTopic[] = [
     'Caught by backup block counts packets that got past the main firewall and were stopped by a second, separate one. It should stay at 0. If it doesn\'t, run the leak tests.'] },
   { id: 'vpns', title: 'VPNs', text: [
     'VPNs are tried from top to bottom. If the one in use stops working, the next takes over, and clients are blocked in between.',
-    'Changing the order doesn\'t interrupt the VPN in use. After a failover the gateway stays on the VPN that works. Press Use now to go back to another one.',
+    'Use the switch to leave a VPN out without removing it or changing the order. It isn\'t connected, tested or used for failover until you switch it on again.',
+    'Changing the order doesn\'t interrupt the VPN in use. Press Use now to go to another one yourself.',
     'You can rename a VPN at any time. Replacing the file or login of the one in use reconnects it.',
     'A saved VPN file is never shown again, because it holds your keys. To change it, add the new file.'] },
+  { id: 'vpns/back', title: 'Switching back', text: [
+    'After a failover, the gateway can go back to a VPN higher in the list: once that one has kept working for a while, once a day, or never.',
+    'The higher VPN is tried through a separate tunnel that clients can\'t use. Clients are only blocked for the few seconds of the switch itself.',
+    'If it drops again within an hour of going back, it has to work twice as long the next time, up to a day.',
+    'It doesn\'t leave a VPN you picked with Use now, unless you allow that, or one it chose because the higher one was much slower.',
+    'Two VPNs on the same server can\'t be tried side by side. Those are only gone back to with the once a day setting. If your provider limits simultaneous connections, allow one more.'] },
+  { id: 'statistics', title: 'Statistics', text: [
+    'Data, time in use and connections are counted for each day. Open a VPN for the public addresses it has had, or a client for when it used which VPN.',
+    'Time in use is how long a VPN was the one carrying client traffic.',
+    'Hostnames come from the DNS lookups clients send through or to this gateway, and from the proxy. Repeats within 10 seconds count once. Only names are counted, never pages or contents.',
+    'Browsers and apps that encrypt their DNS lookups (DoH or DoT) are missing from the hostnames, and so are names a device still remembers.',
+    'Deleting a client deletes its statistics too.'] },
+  { id: 'settings/statistics', title: 'Statistics settings', text: ['How long statistics are kept, and whether hostnames are counted. You can also leave out a single client, in its own window. Turning counting off here keeps what is there until it expires or you delete it.'] },
   { id: 'clients', title: 'Clients', text: [
     'Nothing can use the VPN until it is a client. Add one yourself, or point a device at the gateway and approve it here.',
     'A client is known by its IP address, its MAC address or both. If you give both, both must match. With neither, it can only use the SOCKS5 proxy, from any local device that has the login.',
@@ -48,6 +70,7 @@ export const help: HelpTopic[] = [
     'A device that has another way out, such as a second gateway, IPv6 or another DNS server at home, can\'t be protected by this gateway.'] },
   { id: 'checks/leaks', title: 'Leak tests', text: [
     'A simulated client inside the gateway sends real traffic, just as a device would, while the VPN is used, cut off, switched or turned off.',
+    'The leak watch is a quick look every few minutes: is the kill switch complete, did the backup block catch anything, and do websites and DNS servers see the VPN. A leak test tries much harder.',
     'Check now doesn\'t interrupt anything. The other tests interrupt the VPN for all clients for up to a few minutes.',
     'Enter your home public IP under Settings, Network. Without it, the test can\'t tell whether DNS lookups come from home.',
     'Check a real device once too. The tests can\'t see how a device itself is set up.'] },
@@ -55,7 +78,8 @@ export const help: HelpTopic[] = [
     'Each VPN gets the same download of up to 50 MB. VPNs that aren\'t in use are tested through a separate tunnel that clients can\'t use.',
     'Two VPNs on the same server can\'t be tested side by side. If your provider limits simultaneous connections, allow one more.'] },
   { id: 'checks/schedule', title: 'Schedule', text: [
-    'Leak checks and speed tests can run by themselves. Neither interrupts clients.',
+    'Leak checks, the leak watch and speed tests run by themselves. None of them interrupts clients.',
+    'Speed tests run once a day in the quietest hour unless you choose another time. If the VPN is down then, that day is left out.',
     'If the VPN in use is much slower than another, the gateway waits, tests both again and only then switches. Switching blocks clients for a few seconds.'] },
   { id: 'activity', title: 'Activity', text: ['The latest things the gateway did, newest first. Older entries are in the container\'s log: journalctl -u vpngw-net.'] },
   { id: 'system', title: 'System', text: [
@@ -64,7 +88,7 @@ export const help: HelpTopic[] = [
     'Replace CTID with the number of this container.'] },
   { id: 'settings/network', title: 'Network', text: ['Which networks at home may use the gateway, and your home address for the leak tests.', 'Changing the networks reconnects the VPN.'] },
   { id: 'settings/dns', title: 'DNS', text: [
-    'The gateway forwards lookups through the VPN. It doesn\'t run a DNS server and keeps no log.',
+    'The gateway forwards lookups through the VPN. It doesn\'t run a DNS server. For the statistics it counts which names clients look up, unless you turn that off under Statistics.',
     'Lookups that clients send to another DNS server at home are redirected through the VPN too.'] },
   { id: 'settings/proxy', title: 'SOCKS5 proxy', text: ['Lets a single app use the VPN. Each client signs in with its own login.', 'It handles TCP, not UDP, and is open to local devices that have a login.'] },
   { id: 'settings/ports', title: 'Port forwarding', text: ['Sends incoming connections on a VPN port to one of your clients. It only works if your VPN provider gives you an incoming port.', 'The client needs an IP address.'] },

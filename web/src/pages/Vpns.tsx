@@ -1,11 +1,12 @@
-import { ActionIcon, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SimpleGrid, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Card, FileButton, Group, Menu, PasswordInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { IconArrowDown, IconArrowUp, IconDotsVertical, IconFileUpload, IconGripVertical, IconPlus } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { api, refresh, useStatus, type Vpn } from '../app/api';
-import { ago, size } from '../app/format';
+import { ago, duration, size } from '../app/format';
+import { backText } from '../app/state';
 import { useConfirm } from '../kit/Confirm';
 import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../kit/EditorStack';
 import { act, failed, saved, useForm } from '../kit/form';
@@ -18,7 +19,7 @@ const wantsLogin = (text: string) => /^\s*auth-user-pass/m.test(text);
 function useRemove() {
   const confirm = useConfirm();
   return async (v: Vpn) => {
-    const ok = await confirm({ title: `Delete the VPN "${v.name}"?`, body: v.current ? 'It is in use. The next VPN in the list takes over, and clients are blocked in between.' : 'You can add its file again later. Its data total is deleted too.', confirmLabel: 'Delete', danger: true });
+    const ok = await confirm({ title: `Delete the VPN "${v.name}"?`, body: v.current ? 'It is in use. The next VPN in the list takes over, and clients are blocked in between.' : 'You can add its file again later. Its totals and address history are deleted too.', confirmLabel: 'Delete', danger: true });
     return ok && act(async () => { await api('removeProfile', { id: v.id }); await refresh(); }, 'Deleted');
   };
 }
@@ -78,6 +79,7 @@ const failedNote = (list: string[]) => failed(list.join('. '), 'Some lines in th
 registerEditor('vpn', VpnEditor);
 
 function Result({ v, connected }: { v: Vpn; connected: boolean }) {
+  if (!v.enabled) return <Badge variant="light" tt="none" color="gray">Off</Badge>;
   if (v.current) return <Badge variant="light" tt="none" color={connected ? 'green' : 'yellow'}>{connected ? 'In use' : 'Connecting'}</Badge>;
   if (v.result && !v.result.ok) return <Tooltip label={v.result.error} multiline maw={320} events={{ hover: true, focus: true, touch: true }}><Badge variant="light" tt="none" color="red" tabIndex={0}>Failed</Badge></Tooltip>;
   return <Badge variant="light" tt="none" color={v.result ? 'blue' : 'gray'}>{v.result ? 'Ready' : 'Not tried yet'}</Badge>;
@@ -86,18 +88,21 @@ function Result({ v, connected }: { v: Vpn; connected: boolean }) {
 function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; move: (from: number, to: number) => void; connected: boolean }) {
   const drag = useSortable({ id: v.id }), editor = useEditor(), remove = useRemove(), s = useStatus();
   const speed = v.speed;
+  const turn = (on: boolean) => act(async () => { await api('enableProfile', { id: v.id, on }); await refresh(); });
   return (
     <Card ref={drag.setNodeRef} withBorder padding="sm" style={{ transform: CSS.Translate.toString(drag.transform), transition: drag.transition, zIndex: drag.isDragging ? 1 : undefined, position: 'relative', opacity: drag.isDragging ? .8 : 1 }}>
       <Group gap="sm" justify="space-between">
         <Group gap="xs" wrap="nowrap" style={{ flex: '1 1 260px', minWidth: 0 }}>
           <ActionIcon variant="subtle" color="gray" {...drag.attributes} {...drag.listeners} ref={drag.setActivatorNodeRef} aria-label={`Drag ${v.name} to another place`} style={{ cursor: 'grab', touchAction: 'none' }}><IconGripVertical size={16} /></ActionIcon>
           <Text size="sm" c="dimmed" w={18} ta="right">{i + 1}</Text>
-          <div style={{ minWidth: 0 }}><Text fw={600} truncate>{v.name}</Text><Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{KIND[v.type]}, {v.server}</Text></div>
+          <Switch checked={v.enabled} disabled={s.tests.running} aria-label={`Use ${v.name}`} title={v.enabled ? 'Switch off. It keeps its place in the list' : 'Switch on'} onChange={(e) => void turn(e.currentTarget.checked)} />
+          <div style={{ minWidth: 0, opacity: v.enabled ? 1 : .6 }}><Text fw={600} truncate>{v.name}</Text><Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{KIND[v.type]}, {v.server}</Text></div>
         </Group>
         <Group gap="lg" style={{ flex: '2 1 300px' }}>
-          <Box miw={96}><Result v={v} connected={connected} />{v.result && !v.current && <Text size="xs" c="dimmed">{ago(v.result.t)}</Text>}{v.current && v.exit && <Text size="xs" c="dimmed">{v.exit}</Text>}</Box>
+          <Box miw={96}><Result v={v} connected={connected} />{v.enabled && v.result && !v.current && <Text size="xs" c="dimmed">{ago(v.result.t)}</Text>}{v.current && v.exit && <Text size="xs" c="dimmed">{v.exit}</Text>}</Box>
           <Box miw={110} fz="sm"><Two sub={speed?.error ? speed.error : speed?.usual ? `Usually ${speed.usual} Mbps` : speed?.ms ? `${speed.ms} ms delay` : 'No speed test yet'}>{speed?.error ? 'Speed test failed' : speed?.mbps ? `${speed.mbps} Mbps` : 'Speed unknown'}</Two></Box>
           <Box miw={90} fz="sm"><Two sub={`${size(v.tx)} up`}>{size(v.rx)} down</Two></Box>
+          <Box miw={90} fz="sm"><Two sub="in use">{duration(v.ms)}</Two></Box>
         </Group>
         <Group gap={4} wrap="nowrap" ml="auto">
           <ActionIcon variant="subtle" disabled={!i} bg="transparent" bd="none" onClick={() => move(i, i - 1)} aria-label={`Move ${v.name} up`}><IconArrowUp size={16} /></ActionIcon>
@@ -106,7 +111,8 @@ function Row({ v, i, n, move, connected }: { v: Vpn; i: number; n: number; move:
           <Menu position="bottom-end">
             <Menu.Target><ActionIcon variant="subtle" aria-label={`More actions for ${v.name}`}><IconDotsVertical size={16} /></ActionIcon></Menu.Target>
             <Menu.Dropdown>
-              <Menu.Item disabled={v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>Use now</Menu.Item>
+              <Menu.Item onClick={() => editor.open('vpnstats', v.id)}>Statistics</Menu.Item>
+              <Menu.Item disabled={!v.enabled || v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>Use now</Menu.Item>
               <Menu.Item color="red" onClick={() => void remove(v)}>Delete</Menu.Item>
             </Menu.Dropdown>
           </Menu>
@@ -131,7 +137,7 @@ export function Vpns() {
   const dropped = (e: DragEndEvent) => { if (e.over) void move(list.findIndex((p) => p.id === e.active.id), list.findIndex((p) => p.id === e.over!.id)); };
   return (
     <Stack>
-      <Group justify="space-between"><Text size="sm" c="dimmed">Tried from top to bottom. If one stops working, the next takes over.</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>New VPN</Button></Group>
+      <Group justify="space-between"><Text size="sm" c="dimmed">Tried from top to bottom. If one stops working, the next takes over. One that is switched off is passed over.{s.failback && <><br />{backText(s.failback)}</>}</Text><Button leftSection={<IconPlus size={16} />} onClick={() => editor.open('vpn', null)}>New VPN</Button></Group>
       {!list.length && <Card withBorder><Text size="sm" c="dimmed" ta="center" py="md">No VPN yet. Add a file from your VPN provider to get started.</Text></Card>}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped}>
         <SortableContext items={list.map((p) => p.id)} strategy={verticalListSortingStrategy}>

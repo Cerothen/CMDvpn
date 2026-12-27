@@ -45,14 +45,14 @@ async function facts({ wireguard }) {
   // Some tools end with an error code after printing their version, so only the text counts.
   const version = (cmd, ...a) => new Promise(ok => execFile(cmd, a, { timeout: 5000 }, (e, out, err) => ok(e && e.code === 'ENOENT' ? '' : `${out}${err}`.trim().split('\n')[0].slice(0, 60) || 'Installed')));
   const works = (...a) => exports.run(...a).then(() => true, () => false);
-  const [nft, ip, wg, openvpn, curl] = await Promise.all([version('nft', '--version'), version('ip', '-V'), version('wg', '--version'), version('openvpn', '--version'), version('curl', '--version')]);
+  const [nft, ip, wg, openvpn, curl, tcpdump] = await Promise.all([version('nft', '--version'), version('ip', '-V'), version('wg', '--version'), version('openvpn', '--version'), version('curl', '--version'), version('tcpdump', '--version')]);
   const link = 'vpncheck'; let wire = wireguard;
   if (!wire && ip) { wire = await works('ip', ['link', 'add', link, 'type', 'wireguard']); if (wire) await works('ip', ['link', 'del', link]); }
   let tun = 'ok'; try { fs.accessSync('/dev/net/tun', fs.constants.R_OK | fs.constants.W_OK); } catch (e) { tun = e.code === 'ENOENT' ? 'missing' : 'denied'; }
   const tester = await exports.tester({ cmd: 'hello' }).then(h => !h.isolated ? 'not isolated' : h.linked && exports.iface('vtest0') ? 'ok' : 'not linked', () => 'silent');
   const groups = '/sys/fs/cgroup/system.slice', services = {};
   if (fs.existsSync(groups)) for (const u of Object.keys(require('./checks').SERVICES)) services[u] = /^populated 1$/m.test(read(`${groups}/${u}.service/cgroup.events`));
-  return { tools: { nft, ip, wg, openvpn, curl }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
+  return { tools: { nft, ip, wg, openvpn, curl, tcpdump }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
     container: { kind: read('/run/systemd/container').trim(), unprivileged: !/^\s*0\s+0\s/m.test(read('/proc/self/uid_map')) }, tun, wireguard: wire, tester,
     guard: await works('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']), forward: read('/proc/sys/net/ipv4/ip_forward').trim() === '1',
     ipv6: read('/proc/sys/net/ipv6/conf/all/disable_ipv6').trim() === '0', resolv: fs.existsSync('/etc/.pve-ignore.resolv.conf'), services };

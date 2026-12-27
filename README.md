@@ -112,18 +112,44 @@ To close that off, block the device's own internet access in your router.
 
 Change these under **Checks > Schedule**. Neither interrupts clients. Results are kept under **Leak tests** and **Speed tests** there.
 
-- **Speed tests**, every 6 hours. Each VPN gets the same download of up to 50 MB. VPNs that aren't in use are tested through
+- **Leak watch**, every 5 minutes. Checks that the kill switch is complete, that the backup block caught nothing, and that websites and DNS
+  servers see the VPN and not your home address. A damaged kill switch is loaded again at once.
+- **Speed tests**, once a day in the hour in which clients use the least, or at a time you choose. Each VPN gets the same download of up to 50 MB. VPNs that aren't in use are tested through
   a separate tunnel that clients can't use.
 - **Switching away from a slow VPN.** If the VPN in use is 50% slower than another, the gateway waits 30 minutes and tests
   both again. It only switches if the first is still slow and the other works. Switching blocks clients for a few seconds.
-- **Leak check**, every 24 hours.
+- **Leak check**, every 24 hours. Sends real traffic from a simulated client.
 
 Two VPNs on the same server can't be tested side by side. If your provider limits simultaneous connections, allow one more.
 
+## Going back up the list
+
+When a VPN fails, the next one takes over. **VPNs > Switching back** decides when the gateway returns to one higher in the list:
+
+- **Once it has kept working for a while.** The default, with 30 minutes. It is tried every 5 minutes through the separate tunnel.
+- **Once a day**, in the quietest hour or at a set time.
+- **Never.**
+
+It waits up to 2 hours for clients to use less than 1 Mbps, because the switch blocks them for a few seconds. If the VPN drops
+again within an hour, it has to work twice as long the next time. A VPN you picked with **Use now** is kept, unless you allow leaving it.
+
+The switch beside a VPN takes it out of use. It keeps its place in the list, but isn't connected or tested.
+
+## Statistics
+
+- **Each VPN:** data, time in use, connections, drops, every public IP it has had, busiest rate and speed tests.
+- **Each client:** data by day and hour, which VPN it used and when, and how often it looked up each hostname.
+
+Hostnames come from the DNS questions that reach the gateway and from the proxy. The gateway only listens to them, so lookups work the
+same without it. Devices that encrypt their DNS (DoH or DoT) don't show up. Hostnames are kept for 7 days and everything else for 365.
+Change that, turn hostnames off or delete them under **Settings > Statistics**. A single client can be left out in its own window.
+
+All of it stays in the container, in `/etc/vpngw/stats`.
+
 ## Health check for uptime monitors
 
-`http://GATEWAY_IP/health` (or `https://`) needs no sign-in. It answers 200 when the VPN is connected and the last leak test found
-no leak, otherwise 503. It shows no addresses or names. The monitor can't be a gateway client, because clients are refused
+`http://GATEWAY_IP/health` (or `https://`) needs no sign-in. It answers 200 when the VPN is connected and neither the last leak test nor the
+leak watch found a leak, otherwise 503. It shows no addresses or names. The monitor can't be a gateway client, because clients are refused
 on that port.
 
 ## Data totals
@@ -144,7 +170,6 @@ At your provider, create a client with the redirect URL shown under **Settings >
 
 - IPv4 only. The proxy handles TCP, not UDP.
 - Port forwarding only works if your VPN provider offers it.
-- After a failover, the gateway stays on the VPN that works. Click **Use now** to go back.
 
 ## Maintenance
 
@@ -176,6 +201,7 @@ leaves out Node.js and packages. Debian security updates install by themselves w
 | vpngw-socks | vpngw-socks | SOCKS5 proxy |
 | vpngw-ovpn | vpngw-ovpn | Runs OpenVPN |
 | vpngw-test | vpngw-test | Simulated client for the leak tests |
+| vpngw-names | vpngw-names | Counts the hostnames clients look up. Only listens |
 | vpngw-testlink | root | Connects the simulated client to the gateway each time vpngw-test starts, then exits |
 
 ## Development

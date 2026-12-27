@@ -6,7 +6,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 if [ "${1:-}" != --offline ]; then
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl xz-utils libatomic1 openssh-server unattended-upgrades >/dev/null
+  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl tcpdump xz-utils libatomic1 openssh-server unattended-upgrades >/dev/null
   # Node.js LTS through nvm. It lives in /opt because the service users cannot read /root.
   NVM_VERSION=v0.42.0
   export NVM_DIR=/opt/nvm
@@ -37,10 +37,10 @@ fi
 systemctl disable --now openvpn >/dev/null 2>&1 || true
 
 # One user per job. The controller joins the other groups so it can hand each service its own settings file.
-for u in net web socks ovpn test; do
+for u in net web socks ovpn test names; do
   id "vpngw-$u" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "vpngw-$u"
 done
-usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test vpngw-net
+usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names vpngw-net
 install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
 install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web
 echo 'd /run/vpngw 0711 vpngw-net vpngw-net' > /etc/tmpfiles.d/vpngw.conf
@@ -145,6 +145,24 @@ ExecStart=$NODE /opt/vpngw/app/ovpn.js
 RuntimeDirectory=vpngw-ovpn
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
+unit vpngw-names <<U
+[Unit]
+Description=VPN gateway hostname counter
+After=vpngw-net.service
+# An older version, put back after a failed update, does not have it.
+ConditionPathExists=/opt/vpngw/app/names.js
+[Service]
+User=vpngw-names
+ExecStart=$NODE /opt/vpngw/app/names.js
+RuntimeDirectory=vpngw-names
+# Only lets it listen on the network port. The controller keeps the counts.
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK AF_PACKET
 $SAFE
 [Install]
 WantedBy=multi-user.target
@@ -272,8 +290,8 @@ if [ -f /etc/systemd/system/vpngw.service ]; then
 fi
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/vpngw.conf
-systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test
+systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names
 [ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
 systemctl restart vpngw-lockdown
-systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test
+systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names
 if [ -f /etc/vpngw-web/auth.json ]; then systemctl restart vpngw-web; fi
