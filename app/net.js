@@ -109,16 +109,27 @@ const testLogin = { user: 'vpngw-test', pass: crypto.randomBytes(18).toString('h
 let routerMac = '', because = '', counted = false; // because: why the VPN in use was chosen. counted: the firewall's counters have been read once
 
 let neigh = new Map();
+// Moves the route to the home router out of the main table, into one that only the gateway's own traffic looks at. While a container is
+// being killed Linux drops the firewall first and, in some versions, the routing rules next. What is left then must not lead anywhere.
+async function homeRoute() {
+  const ways = async table => JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'show', 'default', 'dev', LAN, 'table', table]) || '[]').filter(r => r.gateway), main = await ways('main');
+  if (main.length) {
+    await run('ip', ['route', 'replace', 'default', 'via', main[0].gateway, 'dev', LAN, 'table', '5160']); await routeLock();
+    for (const r of main) await quiet('ip', ['route', 'del', 'default', 'via', r.gateway, 'dev', LAN, 'table', 'main']);
+  }
+  return ((main[0] || (await ways('5160'))[0]) || {}).gateway;
+}
 async function lanInfo() {
-  const a = JSON.parse(await run('ip', ['-j', '-4', 'addr', 'show', 'dev', LAN])), r = JSON.parse(await run('ip', ['-j', '-4', 'route', 'show', 'default', 'dev', LAN]));
+  const a = JSON.parse(await run('ip', ['-j', '-4', 'addr', 'show', 'dev', LAN])), r = await homeRoute();
   const x = (a[0] && a[0].addr_info || []).find(i => i.scope === 'global');
-  if (!x || !r[0] || !r[0].gateway) throw new Error(`${LAN} has no address or no default gateway`);
+  if (!x || !r) throw new Error(`${LAN} has no address or no default gateway`);
   const own = L.parseCidr(`${x.local}/${x.prefixlen}`).text;
   const nb = JSON.parse(await quiet('ip', ['-j', '-4', 'neigh', 'show', 'dev', LAN]) || '[]'); neigh = new Map(nb.filter(n => n.lladdr).map(n => [n.dst, n.lladdr.toLowerCase()]));
-  routerMac = neigh.get(r[0].gateway) || routerMac;
-  const nets = L.cleanLanNets([own, ...cfg.lanNets]); // devices may only use routes of their own here, never the default one (see lockdown.sh)
-  for (const n of nets) if (n !== own) await run('ip', ['route', 'replace', n, 'via', r[0].gateway, 'dev', LAN]);
-  return { ip: x.local, own, router: r[0].gateway, nets };
+  routerMac = neigh.get(r) || routerMac;
+  const nets = L.cleanLanNets([own, ...cfg.lanNets]), others = nets.filter(n => n !== own);
+  for (const o of JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'show', 'table', '5161']) || '[]')) if (!others.includes(o.dst)) await quiet('ip', ['route', 'del', o.dst, 'table', '5161']);
+  for (const n of others) await run('ip', ['route', 'replace', n, 'via', r, 'dev', LAN, 'table', '5161']);
+  return { ip: x.local, own, router: r, nets };
 }
 const inLan = ip => info && info.nets.some(n => L.inNet(ip, n));
 const onOwnNet = ip => L.inNet(ip, info.own);
@@ -583,10 +594,13 @@ function failbackView() { // what the page says about it
 
 // ---- leak watch
 // The lock in the routing, from lockdown.sh: devices never use the route to the home router, even while there is no firewall.
-const LOCK = [[5100, LAN, 'lookup', 'main', 'suppress_prefixlength', '0'], [5101, LAN, 'blackhole'], [5102, TEST.dev, 'lookup', 'main', 'suppress_prefixlength', '0'], [5103, TEST.dev, 'blackhole']];
+// 5160 has the way to the home router and 5161 the other local networks.
+const VPN_ONLY = 'lookup main suppress_prefixlength 0', LOCK = { 5110: `iif ${LAN} ${VPN_ONLY}`, 5111: `iif ${LAN} blackhole`, 5112: `iif ${TEST.dev} ${VPN_ONLY}`, 5113: `iif ${TEST.dev} blackhole`,
+  5100: `iif ${LAN} ipproto 17 dport 53 goto 5110`, 5101: `iif ${LAN} ipproto 6 dport 53 goto 5110`, 5102: `iif ${LAN} ipproto 17 dport 853 goto 5110`, 5103: `iif ${LAN} ipproto 6 dport 853 goto 5110`,
+  5105: `iif ${LAN} lookup 5161`, 5120: 'lookup 5161', 32800: 'iif lo lookup 5160' }; // lo: what the gateway sends itself
 async function routeLock() { // adds what is missing, and says whether anything was
-  const there = new Set(JSON.parse(await run('ip', ['-j', 'rule', 'show'])).map(r => r.priority)), gone = LOCK.filter(([n]) => !there.has(n));
-  for (const [n, dev, ...what] of gone) await run('ip', ['rule', 'add', 'pref', String(n), 'iif', dev, ...what]);
+  const there = new Set(JSON.parse(await run('ip', ['-j', 'rule', 'show'])).map(r => r.priority)), gone = Object.keys(LOCK).filter(n => !there.has(Number(n))).sort((a, b) => /goto/.test(LOCK[a]) - /goto/.test(LOCK[b])); // goto needs its target
+  for (const n of gone) await run('ip', ['rule', 'add', 'pref', n, ...LOCK[n].split(' ')]);
   return gone.length > 0;
 }
 // A quick look every few minutes that interrupts nothing: is the kill switch still loaded as this program left it, did the backup block
@@ -604,6 +618,7 @@ async function leakWatch() {
       if (holes.length) { log(`Kill switch: ${holes.join('. ')}. Loading it again`); await applyFirewall(); }
       const still = holes.length ? await look() : [];
       add('Kill switch is complete', !holes.length, !holes.length ? '' : `${holes.join('. ')}. ${still.length ? 'Loading it again did not help' : 'It was loaded again and is complete now'}`, holes.length > 0);
+      await homeRoute(); // the container's network service may have put it back
       const open = await routeLock(); add('The lock in the routing is complete', !open, open ? 'Part of it was gone. It was added again' : '');
       const more = st.leaked - watch.caught; watch.caught = st.leaked; add('Backup block caught nothing', more <= 0, more > 0 ? `It stopped ${more} packets that got past the main firewall` : '');
       if (on) { const x = JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'get', '1.1.1.1']) || '[]'), dev = x[0] ? x[0].dev : ''; add('Internet traffic is sent to the VPN', dev === 'vpn0', dev === 'vpn0' ? '' : `It is sent to ${dev || 'nowhere'}, where the kill switch blocks it`); }

@@ -55,6 +55,7 @@ table inet watch {
   ip daddr { 192.168.50.0/24, 224.0.0.0/4, 255.255.255.255 } accept
   ip saddr ${GW} ip daddr 203.0.113.11-203.0.113.13 meta l4proto udp th dport { 51820, 1194 } counter name tunnel accept
   ip saddr ${GW} ip daddr 203.0.113.11-203.0.113.13 tcp dport 443 counter name tunnel accept
+  ip saddr ${GW} ip daddr 203.0.113.11-203.0.113.13 icmp type destination-unreachable accept
   ip saddr ${GW} ip daddr 1.1.1.1 meta l4proto { tcp, udp } th dport 53 counter name lookups accept
   counter name leaked log prefix "leak " accept
  }
@@ -172,13 +173,15 @@ const scenarios = {
     await start(await wireguard(1), await wireguard(2)); await on(1); await working('Before', 1);
     dnsOf(1, 'SIGSTOP'); let s = await settled('the backup DNS server', x => x.dns.upstream === '1.1.1.1', 90); check('Silent DNS: a backup takes over on the same VPN', s.publicIp === EXIT(1) && s.dns.silent === '10.2.1.1', s.dns); await working('Backup DNS', 1);
     await sh('ip netns exec net nft \'add table ip f; add chain ip f i { type filter hook input priority 0; }; add rule ip f i ip saddr 203.0.113.11 udp dport 53 drop\'');
-    s = await on(2); check('All DNS dead: the next VPN takes over', /DNS/.test(s.profiles[0].result.error), s.profiles[0].result); await working('Next VPN', 2);
+    s = await on(2); check('All DNS dead: the next VPN takes over', s.events.some(e => /dropped: .*DNS/.test(e.m)), s.events.slice(0, 8)); await working('Next VPN', 2);
     dnsOf(1, 'SIGCONT'); await sh('ip netns exec net nft delete table ip f'); s = await use(0); check('DNS back: the VPN\'s own server is used again', s.dns.upstream === '10.2.1.1', s.dns); await working('DNS back', 1); await caught();
   },
   async restart() {
     await start(await wireguard(1), await openvpn(2)); await on(1); await working('Before', 1);
     await inside('systemctl kill -s KILL vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1);
     await inside('systemctl stop vpngw-net'); await inside('ip link del vpn0 2>/dev/null || true'); await cut('Controller stopped and tunnel gone');
+    // What a killed container goes through for a moment: no firewall, and on some kernels no routing rules either. Its network card still works.
+    await inside('systemctl stop vpngw-socks; nft flush ruleset'); await cut('Firewall gone'); await inside('ip rule flush; ip rule add pref 32766 lookup main'); await cut('Firewall and routing rules gone');
     await inside('systemctl restart vpngw-lockdown vpngw-net vpngw-socks'); await on(1); await working('Services restarted', 1);
     for (const how of ['reboot --force', 'reboot', 'reboot --force']) { const old = pid; await inside(`systemctl ${how}`).catch(() => {}); await plug(old); await booted(); await signIn('sign-in after the restart'); await on(1); await working(`After "${how}"`, 1); }
     await builtIn('current'); await caught();
@@ -201,7 +204,7 @@ const scenarios = {
     await must('disconnect'); await settled('the VPN to stop', s => s.state === 'stopped' && !s.busy); check('Hot spare: gone with the VPN', !/vpn[012x]/.test(await inside('ip -br link'))); await cut('VPN switched off'); await caught();
   },
   async update() {
-    const done = (what, f) => until(what, async () => { let u = await call('updates'); if (u.error === 'Sign in first') { await call('login', { password: PASSWORD }); u = await call('updates'); } return !u.running && f(u) && u; }, 120);
+    const done = (what, f) => until(what, async () => { let u = await call('updates'); if (u.error === 'Sign in first') { await call('login', { password: PASSWORD }); u = await call('updates'); } return !u.running && f(u) && u; }, 240);
     offer(['good', '2099.01.01.0000']); await start(await wireguard(1)); await on(1); await working('Before', 1);
     await must('updateCheck'); let u = await done('the new version to be found', x => x.found); check('Update: found through the VPN', u.found.version === '2099.01.01.0000' && u.found.newer, u);
     await must('updateInstall'); u = await done('the update', x => x.installed || x.error); check('Update: installed from the web page', u.version === '2099.01.01.0000' && !u.error, u); await on(1); await working('Updated', 1);

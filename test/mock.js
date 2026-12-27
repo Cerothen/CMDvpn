@@ -4,7 +4,7 @@
 const fs = require('fs'), path = require('path'), nft = require('./nft'), { TEST } = require('../app/lib');
 const D = process.env.VPNGW_DIR, flag = n => fs.existsSync(path.join(D, n)), HOME = '192.0.2.77';
 const tun = {}; // device -> the server its tunnel goes to
-let rules = null, fx = {}, caught = 0, linked = false, ticks = 0;
+let atHome = true, rules = null, fx = {}, caught = 0, linked = false, ticks = 0;
 const exit = () => ({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[tun.vpn0] || '';
 const works = () => !!tun.vpn0 && !flag('dead-' + tun.vpn0);
 exports.second = Number(process.env.MOCK_SECOND || 20);
@@ -42,7 +42,9 @@ const act = async (cmd, a, input) => {
     rules = nft.load(input); fx = {}; caught = ticks = 0; return '';
   }
   if (/addr show dev eth0/.test(s)) return JSON.stringify([{ addr_info: [{ local: '192.168.70.60', prefixlen: 24, scope: 'global' }] }]);
-  if (/route show default/.test(s)) return JSON.stringify([{ gateway: '192.168.70.1' }]);
+  if (/route show default/.test(s)) return JSON.stringify(/table main/.test(s) !== atHome ? [] : [{ gateway: '192.168.70.1' }]);
+  if (/route show table 5161/.test(s)) return '[]';
+  if (/route del default .* table main/.test(s)) atHome = false; // the controller moved it to its own table
   if (/neigh show/.test(s)) return JSON.stringify([{ dst: '192.168.70.1', lladdr: '02:00:00:00:00:01' }, { dst: '192.168.70.5', lladdr: '02:00:00:00:00:05' }]);
   let m; const need = d => { if (!(d in tun)) throw new Error(`Cannot find device "${d}"`); };
   if ((m = /link add (vpn\w)/.exec(s))) { if (m[1] in tun) throw new Error('File exists'); tun[m[1]] = ''; return ''; }
@@ -59,7 +61,7 @@ const act = async (cmd, a, input) => {
     const out = Object.entries(rules.chains).flatMap(([name, c]) => [{ chain: { name, handle: Math.random(), ...(c.policy === 'return' ? {} : { hook: name === 'guard' ? 'postrouting' : name, policy: c.policy }) } }, ...c.rules.map(r => ({ rule: { chain: name, handle: Math.random(), expr: r === 'counter name leaked drop' ? [{ counter: 'leaked' }, { drop: null }] : [{ text: r }] } }))]);
     return JSON.stringify({ nftables: [{ metainfo: {} }, { table: { name: 'vpngw' } }, ...out] });
   }
-  if (/^ip -j rule show/.test(s)) { const cut = flag('unlocked'); if (cut) fs.rmSync(path.join(D, 'unlocked')); return JSON.stringify((cut ? [5100, 5102, 5103] : [5100, 5101, 5102, 5103]).map(priority => ({ priority }))); }
+  if (/^ip -j rule show/.test(s)) { const cut = flag('unlocked'); if (cut) fs.rmSync(path.join(D, 'unlocked')); return JSON.stringify((cut ? [5100, 5110] : [5100, 5101, 5102, 5103, 5105, 5110, 5111, 5112, 5113, 5120, 32800]).map(priority => ({ priority }))); }
   if (/route get/.test(s)) return JSON.stringify([{ dst: '1.1.1.1', dev: 'vpn0' in tun ? 'vpn0' : 'eth0' }]);
   if (/list counter/.test(s)) return JSON.stringify({ nftables: [{ counter: { packets: caught } }] });
   return '';

@@ -66,17 +66,27 @@ table inet vpngw {
  chain output { type filter hook output priority filter; policy drop; oifname "lo" accept; }
 }
 R
-# A second lock, in the routing: what devices send is never sent on to the home router, only into a VPN or to a local network. When a
-# container is killed, Linux removes its firewall a moment before its network card. The routing stays until the card is gone.
+# A second lock, in the routing: what devices send is never sent on to the home router, only into a VPN or to a local network, and DNS
+# only into a VPN. When a container is killed, Linux removes its firewall a moment before its network card, and in some versions these
+# rules too. So the main table has no way to the internet or to other local networks either: the controller moves those routes
+# into tables 5160 and 5161, which are only found through these rules. app/net.js checks them (LOCK).
+# ipproto 17 is UDP and 6 is TCP: the names need a file that not every system has.
 cat > /opt/vpngw/lockdown.sh <<'S'
 #!/bin/sh
 set -eu
 nft -f /opt/vpngw/lockdown.nft
 lock() { [ -n "$(ip rule show pref "$1")" ] || ip rule add pref "$@"; }
-lock 5100 iif eth0 lookup main suppress_prefixlength 0
-lock 5101 iif eth0 blackhole
-lock 5102 iif vtest0 lookup main suppress_prefixlength 0
-lock 5103 iif vtest0 blackhole
+lock 5110 iif eth0 lookup main suppress_prefixlength 0
+lock 5111 iif eth0 blackhole
+lock 5112 iif vtest0 lookup main suppress_prefixlength 0
+lock 5113 iif vtest0 blackhole
+lock 5100 iif eth0 ipproto 17 dport 53 goto 5110
+lock 5101 iif eth0 ipproto 6 dport 53 goto 5110
+lock 5102 iif eth0 ipproto 17 dport 853 goto 5110
+lock 5103 iif eth0 ipproto 6 dport 853 goto 5110
+lock 5105 iif eth0 lookup 5161
+lock 5120 lookup 5161
+lock 32800 iif lo lookup 5160
 S
 chmod 755 /opt/vpngw/lockdown.sh
 # <<< lockdown
