@@ -77,7 +77,7 @@ const cmds = {
 module.exports = { recorder };
 if (require.main === module) {
   const sock = '/run/vpngw-test/test.sock'; fs.rmSync(sock, { force: true });
-  http.createServer((q, s) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', async () => {
+  http.createServer((q, s) => { let b = ''; s.setHeader('Content-Type', 'application/json'); q.on('data', d => { b += d; }); q.on('end', async () => {
     try { const a = JSON.parse(b); if (!Object.hasOwn(cmds, a.cmd)) throw new Error('unknown'); s.end(JSON.stringify(await cmds[a.cmd](a))); } catch (e) { s.end(JSON.stringify({ error: e.message })); }
   }); }).listen(sock, () => fs.chmodSync(sock, 0o660));
 }

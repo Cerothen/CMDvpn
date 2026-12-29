@@ -1,0 +1,8 @@
+# What CodeQL looks at. .github/workflows/codeql.yml uses this.
+paths-ignore:
+  - app/ui # built from web/, which is looked at instead
+  - test
+query-filters:
+  # The gateway sends what is in its settings to the services set up there, and saves updates it downloaded and checked. That is its job.
+  - exclude:
+      id: [js/file-access-to-http, js/http-to-file-access]
