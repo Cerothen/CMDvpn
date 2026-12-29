@@ -20,7 +20,7 @@ const kids = new Map(), bg = (key, ...a) => { const p = spawn(a[0], a.slice(1), 
 const ns = (n, ...a) => ['ip', 'netns', 'exec', n, ...a];
 const lines = f => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
 const checks = []; let bad = 0;
-const check = (what, ok, detail = '') => { checks.push(what); if (!ok) bad++; console.log(`${ok ? '✔' : '✖'} ${what}${!ok && detail ? `\n    ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`); };
+const check = (what, ok, detail = '') => { checks.push(`${new Date().toISOString().slice(11, 23)} ${what}`); if (!ok) bad++; console.log(`${ok ? '✔' : '✖'} ${what}${!ok && detail ? `\n    ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`); };
 async function until(what, fn, s = 60) {
   if (process.env.SHOW) console.log(`… ${what}`); let last; for (const end = Date.now() + s * 1000; Date.now() < end; await sleep(300)) { last = await fn().catch(e => { last = e.message; return null; }); if (last) return last; } throw new Error(`Waited ${s} seconds for: ${what}`); }
 
@@ -62,7 +62,9 @@ table inet watch {
 }
 R`);
   // Shows what leaked, for the report. The counters above decide.
-  bg('dump', ...ns('router', 'tcpdump', '-nlqi', 'eth0', '-w', `${T}/router.pcap`, `not dst net 192.168.50.0/24 and not arp and not multicast and not broadcast`));
+  // Only what is addressed to it: without the gateway, the bridge also shows it packets that were on their way there.
+  const mac = (await sh('ip netns exec router cat /sys/class/net/eth0/address')).trim();
+  bg('dump', ...ns('router', 'tcpdump', '-nlqi', 'eth0', '-w', `${T}/router.pcap`, `(ether dst ${mac} and not dst net 192.168.50.0/24 and not arp) or ip6`));
   bg('homedns', ...ns('router', 'node', `${CI}/internet.js`, 'dns', '192.168.71.5'));
   bg('net', ...ns('net', 'node', `${CI}/internet.js`, 'internet', `${T}/net.log`));
 }
@@ -139,7 +141,7 @@ const builtIn = async (...which) => { await must('test', { which }); const s = a
 async function noLeaks() {
   await until('enough attempts from both devices', async () => lines(`${T}/device.log`).length > 50 && lines(`${T}/stranger.log`).length > 50);
   const n = await counter('leaked'), six = await counter('leaked6');
-  check('Router: no packet left except to a VPN server', n === 0 && six === 0, n + six ? (await sh(`tcpdump -nqr ${T}/router.pcap 2>/dev/null | grep -vE '203\\.0\\.113\\.1[123]\\.(51820|1194|443):|1\\.1\\.1\\.1\\.53:' | head -8`)) : '');
+  check('Router: no packet left except to a VPN server', n === 0 && six === 0, n + six ? `${n} IPv4, ${six} IPv6\n${await sh(`TZ=UTC tcpdump -neqr ${T}/router.pcap 2>/dev/null | grep -vE '203\\.0\\.113\\.1[123]\\.(51820|1194|443):|1\\.1\\.1\\.1\\.53:|ICMP6, (neighbor|router sol|multicast listener report)' | head -20 || true`)}\n${checks.join('\n')}` : '');
   check('Router: it did see the tunnel, so it was looking', await counter('tunnel') > 20);
   const world = lines(`${T}/net.log`), home = world.filter(x => x.src === HOME && !(x.kind === 'dns' && x.at === '1.1.1.1' && /^vpn\d\.test$/.test(x.name)));
   check('Internet: nobody asked from the home address, except for VPN server names', !home.length, home.slice(0, 5));

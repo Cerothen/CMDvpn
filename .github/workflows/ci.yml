@@ -2,10 +2,17 @@ name: CI
 
 # Runs by hand, to save Actions minutes: Actions > CI > Run workflow, or
 # gh workflow run ci.yml --ref dev
+# To run one part of it, add -f only=packages (or test, web, real, machines).
 # release.yml also runs it before it builds a release.
 # GitHub counts every started minute of every job. So the short checks share a job, and the real gateways run side by side inside one.
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Only this part. Good for trying a fix again"
+        type: choice
+        options: [everything, test, web, real, packages, machines]
+        default: everything
   workflow_call:
 
 permissions:
@@ -18,6 +25,7 @@ concurrency:
 jobs:
   test:
     name: Tests, scripts and hygiene
+    if: contains(fromJSON('["", "everything", "test"]'), inputs.only || '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,6 +57,7 @@ jobs:
 
   web:
     name: Web interface
+    if: contains(fromJSON('["", "everything", "web"]'), inputs.only || '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -90,6 +99,7 @@ jobs:
 
   real:
     name: Real firewall and tunnels (${{ matrix.name }})
+    if: contains(fromJSON('["", "everything", "real"]'), inputs.only || '')
     strategy:
       fail-fast: false
       matrix:
@@ -109,6 +119,7 @@ jobs:
 
   packages:
     name: Package (${{ matrix.name }})
+    if: contains(fromJSON('["", "everything", "packages"]'), inputs.only || '')
     strategy:
       fail-fast: false
       matrix:
@@ -131,6 +142,7 @@ jobs:
   # scripts that people use.
   vm:
     name: Virtual machine
+    if: contains(fromJSON('["", "everything", "machines"]'), inputs.only || '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

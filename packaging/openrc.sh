@@ -4,6 +4,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 HERE=/opt/vpngw NODE=/usr/local/bin/node
+mkdir -p /usr/local/sbin
 part() { sed -n "/^# >>> $1/,/^# <<< $1/p" $HERE/setup.sh; }
 eval "$(part lan)"; eval "$(part users)"; eval "$(part lockdown)"; eval "$(part commands)"
 cat > /usr/local/sbin/vpngw-update <<'C'
