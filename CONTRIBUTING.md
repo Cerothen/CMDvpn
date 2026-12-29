@@ -10,7 +10,14 @@
     bash test/run.sh                    # the gateway
     node --test test/update.test.js     # the release build and vpngw-update
 
-After changing `web/`, build it and commit `app/ui` too: `cd web && npm ci && npm run build`. Then open every page in a real browser:
+The rules for the web page, its parts and its wording are in [docs/ui](docs/ui/README.md). Read them before changing `web/`. Every text is in the four
+languages in `web/src/locales`, messages from the gateway included, and the help articles are in `docs/guide`. Both belong to the same change.
+
+After changing `web/`, `docs/guide` or `docs/ui`, check and build it, and commit `app/ui` too:
+
+    cd web && npm ci && npm run lint && npm test && npm run build
+
+Then open every page in a real browser:
 
     cd test/ui && npm ci && npx playwright install chromium && npx playwright test
 
