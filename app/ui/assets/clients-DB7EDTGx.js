@@ -1,0 +1,42 @@
+var e=`# Clients
+
+The devices that may use the VPN. Nothing gets through until it is a client.
+
+![The list of clients](images/clients.webp)
+
+## Add a client
+
+1. Press **New client** and give it a name.
+2. Enter its IP address or its MAC address.
+3. Press **Save**. The steps for the device are shown next. See [Connecting a device](connecting-a-device.md).
+
+A client is known by its IP address or its MAC address. Only one is needed. If you enter both, the device must match both. With neither, it can only use the [SOCKS5 proxy](network.md#socks5-proxy), from any local device that has the login.
+
+> **Warning:** A client with an IP or MAC address can't open this page or SSH, even while switched off. That can't be done for proxy-only clients, because they have no fixed address.
+
+## Approve a device
+
+You can also point a device at the gateway first. It is blocked, and shows up under **Waiting for approval**. Give it a name, choose for how long it gets access, and press **Approve**. Ignore any you don't know.
+
+With **Approve new devices automatically**, any device that uses the gateway becomes a client by itself, known by its MAC address. Devices this page was opened from are left out, because they would lose access to it. To keep a device out, switch it off. A deleted one is approved again when it comes back.
+
+## Switch a client off
+
+The switch turns gateway and proxy access on or off together, and cuts open connections.
+
+## Times
+
+Access can end at a time you choose, or only be open at certain hours. Set that in the client's window, or choose how long when you approve a device.
+
+When access ends, open connections are cut within a few seconds, and automatic approval doesn't let the device back in.
+
+## Data limit
+
+A client can have a data limit, such as 100 GB over 1 week. At the limit it is blocked until the next period starts. To let it in sooner, raise the limit or start its count again in its window.
+
+A new limit counts what the client already used in the current period, except when the period is in hours.
+
+## Delete a client
+
+Deleting a client also deletes its statistics and its [forwarded ports](port-forwarding.md). The list shows under **Forwarded ports** which clients have any.
+`;export{e as default};

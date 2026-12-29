@@ -269,6 +269,15 @@ test('Editing: a VPN can be renamed, replaced and reordered, and errors name the
   // a corrected VPN is tried at once, not after the waiting time
   flag('dead-203.0.113.10'); await c.until(x => x.state === 'down', 'down'); A.equal((await c.call('editProfile', { id: nl, name: 'NL', text: U.wg('nl.example.com') })).reconnecting, true); await c.until(x => x.publicIp === '198.51.100.24', 'connected with the corrected file'); noLeaks(d);
 });
+test('Editing: a forwarded port is changed in place, and a new VPN says which one it is', async t => {
+  const { d, c } = await boot(t); await c.call('login', { password: 'demo-password' }); const made = await c.call('addProfile', { name: 'nl', text: U.wg('nl.example.com') }); await c.on(); A.equal(made.id, (await c.call('status')).profiles[0].id);
+  for (const [name, n] of [['a', 51], ['b', 52]]) await c.call('addClient', { name, ip: '192.168.70.' + n }); const [a, b] = (await c.call('status')).clients.map(x => x.id), fwd = x => c.call('forward', x), now = async () => (await c.call('status')).forwards.map(f => [f.proto, f.port, f.name, f.toPort]);
+  for (const port of [5000, 6000]) A.equal((await fwd({ proto: 'tcp', port, client: a })).code, 200);
+  A.equal((await fwd({ id: 'tcp-5000', proto: 'tcp', port: 5000, client: b, toPort: 80 })).code, 200, 'the same port'); A.deepEqual(await now(), [['tcp', 5000, 'b', 80], ['tcp', 6000, 'a', 6000]]);
+  A.equal((await fwd({ id: 'tcp-5000', proto: 'udp', port: 5001, client: b })).code, 200); let r = await fwd({ id: 'udp-5001', proto: 'tcp', port: 6000, client: b }); A.deepEqual([r.code, r.field], [400, 'port'], 'taken by another');
+  for (const x of [{ id: 'tcp-5000', proto: 'tcp', port: 7000, client: a }, { remove: 'tcp-5000' }, { remove: 0 }]) A.match((await fwd(x)).error, /no longer there/); A.equal((await now()).length, 2);
+  A.equal((await fwd({ remove: 'udp-5001' })).code, 200); A.deepEqual(await now(), [['tcp', 6000, 'a', 6000]]); noLeaks(d);
+});
 test('Saved secrets: survive a restart, and a lost key loses the VPNs but not the gateway', async t => {
   const f = path.join(U.temp(), 'k'); fs.writeFileSync(f, '12'.repeat(32)); const v = vault(f), x = v.hide('ü secret'); A.equal(v.show(x), 'ü secret'); A.notEqual(x, v.hide('ü secret')); A.equal(v.hide(''), ''); A.equal(v.show('plain'), 'plain'); A.throws(() => v.show(x.slice(0, -4) + (x.endsWith('AAA=') ? 'BBB=' : 'AAA=')));
   const { d, c, ps } = await boot(t); await c.call('login', { password: 'demo-password' }); await add(c, 'nl'); await c.on(); await c.call('addClient', { name: 'pc', ip: '192.168.70.51' }); const again = async () => { ps.forEach(p => p.kill()); await wait(600); const p = 30000 + Math.floor(Math.random() * 20000), more = U.start(d, p); ps.push(...more); t.after(() => more.forEach(q => q.kill())); const n = client(p); for (let i = 0; i < 100; i++) { if (await n.call('methods').then(() => 1, () => 0)) break; await wait(100); } await n.call('login', { password: 'demo-password' }); return n; };

@@ -1,0 +1,50 @@
+# VPNs
+
+The connections that client traffic goes through. One is in use at a time, and the others take over when it fails.
+
+![The list of VPNs](images/vpns.webp)
+
+## Add a VPN
+
+1. Press **Add VPNs**.
+2. Drop the WireGuard `.conf` or OpenVPN `.ovpn` files from your provider in the window. You can add one or many at once. Unzip them first.
+3. If a file needs a username and password, choose a [saved login](saved-logins.md), make one, or enter the login only for this VPN.
+4. Press **Save**. With several files, the button says how many are added.
+
+The files that need a username and password all get the login you choose. A file that can't be used is listed with the reason, and the others can still be added.
+
+A saved VPN file is never shown again, because it holds your keys. To change it, open the VPN and add the new file. Replacing the file or login of the VPN in use reconnects it. Renaming it doesn't.
+
+## Which VPN is used
+
+| Choice | What the gateway does |
+| --- | --- |
+| **Best connection** | Ranks the VPNs by the speed in recent tests. Each time a VPN dropped in the last week costs it a fifth, and one that failed in the last hour comes last. A new VPN is tested about a minute after you add it. |
+| **My order** | Tries the VPNs from top to bottom. You decide the order by dragging the cards or with **Move up** and **Move down**. |
+
+Either way, if the VPN in use stops working, the next takes over, and clients are blocked in between. Changing the order doesn't interrupt the VPN in use. Press **Use now** to go to another one yourself. What happens after that is described in [Switching](switching.md).
+
+## Hot spare
+
+With **Keep the next VPN connected**, the next VPN is connected already, so it takes over in a few seconds. Clients are still blocked in between, and never get out another way.
+
+- The spare can't be on the same server as the VPN in use.
+- It uses one more connection at your provider, and speed tests use another for a moment.
+
+## Switch VPNs off
+
+The switch on a VPN leaves it out without removing it or changing the order. It isn't connected, tested or used until you switch it on again.
+
+**All VPNs** closes every tunnel at once: the one in use, the hot spare and any being tested. Clients stay blocked. Nothing connects again until you switch it on, not even after a restart.
+
+## Data limit
+
+A VPN can have a data limit, such as 1 TB over 1 month. At its limit it is passed over until the next period starts, and clients move to the next VPN. If all of them are at their limit, clients stay blocked.
+
+The count includes speed tests and the hot spare. A leak test that is running is finished first.
+
+> **Example:** Your provider allows 1 TB from the 15th of each month. Enter 950 GB over 1 month, counted from the 15th. That leaves room if the provider counts a little more.
+
+## Delete VPNs
+
+Choose **Delete** in the menu of a VPN. To delete several, tick them in the list and press **Delete**. If the one in use is among them, another takes over.

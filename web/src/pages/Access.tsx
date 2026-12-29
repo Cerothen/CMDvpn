@@ -1,22 +1,23 @@
 import { ActionIcon, Button, Chip, Group, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import type { Client, Hours } from '../app/api';
-import { time } from '../app/format';
-import { info } from '../kit/parts';
-import { about } from '../text';
+import { time, weekday } from '../app/format';
+import { info } from '../help/help';
+import { t } from '../i18n';
+import { Option } from '../kit/Option';
 
 const HOUR = 3_600_000;
-export const LONGER: [number, string][] = [[HOUR, '1 hour'], [4 * HOUR, '4 hours'], [24 * HOUR, '1 day'], [7 * 24 * HOUR, '1 week']];
-const DAYS: [number, string][] = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
+export const LONGER = (): [number, string][] => [[HOUR, t('access.n1Hour')], [4 * HOUR, t('access.n4Hours')], [24 * HOUR, t('access.n1Day')], [7 * 24 * HOUR, t('access.n1Week')]];
+const DAYS = [1, 2, 3, 4, 5, 6, 0];
 const START: Hours = { days: [1, 2, 3, 4, 5, 6, 0], from: '08:00', to: '22:00' };
 
 /** The line under a client's name, or nothing if it simply has access or not. */
 export function accessText(c: Client) {
   const { why, next } = c.access;
-  if (why === 'ended') return `Access ended ${time(c.until)}`;
-  if (why === 'data') return next ? `Data limit reached. Access opens ${time(next)}` : 'Data limit reached';
-  if (why === 'hours') return next ? `Access opens ${time(next)}` : 'Outside its hours';
-  return why === '' && next ? `Access until ${time(next)}` : undefined;
+  if (why === 'ended') return t('access.accessEnded', { until: time(c.until) });
+  if (why === 'data') return next ? t('access.dataLimitReachedAccessOpens', { next: time(next) }) : t('common.dataLimitReached');
+  if (why === 'hours') return next ? t('access.accessOpens', { next: time(next) }) : t('common.outsideItsHours');
+  return why === '' && next ? t('access.accessUntil', { next: time(next) }) : undefined;
 }
 
 // The browser's own field for a date and time works in local time without a zone.
@@ -27,27 +28,27 @@ export function AccessFields({ until, hours, set, errors, zone }: { until: numbe
   const put = (i: number, x: Partial<Hours>) => set({ hours: hours.map((h, j) => (j === i ? { ...h, ...x } : h)) });
   return (
     <Stack gap="xs">
-      <TextInput {...info('Access ends', about.until)} type="datetime-local" value={toField(until)} error={errors.until} onChange={(e) => { const t = new Date(e.currentTarget.value).getTime(); set({ until: Number.isNaN(t) ? 0 : t }); }} />
+      <Option id="until"><TextInput {...info(t('access.accessEnds'), t('about.until'))} type="datetime-local" value={toField(until)} error={errors.until} onChange={(e) => { const at = new Date(e.currentTarget.value).getTime(); set({ until: Number.isNaN(at) ? 0 : at }); }} /></Option>
       <Group gap="xs">
-        {LONGER.map(([ms, label]) => <Button key={ms} size="compact-xs" variant="default" onClick={() => set({ until: nextMinute(Date.now() + ms) })}>In {label}</Button>)}
-        <Button size="compact-xs" variant="default" disabled={!until} onClick={() => set({ until: 0 })}>No end</Button>
+        {LONGER().map(([ms, label]) => <Button key={ms} size="compact-xs" variant="default" onClick={() => set({ until: nextMinute(Date.now() + ms) })}>{t('access.in', { label })}</Button>)}
+        <Button size="compact-xs" variant="default" disabled={!until} onClick={() => set({ until: 0 })}>{t('common.noEnd')}</Button>
       </Group>
-      <Switch {...info('Only at certain hours', about.hours)} checked={hours.length > 0} onChange={(e) => set({ hours: e.currentTarget.checked ? [START] : [] })} />
+      <Option id="hours"><Switch {...info(t('access.onlyAtCertainHours'), t('about.hours'))} checked={hours.length > 0} onChange={(e) => set({ hours: e.currentTarget.checked ? [START] : [] })} /></Option>
       {hours.map((h, i) => (
         <Stack key={i} gap={6}>
           <Chip.Group multiple value={h.days.map(String)} onChange={(v) => put(i, { days: v.map(Number).sort() })}>
-            <Group gap={4}>{DAYS.map(([d, name]) => <Chip key={d} size="xs" value={String(d)}>{name}</Chip>)}</Group>
+            <Group gap={4}>{DAYS.map((d) => <Chip key={d} size="xs" value={String(d)}>{weekday(d)}</Chip>)}</Group>
           </Chip.Group>
           <Group gap="xs" wrap="nowrap">
-            <TextInput type="time" size="xs" aria-label="From" value={h.from} onChange={(e) => put(i, { from: e.currentTarget.value.slice(0, 5) })} />
-            <Text size="sm">to</Text>
-            <TextInput type="time" size="xs" aria-label="To" value={h.to} onChange={(e) => put(i, { to: e.currentTarget.value.slice(0, 5) })} />
-            <Text size="xs" c="dimmed" style={{ flex: 1 }}>{h.from && h.to && h.to <= h.from ? 'the next day' : ''}</Text>
-            <ActionIcon variant="subtle" color="gray" aria-label="Remove these hours" onClick={() => set({ hours: hours.filter((_, j) => j !== i) })}><IconTrash size={16} /></ActionIcon>
+            <TextInput type="time" size="xs" aria-label={t('common.from')} value={h.from} onChange={(e) => put(i, { from: e.currentTarget.value.slice(0, 5) })} />
+            <Text size="sm">{t('access.to')}</Text>
+            <TextInput type="time" size="xs" aria-label={t('common.to')} value={h.to} onChange={(e) => put(i, { to: e.currentTarget.value.slice(0, 5) })} />
+            <Text size="xs" c="dimmed" style={{ flex: 1 }}>{h.from && h.to && h.to <= h.from ? t('access.theNextDay') : ''}</Text>
+            <ActionIcon variant="subtle" color="gray" aria-label={t('access.removeTheseHours')} onClick={() => set({ hours: hours.filter((_, j) => j !== i) })}><IconTrash size={16} /></ActionIcon>
           </Group>
         </Stack>
       ))}
-      {hours.length > 0 && <Group justify="space-between"><Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} disabled={hours.length >= 14} onClick={() => set({ hours: [...hours, START] })}>More hours</Button>{zone && <Text size="xs" c="dimmed">Time zone: {zone}</Text>}</Group>}
+      {hours.length > 0 && <Group justify="space-between"><Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} disabled={hours.length >= 14} onClick={() => set({ hours: [...hours, START] })}>{t('access.moreHours')}</Button>{zone && <Text size="xs" c="dimmed">{t('access.timeZone', { zone })}</Text>}</Group>}
       {errors.hours && <Text size="xs" c="red">{errors.hours}</Text>}
     </Stack>
   );

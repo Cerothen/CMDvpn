@@ -6,6 +6,10 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 ## Unreleased
 
 ### New
+- The web page is in English, French, German and Italian, with messages from the gateway, dates and numbers. It follows the browser, or choose under **Settings > Personal**. Logs, terminal commands and alerts stay English.
+- Help in the page: 19 articles with pictures, under **Help** and beside any page or window with **?**. The (i) texts lead to the matching part.
+- Ctrl+K finds every setting, field and command, and opens it at the right place.
+- Items open and can be made from where they are linked. A new client or saved login is chosen in the window you came from, and lists show what uses an item.
 - Password sign-in can be turned off when single sign-on is on. `vpngw-password-on` in the container turns it back on.
 - **VPNs > Saved logins** keeps a username and password that several VPNs can use, so a provider's password is only changed in one place. A login you already entered can be shared without typing it again.
 - Speed test providers: choose among built-in ones, or add your own file address or iperf3 server under **Checks > Speed test providers**. The results of the main one decide which VPN is best.

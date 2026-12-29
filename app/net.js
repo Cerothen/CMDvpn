@@ -988,13 +988,13 @@ function checkProfile(b, old = { name: '', text: '', user: '', pass: '' }, login
 }
 const MAX_VPNS = 100; // an exported file holds as many
 const filesOf = b => { if (!Array.isArray(b.files) || !b.files.length || b.files.some(x => !x || typeof x !== 'object')) throw bad('files', 'Choose VPN files first'); return b.files; };
-function addVpns(list) { // returns what was read from each file
+function addVpns(list) { // returns each new VPN and what was read from its file
   if (cfg.profiles.length + list.length > MAX_VPNS) throw new Error(`There is room for ${MAX_VPNS} VPNs, and you have ${cfg.profiles.length}`);
   const ready = list.map(b => { try { const { c, ...p } = checkProfile(b), limit = limits.check(b.limit, bad); return { c, p: { id: crypto.randomBytes(6).toString('hex'), name: str(b.name || '', 60, 'name') || c.remotes[0].host, ...p, ...(limit ? { limit } : {}) } }; } catch (e) {
     if (list.length > 1 && e.field !== 'login') e.message = `"${b.name}": ${e.message}`; throw e; } });
   const first = !usable().length; cfg.profiles.push(...ready.map(x => x.p)); save(); soon = 0; testSoon(1); if (list.length > 1) log(`${list.length} VPNs added`);
   if (first && cfg.enabled) { gen++; later(() => connect(0)); }
-  return ready.map(x => x.c);
+  return ready;
 }
 function checkSaved(b, old = { pass: '' }, others = cfg.logins) {
   const name = str(b.name || '', 60, 'name'), user = str(b.user || '', 200, 'user'), pass = str(b.pass || '', 200, 'pass') || old.pass;
@@ -1132,7 +1132,7 @@ const api = {
     const a = alertById(b.id), why = held(a); if (why) throw new Error(why);
     await deliver(a, { type: 'info', title: 'CMDvpn: test', body: `Alerts to "${a.name}" work.` }); return {};
   },
-  async addProfile(b) { return { warnings: addVpns([b])[0].warnings }; },
+  async addProfile(b) { const [x] = addVpns([b]); return { id: x.p.id, warnings: x.c.warnings }; },
   // Many files at once. This looks at them without adding any, so that the page can say which ones can't be used, and whether they need a login.
   async checkProfiles(b) {
     const have = new Map(cfg.profiles.map(p => [p.text.trim(), p.name]));
@@ -1220,10 +1220,10 @@ const api = {
     u.o.used = 0; dirty = true; saveTotals(true); log(`Data limit of "${x.name}": counting from zero again`); if (kind === 'clients') await applyClients(); return {};
   },
   async forward(b) {
-    if (b.remove !== undefined) cfg.forwards = cfg.forwards.filter((_, i) => i !== b.remove);
-    else {
-      clientById(b.client); cfg.forwards.push(checkForward(b, cfg.clients, cfg.forwards));
-    }
+    const is = f => `${f.proto}-${f.port}`, ref = b.remove === undefined ? b.id : b.remove; // a forwarded port is known by what makes it the only one, such as "tcp-51413"
+    const i = ref === undefined ? -1 : cfg.forwards.findIndex(f => is(f) === ref); if (ref !== undefined && i < 0) throw new Error('That forwarded port is no longer there');
+    if (b.remove !== undefined) cfg.forwards = cfg.forwards.filter((_, j) => j !== i);
+    else { const f = checkForward(b, cfg.clients, cfg.forwards.filter((_, j) => j !== i)); if (i < 0) cfg.forwards.push(f); else cfg.forwards[i] = f; }
     save(); await lock(refresh); return {};
   },
   async settings(b) {

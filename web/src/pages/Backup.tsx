@@ -3,48 +3,51 @@ import { IconDownload, IconFileUpload } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, ApiError, refresh, type SavedSet } from '../app/api';
-import { dateTime, plural } from '../app/format';
+import { dateTime } from '../app/format';
 import { useConfirm, type ConfirmOptions } from '../kit/Confirm';
 import { DataTable } from '../kit/DataTable';
 import { act, failed, saved, useForm } from '../kit/form';
+import { t } from '../i18n';
+import { say } from '../app/gateway';
+import { Option } from '../kit/Option';
 
 interface File1 { format?: string; at?: number; gateway?: { profiles?: { name: string }[]; clients?: { name: string }[] } }
 
-const short = (list: string[], n: number) => (list.length > n ? [...list.slice(0, n - 1), `${list.length - n + 1} more`] : list);
+const short = (list: string[], n: number) => (list.length > n ? [...list.slice(0, n - 1), t('backup.more', { x: list.length - n + 1 })] : list);
 /** Says no to locking out this device, unless the person insists. */
 async function orLockOut<T>(confirm: (o: ConfirmOptions) => Promise<boolean>, confirmLabel: string, send: (confirmSelf: boolean) => Promise<T>) {
   try { return await send(false); } catch (e) {
-    if (!(e instanceof ApiError) || e.code !== 409 || !(await confirm({ title: 'Lock out this device?', danger: true, confirmLabel, body: `${e.message}. Use another device, or vpngw-unlock in the container, to get back in.` }))) throw e;
+    if (!(e instanceof ApiError) || e.code !== 409 || !(await confirm({ title: t('backup.lockOutThisDevice'), danger: true, confirmLabel, body: t('backup.useAnotherDevice', { error: e.message }) }))) throw e;
     return send(true);
   }
 }
-const KIND: Partial<Record<SavedSet['kind'], string>> = { first: 'First backup', before: 'Before rolling back', rollback: 'Rolled back', import: 'Settings imported' };
+const KIND = (): Partial<Record<SavedSet['kind'], string>> => ({ first: t('backup.firstBackup'), before: t('backup.beforeRollingBack'), rollback: t('backup.rolledBack'), import: t('backup.settingsImported') });
 /** What a set is about, in a few words. */
-const about = (s: SavedSet) => (!s.readable ? 'Can\'t be read, because the key file was replaced' : [KIND[s.kind], ...(s.kind === 'rollback' || s.kind === 'import' ? [] : short(s.what, 4))].filter(Boolean).join(', ') || 'Settings changed');
+const about = (s: SavedSet) => (!s.readable ? t('backup.cantBeReadBecauseThe') : [KIND()[s.kind], ...(s.kind === 'rollback' || s.kind === 'import' ? [] : short(s.what.map(say), 4))].filter(Boolean).join(', ') || t('backup.settingsChanged'));
 
 function Sets() {
   const confirm = useConfirm(), queries = useQueryClient(), [busy, setBusy] = useState(0);
   const { data, error, isPending } = useQuery({ queryKey: ['backups'], queryFn: () => api<{ list: SavedSet[] }>('backups'), staleTime: 0, refetchInterval: 15_000 });
   const back = async (s: SavedSet) => {
-    if (!(await confirm({ title: `Roll back to ${dateTime(s.t)}?`, confirmLabel: 'Roll back', danger: true, listTitle: 'What changes', list: short(s.changes, 12), body: 'The settings go back to how they were then. The present ones are kept as a backup, so you can undo this. The VPN reconnects only if its own settings change.' }))) return;
+    if (!(await confirm({ title: t('backup.rollBackTo', { t: dateTime(s.t) }), confirmLabel: t('backup.rollBack'), danger: true, listTitle: t('backup.whatChanges'), list: short(s.changes.map(say), 12), body: t('backup.theSettingsGoBackTo') }))) return;
     setBusy(s.id);
     await act(async () => {
-      const r = await orLockOut(confirm, 'Roll back anyway', (confirmSelf) => api<{ reconnecting: boolean; warning?: string }>('rollback', { id: s.id, confirmSelf }));
-      if (r.warning) failed(r.warning); else saved(r.reconnecting ? 'Settings rolled back. The VPN is reconnecting' : 'Settings rolled back');
+      const r = await orLockOut(confirm, t('backup.rollBackAnyway'), (confirmSelf) => api<{ reconnecting: boolean; warning?: string }>('rollback', { id: s.id, confirmSelf }));
+      if (r.warning) failed(say(r.warning)); else saved(r.reconnecting ? t('backup.settingsRolledBackTheVpn') : t('backup.settingsRolledBack'));
       await Promise.all([refresh(), queries.invalidateQueries()]);
     });
     setBusy(0);
   };
   return (
     <Card withBorder>
-      <Title order={5} mb="xs">Automatic backups</Title>
-      <Text size="sm" c="dimmed" mb="sm" maw={716}>Saved after each change to the settings. The newest 30 are kept. The web password, statistics and the All VPNs switch aren't part of them.</Text>
+      <Title order={5} mb="xs">{t('backup.automaticBackups')}</Title>
+      <Text size="sm" c="dimmed" mb="sm" maw={716}>{t('backup.savedAfterEachChangeTo')}</Text>
       {error ? <Alert color="red">{error.message}</Alert> : (
-        <DataTable<SavedSet> rows={data?.list ?? []} loading={isPending} pageSize={10} id={(s) => String(s.id)} sort={{ columnAccessor: 'when', direction: 'desc' }} empty="No backups yet." columns={[
-          { key: 'when', title: 'Saved', value: (s) => s.id, render: (s) => dateTime(s.t), card: 'title' },
-          { key: 'what', title: 'What changed', value: about, filter: 'text', card: 'line', render: (s) => <Text size="sm" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{about(s)}</Text> },
-          { key: 'holds', title: 'Contains', value: (s) => (s.readable ? `${plural(s.vpns, 'VPN')}, ${plural(s.clients, 'client')}` : ''), card: 'line' },
-          { key: 'go', title: '', value: () => '', card: 'badge', render: (s) => (!s.readable ? null : s.changes.length ? <Button size="compact-sm" variant="light" loading={busy === s.id} disabled={!!busy} onClick={() => void back(s)}>Roll back</Button> : <Badge variant="light" tt="none" color="green">Same as now</Badge>) },
+        <DataTable<SavedSet> rows={data?.list ?? []} loading={isPending} pageSize={10} id={(s) => String(s.id)} sort={{ columnAccessor: 'when', direction: 'desc' }} empty={t('backup.noBackupsYet')} columns={[
+          { key: 'when', title: t('common.saved'), value: (s) => s.id, render: (s) => dateTime(s.t), card: 'title' },
+          { key: 'what', title: t('backup.whatChanged'), value: about, filter: 'text', card: 'line', render: (s) => <Text size="sm" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{about(s)}</Text> },
+          { key: 'holds', title: t('backup.contains'), value: (s) => (s.readable ? `${t('n.vpn', { count: s.vpns })}, ${t('n.client', { count: s.clients })}` : ''), card: 'line' },
+          { key: 'go', title: '', value: () => '', card: 'badge', render: (s) => (!s.readable ? null : s.changes.length ? <Button size="compact-sm" variant="light" loading={busy === s.id} disabled={!!busy} onClick={() => void back(s)}>{t('backup.rollBack')}</Button> : <Badge variant="light" tt="none" color="green">{t('backup.sameAsNow')}</Badge>) },
         ]} />
       )}
     </Card>
@@ -52,39 +55,39 @@ function Sets() {
 }
 
 export function Backup() {
-  const confirm = useConfirm(), queries = useQueryClient(), f = useForm({ password: '' }, { password: (d) => (d.password ? '' : 'Enter your web password.') });
+  const confirm = useConfirm(), queries = useQueryClient(), f = useForm({ password: '' }, { password: (d) => (d.password ? '' : t('backup.enterYourWebPassword')) });
   const download = async (d: { password: string }) => {
     const text = JSON.stringify(await api('export', d), null, 1), url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = document.createElement('a');
     a.href = url; a.download = `cmdvpn-settings-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    setTimeout(() => f.reset({ password: '' })); saved('Settings exported. Keep the file somewhere safe');
+    setTimeout(() => f.reset({ password: '' })); saved(t('backup.settingsExportedKeepTheFile'));
   };
   const load = (file: File | null) => file && act(async () => {
-    let data: File1; try { data = JSON.parse(await file.text()); } catch { throw new Error('That is not a settings file from this gateway.'); }
-    if (data?.format !== 'cmdvpn-settings') throw new Error('That is not a settings file from this gateway.');
+    let data: File1; try { data = JSON.parse(await file.text()); } catch { throw new Error(t('backup.thatIsNotASettings')); }
+    if (data?.format !== 'cmdvpn-settings') throw new Error(t('backup.thatIsNotASettings'));
     const g = data.gateway ?? {};
-    if (!(await confirm({ title: 'Replace all settings?', danger: true, confirmLabel: 'Replace settings', body: `The file has ${plural(g.profiles?.length ?? 0, 'VPN')} and ${plural(g.clients?.length ?? 0, 'client')}. They replace everything set up here now, and the VPN reconnects. The web password and statistics stay as they are.` }))) return;
-    const r = await orLockOut(confirm, 'Replace anyway', (confirmSelf) => api<{ warning?: string }>('import', { data, confirmSelf }));
-    await Promise.all([refresh(), queries.invalidateQueries()]); if (r.warning) failed(r.warning); else saved('Settings replaced. The VPN is reconnecting');
+    if (!(await confirm({ title: t('backup.replaceAllSettings'), danger: true, confirmLabel: t('backup.replaceSettings'), body: t('backup.theFileHasAndThey', { x: t('n.vpn', { count: g.profiles?.length ?? 0 }), x2: t('n.client', { count: g.clients?.length ?? 0 }) }) }))) return;
+    const r = await orLockOut(confirm, t('backup.replaceAnyway'), (confirmSelf) => api<{ warning?: string }>('import', { data, confirmSelf }));
+    await Promise.all([refresh(), queries.invalidateQueries()]); if (r.warning) failed(say(r.warning)); else saved(t('backup.settingsReplacedTheVpnIs'));
   });
   return (
     <Stack>
       <Sets />
       <Card withBorder>
-        <Title order={5} mb="xs">Export settings</Title>
+        <Option id="export"><Title order={5} mb="xs">{t('backup.exportSettings')}</Title>
         <Stack gap="sm" maw={716}>
-          <Text size="sm" c="dimmed">One file with your VPNs, saved logins, clients, schedules, alerts, networks and single sign-on, for a new container or to keep somewhere else. The automatic backups are only on this gateway. Statistics and the web password aren't in it.</Text>
-          <Alert color="orange" title="The file holds your VPN keys, passwords and alert tokens">Anyone who has it can use your VPN account and send messages in your name. It isn't encrypted.</Alert>
+          <Text size="sm" c="dimmed">{t('backup.oneFileWithYourVpns')}</Text>
+          <Alert color="orange" title={t('backup.theFileHoldsYourVpn')}>{t('backup.anyoneWhoHasItCan')}</Alert>
           <form onSubmit={(e) => { e.preventDefault(); void f.save(download); }}>
-            <Group align="flex-end"><PasswordInput label="Web password" autoComplete="current-password" w={300} {...f.text('password')} /><Button type="submit" loading={f.saving} leftSection={<IconDownload size={16} />}>Export</Button></Group>
+            <Group align="flex-end"><PasswordInput label={t('backup.webPassword')} autoComplete="current-password" w={300} {...f.text('password')} /><Button type="submit" loading={f.saving} leftSection={<IconDownload size={16} />}>{t('backup.export')}</Button></Group>
           </form>
-        </Stack>
+        </Stack></Option>
       </Card>
       <Card withBorder>
-        <Title order={5} mb="xs">Import settings</Title>
+        <Option id="import"><Title order={5} mb="xs">{t('backup.importSettings')}</Title>
         <Stack gap="sm" maw={716} align="flex-start">
-          <Text size="sm" c="dimmed">Replaces everything set up here with what is in the file. The whole file is checked first, so a bad one changes nothing.</Text>
-          <FileButton onChange={(x) => void load(x)} accept=".json,application/json">{(p) => <Button {...p} variant="light" leftSection={<IconFileUpload size={16} />}>Choose file</Button>}</FileButton>
-        </Stack>
+          <Text size="sm" c="dimmed">{t('backup.replacesEverythingSetUpHere')}</Text>
+          <FileButton onChange={(x) => void load(x)} accept=".json,application/json">{(p) => <Button {...p} variant="light" leftSection={<IconFileUpload size={16} />}>{t('common.chooseFile')}</Button>}</FileButton>
+        </Stack></Option>
       </Card>
     </Stack>
   );

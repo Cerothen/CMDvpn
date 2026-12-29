@@ -1,5 +1,6 @@
 import { Button, Code, Group, List, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { t } from '../i18n';
 
 export interface ConfirmOptions {
   title: string;
@@ -28,11 +29,11 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       <Modal opened={!!state} onClose={() => close(false)} title={o?.title} centered zIndex={1000}>
         <Stack>
           {o?.body && <Text size="sm" component="div">{o.body}</Text>}
-          {!!o?.list?.length && <div><Text size="sm" fw={600} mb={4}>{o.listTitle ?? 'This also affects'}</Text><List size="sm" spacing={2}>{o.list.map((x) => <List.Item key={x}>{x}</List.Item>)}</List></div>}
-          {o?.typed && <TextInput label={<>Type to confirm: <Code>{o.typed}</Code></>} value={typed} onChange={(e) => setTyped(e.currentTarget.value)} data-autofocus />}
+          {!!o?.list?.length && <div><Text size="sm" fw={600} mb={4}>{o.listTitle ?? t('confirm.thisAlsoAffects')}</Text><List size="sm" spacing={2}>{o.list.map((x) => <List.Item key={x}>{x}</List.Item>)}</List></div>}
+          {o?.typed && <TextInput label={<>{t('confirm.typeToConfirm')}{' '}<Code>{o.typed}</Code></>} value={typed} onChange={(e) => setTyped(e.currentTarget.value)} data-autofocus />}
           <Group justify="flex-end">
-            <Button variant="default" onClick={() => close(false)}>Cancel</Button>
-            <Button color={o?.danger ? 'red' : undefined} disabled={!!o?.typed && typed !== o.typed} onClick={() => close(true)}>{o?.confirmLabel ?? 'Confirm'}</Button>
+            <Button variant="default" onClick={() => close(false)}>{t('common.cancel')}</Button>
+            <Button color={o?.danger ? 'red' : undefined} disabled={!!o?.typed && typed !== o.typed} onClick={() => close(true)}>{o?.confirmLabel ?? t('confirm.confirm')}</Button>
           </Group>
         </Stack>
       </Modal>

@@ -1,5 +1,6 @@
 import { IconActivity, IconBell, IconChartBar, IconDevices, IconHelpCircle, IconLayoutDashboard, IconServerCog, IconSettings, IconShieldCheck, IconWorld } from '@tabler/icons-react';
 import type { ComponentType } from 'react';
+import { tk } from '../i18n';
 import { Activity } from '../pages/Activity';
 import { Alerts } from '../pages/Alerts';
 import { Logins } from '../pages/Logins';
@@ -15,29 +16,73 @@ import { System } from '../pages/System';
 import { Backup } from '../pages/Backup';
 import { Updates } from '../pages/Updates';
 import { Vpns } from '../pages/Vpns';
-import { HelpTopics } from './Help';
+import { Personal } from '../pages/Personal';
+import { api, refresh, signOut, type Status } from './api';
+import type { Kind } from './items';
 
-export interface Tab { id: string; label: string; render: ComponentType }
-export interface Page { id: string; label: string; icon: ComponentType<{ size?: number }>; render?: ComponentType; tabs?: Tab[] }
+/** One setting or field; `<Option id>` marks its place. `about` is its explanation, which Ctrl+K searches too. `when`: only while it is on the page. */
+export interface Opt { id: string; label: string; about?: string; when?: (s: Status) => boolean }
+export interface Tab { id: string; label: string; render: ComponentType; options?: Opt[] }
+export interface Page { id: string; label: string; icon: ComponentType<{ size?: number }>; render?: ComponentType; tabs?: Tab[]; options?: Opt[] }
 export interface PageGroup { id: string; label?: string; pages: Page[] }
 
-/** Sidebar, tabs, breadcrumbs and search are all built from this. */
+const best = (s: Status) => s.settings.order === 'best', mine = (s: Status) => !best(s), goesBack = (s: Status) => mine(s) && s.settings.failback.mode !== 'off';
+
+/** The map of the whole interface. Sidebar, tabs, breadcrumbs and Ctrl+K are made from it: what isn't here can't be found. Labels are keys of the catalogues. */
 export const tree: PageGroup[] = [
   { id: 'daily', pages: [
-    { id: 'dashboard', label: 'Dashboard', icon: IconLayoutDashboard, render: Dashboard },
-    { id: 'vpns', label: 'VPNs', icon: IconWorld, tabs: [{ id: 'list', label: 'List', render: Vpns }, { id: 'logins', label: 'Saved logins', render: Logins }, { id: 'back', label: 'Switching', render: Switching }] },
-    { id: 'clients', label: 'Clients', icon: IconDevices, render: Clients },
-    { id: 'statistics', label: 'Statistics', icon: IconChartBar, tabs: [{ id: 'overview', label: 'Overview', render: StatsOverview }, { id: 'vpns', label: 'VPNs', render: StatsVpns }, { id: 'clients', label: 'Clients', render: StatsClients }, { id: 'names', label: 'Hostnames', render: StatsNames }] },
-    { id: 'checks', label: 'Checks', icon: IconShieldCheck, tabs: [{ id: 'leaks', label: 'Leak tests', render: Leaks }, { id: 'speeds', label: 'Speed tests', render: Speeds }, { id: 'providers', label: 'Speed test providers', render: Providers }, { id: 'schedule', label: 'Schedule', render: Schedule }] },
+    { id: 'dashboard', label: tk('nav.dashboard'), icon: IconLayoutDashboard, render: Dashboard },
+    { id: 'vpns', label: tk('nav.vpns'), icon: IconWorld, tabs: [{ id: 'list', label: tk('tabs.list'), render: Vpns, options: [
+      { id: 'allVpns', label: tk('vpns.allVpns') }, { id: 'order', label: tk('vpns.whichVpnToUse') }, { id: 'spare', label: tk('vpns.keepTheNextVpnConnected'), about: tk('about.spare') }] }, { id: 'logins', label: tk('tabs.logins'), render: Logins }, { id: 'back', label: tk('tabs.switching'), render: Switching, options: [
+      { id: 'slower', label: tk('switching.switchIfSlowerBy'), about: tk('about.slower'), when: best }, { id: 'delay', label: tk('switching.testAgainAfter'), about: tk('about.delay'), when: best }, { id: 'goBack', label: tk('switching.goBackUpTheList'), when: mine }, { id: 'backAfter', label: tk('switching.itMustWorkFor'), about: tk('about.backAfter'), when: (s) => mine(s) && s.settings.failback.mode === 'stable' }, { id: 'backEvery', label: tk('switching.tryItEvery'), about: tk('about.backEvery'), when: goesBack }, { id: 'backWait', label: tk('switching.waitForAQuietMoment'), about: tk('about.backWait'), when: goesBack }, { id: 'backTo', label: tk('switching.goBackTo'), when: goesBack }, { id: 'manual', label: tk('switching.alsoLeaveAVpnI'), when: (s) => best(s) || goesBack(s) }] }] },
+    { id: 'clients', label: tk('nav.clients'), icon: IconDevices, render: Clients, options: [
+      { id: 'autoApprove', label: tk('clients.approveNewDevicesAutomatically2') }] },
+    { id: 'statistics', label: tk('nav.statistics'), icon: IconChartBar, tabs: [{ id: 'overview', label: tk('tabs.overview'), render: StatsOverview }, { id: 'vpns', label: tk('tabs.vpns'), render: StatsVpns }, { id: 'clients', label: tk('tabs.clients'), render: StatsClients }, { id: 'names', label: tk('tabs.names'), render: StatsNames }] },
+    { id: 'checks', label: tk('nav.checks'), icon: IconShieldCheck, tabs: [{ id: 'leaks', label: tk('tabs.leaks'), render: Leaks }, { id: 'speeds', label: tk('tabs.speeds'), render: Speeds }, { id: 'providers', label: tk('tabs.providers'), render: Providers }, { id: 'schedule', label: tk('tabs.schedule'), render: Schedule, options: [
+      { id: 'leakEvery', label: tk('checks.leakCheckEvery'), about: tk('about.leakEvery') }, { id: 'leakWatch', label: tk('checks.leakWatchEvery'), about: tk('about.leakWatch') }, { id: 'speedMode', label: tk('common.speedTests'), about: tk('about.speedEvery') }, { id: 'timezone', label: tk('checks.timeZone'), about: tk('about.timezone') }] }] },
   ] },
-  { id: 'gateway', label: 'Gateway', pages: [
-    { id: 'activity', label: 'Activity', icon: IconActivity, render: Activity },
-    { id: 'alerts', label: 'Alerts', icon: IconBell, render: Alerts },
-    { id: 'system', label: 'System', icon: IconServerCog, tabs: [{ id: 'status', label: 'Status', render: System }, { id: 'updates', label: 'Updates', render: Updates }, { id: 'backup', label: 'Backups', render: Backup }] },
-    { id: 'settings', label: 'Settings', icon: IconSettings, tabs: [
-      { id: 'network', label: 'Network', render: Network }, { id: 'dns', label: 'DNS', render: Dns }, { id: 'proxy', label: 'SOCKS5 proxy', render: Proxy },
-      { id: 'ports', label: 'Port forwarding', render: Ports }, { id: 'statistics', label: 'Statistics', render: Statistics }, { id: 'sso', label: 'Single sign-on', render: Sso }, { id: 'password', label: 'Password', render: Password }] },
-    { id: 'help', label: 'Help', icon: IconHelpCircle, render: HelpTopics },
+  { id: 'gateway', label: tk('nav.gateway'), pages: [
+    { id: 'activity', label: tk('nav.activity'), icon: IconActivity, render: Activity },
+    { id: 'alerts', label: tk('nav.alerts'), icon: IconBell, render: Alerts },
+    { id: 'system', label: tk('nav.system'), icon: IconServerCog, tabs: [{ id: 'status', label: tk('tabs.status'), render: System }, { id: 'updates', label: tk('tabs.updates'), render: Updates, options: [
+      { id: 'updateMode', label: tk('updates.whatToDo'), about: tk('about.updateMode') }, { id: 'updateEvery', label: tk('updates.checkEvery'), when: (s) => s.settings.updates.mode !== 'off' }, { id: 'preReleases', label: tk('updates.includePreReleases') }] }, { id: 'backup', label: tk('tabs.backup'), render: Backup, options: [
+      { id: 'export', label: tk('backup.exportSettings') }, { id: 'import', label: tk('backup.importSettings') }] }] },
+    { id: 'settings', label: tk('nav.settings'), icon: IconSettings, tabs: [
+      { id: 'network', label: tk('tabs.network'), render: Network, options: [
+      { id: 'lanNets', label: tk('settings.otherLocalNetworks'), about: tk('about.lanNets') }, { id: 'homeIp', label: tk('settings.homePublicIpOrHostname'), about: tk('about.homeIp') }] }, { id: 'dns', label: tk('tabs.dns'), render: Dns, options: [
+      { id: 'dns', label: tk('settings.dnsServerThroughTheVpn'), about: tk('about.vpnDns') }, { id: 'bootstrapDns', label: tk('settings.dnsServersForFindingThe'), about: tk('about.bootDns') }] }, { id: 'proxy', label: tk('tabs.proxy'), render: Proxy, options: [
+      { id: 'proxyOn', label: tk('settings.proxyOn') }, { id: 'proxyPort', label: tk('settings.proxyPort'), about: tk('about.proxyPort') }] },
+      { id: 'ports', label: tk('tabs.ports'), render: Ports }, { id: 'statistics', label: tk('tabs.statistics'), render: Statistics, options: [
+      { id: 'countNames', label: tk('settings.countTheHostnamesClientsLook') }, { id: 'keepNames', label: tk('settings.keepHostnamesFor'), about: tk('about.keepNames') }, { id: 'keep', label: tk('settings.keepTheRestFor'), about: tk('about.keep') }, { id: 'deleteStatistics', label: tk('settings.deleteAllStatistics2') }] }, { id: 'sso', label: tk('tabs.sso'), render: Sso, options: [
+      { id: 'sso', label: tk('settings.allowSingleSignOn') }, { id: 'issuer', label: tk('settings.issuer'), about: tk('about.issuer') }, { id: 'baseUrl', label: tk('settings.thisPagesAddress'), about: tk('about.baseUrl') }, { id: 'clientId', label: tk('settings.clientId') }, { id: 'clientSecret', label: tk('settings.clientSecret') }, { id: 'users', label: tk('settings.allowedUsers'), about: tk('about.users') }, { id: 'groups', label: tk('settings.allowedGroups'), about: tk('about.groups') }, { id: 'oidcIp', label: tk('settings.providersLocalIp'), about: tk('about.oidcIp') }, { id: 'oidcCa', label: tk('settings.privateCertificate'), about: tk('about.oidcCa') }, { id: 'redirect', label: tk('settings.redirectAddressToEnterAt') }, { id: 'passwordSignIn', label: tk('settings.allowSigningInWithThe') }] }, { id: 'password', label: tk('tabs.password'), render: Password, options: [
+      { id: 'webPassword', label: tk('common.changePassword') }] }, { id: 'personal', label: tk('tabs.personal'), render: Personal, options: [
+      { id: 'language', label: tk('personal.language') }, { id: 'theme', label: tk('personal.theme') }] }] },
+    { id: 'help', label: tk('nav.help'), icon: IconHelpCircle },
   ] },
 ];
+/** The kinds of items that have an editor, and the fields in it. */
+export const kinds: { id: Kind; options: Opt[] }[] = [
+  { id: 'vpn', options: [{ id: 'name', label: tk('common.name') }, { id: 'file', label: tk('vpns.fileContents'), about: tk('about.vpnFile') }, { id: 'login', label: tk('vpns.login'), about: tk('about.savedLogin') }, { id: 'limit', label: tk('limits.dataLimit'), about: tk('about.vpnLimit') }] },
+  { id: 'login', options: [{ id: 'user', label: tk('common.vpnUsername') }, { id: 'pass', label: tk('common.vpnPassword') }, { id: 'usedBy', label: tk('links.usedBy') }] },
+  { id: 'client', options: [{ id: 'ip', label: tk('common.ipAddress'), about: tk('about.clientIp') }, { id: 'mac', label: tk('clients.macAddress'), about: tk('about.clientMac') }, { id: 'proxyUser', label: tk('clients.proxyUsername'), about: tk('about.proxyUser') }, { id: 'proxyPass', label: tk('clients.proxyPassword') }, { id: 'until', label: tk('access.accessEnds'), about: tk('about.until') }, { id: 'hours', label: tk('access.onlyAtCertainHours'), about: tk('about.hours') }, { id: 'limit', label: tk('limits.dataLimit'), about: tk('about.clientLimit') }, { id: 'names', label: tk('clients.countTheHostnamesItLooks') }] },
+  { id: 'port', options: [{ id: 'proto', label: tk('common.type') }, { id: 'client', label: tk('common.client') }, { id: 'port', label: tk('ports.portFromTheProvider'), about: tk('about.forwardPort') }, { id: 'toPort', label: tk('ports.portOnTheClient'), about: tk('about.forwardTo') }] },
+  { id: 'alert', options: [{ id: 'service', label: tk('alerts.service'), about: tk('about.alertKind') }, { id: 'events', label: tk('alerts.tellMeWhen') }] },
+  { id: 'provider', options: [{ id: 'kind', label: tk('common.type') }, { id: 'details', label: tk('providers.whatItDownloads') }] },
+];
+/** Windows that only show something, and which item they are about. */
+export const views: { id: string; of: Kind; label: string }[] = [
+  { id: 'vpnstats', of: 'vpn', label: tk('common.statistics') }, { id: 'clientstats', of: 'client', label: tk('common.statistics') },
+];
+
+/** What can be done from anywhere. Nothing that cuts clients off: that stays on its page, with its question. */
+export interface Command { id: string; label: string; page?: [string, string?]; run?: () => Promise<unknown>; when?: (s: Status) => boolean }
+const ready = (s: Status) => s.state === 'connected' && !s.tests.running;
+export const commands: Command[] = [
+  { id: 'leakTest', label: tk('commands.leakTest'), page: ['checks', 'leaks'], run: () => api('test', { which: ['current'] }).then(refresh), when: ready },
+  { id: 'speedTest', label: tk('commands.speedTest'), page: ['checks', 'speeds'], run: () => api('speedNow').then(refresh), when: (s) => ready(s) && !s.speed.running },
+  { id: 'updateCheck', label: tk('commands.updateCheck'), page: ['system', 'updates'], run: () => api('updateCheck'), when: (s) => s.state === 'connected' },
+  { id: 'connect', label: tk('common.connectADevice') },
+  { id: 'signOut', label: tk('shell.signOut'), run: signOut },
+];
+
 export const pageById = (id: string) => tree.flatMap((g) => g.pages).find((p) => p.id === id);

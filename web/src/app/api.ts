@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import { t } from '../i18n';
+import { say } from './gateway';
 
 export type State = 'stopped' | 'connecting' | 'connected' | 'down';
 export interface Speed { id: string; name: string; t: number; mbps?: number; ms?: number; error?: string; auto?: boolean; usual?: number; /** The provider it was measured with. Older tests have none. */ source?: string; via?: string }
@@ -80,10 +82,10 @@ export async function api<T = object>(name: string, body: object = {}): Promise<
   let r: Response;
   try {
     r = await fetch(`/api/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  } catch { throw new ApiError('The gateway can\'t be reached. Check your network, then try again.', 0); }
-  const answer = await r.json().catch(() => ({ error: 'The gateway gave no usable answer. Try again in a moment.' }));
+  } catch { throw new ApiError(t('api.theGatewayCantBeReached'), 0); }
+  const answer = await r.json().catch(() => ({ error: t('api.theGatewayGaveNoUsable') }));
   if (r.status === 401 && name !== 'login' && name !== 'methods') signedOut();
-  if (!r.ok) throw new ApiError(answer.error, r.status, answer.field);
+  if (!r.ok) throw new ApiError(say(answer.error), r.status, answer.field);
   return answer;
 }
 

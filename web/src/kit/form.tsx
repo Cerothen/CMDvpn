@@ -3,8 +3,9 @@ import { useBlocker } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../app/api';
 import { useConfirm } from './Confirm';
+import { t } from '../i18n';
 
-export const saved = (message = 'Saved') => notifications.show({ message, color: 'green' });
+export const saved = (message = t('common.saved')) => notifications.show({ message, color: 'green' });
 export const failed = (e: unknown, title?: string) => notifications.show({ title, message: e instanceof Error ? e.message : String(e), color: 'red', autoClose: 10_000 });
 
 /** What is wrong with each field, in words that say what to do. An empty text means it is fine. */
@@ -33,13 +34,13 @@ export function useForm<T extends object>(start: T, rules: Rules<T> = {}) {
     const wrong: Record<string, string> = Object.fromEntries(Object.entries(rules).map(([k, r]) => [k, (r as (d: T) => string)(d)]).filter(([, m]) => m));
     if (Object.keys(wrong).length) {
       setErrors(wrong);
-      notifications.show({ title: 'Not saved yet', message: Object.values(wrong).slice(0, 5).map((m) => <div key={m}>{m}</div>), color: 'red', autoClose: 10_000 });
+      notifications.show({ title: t('common.notSavedYet'), message: Object.values(wrong).slice(0, 5).map((m) => <div key={m}>{m}</div>), color: 'red', autoClose: 10_000 });
       return false;
     }
     setSaving(true);
     try { await send(d); setBase(d); setErrors({}); return true; } catch (e) {
       if (e instanceof ApiError && e.field && e.field in d) setErrors({ [e.field]: e.message });
-      if (!(e instanceof Cancelled)) failed(e, 'Not saved yet');
+      if (!(e instanceof Cancelled)) failed(e, t('common.notSavedYet'));
       return false;
     } finally { setSaving(false); }
   };
@@ -54,7 +55,7 @@ export function useUnsaved(dirty: boolean) {
   const confirm = useConfirm();
   useBlocker({
     disabled: !dirty, enableBeforeUnload: dirty,
-    shouldBlockFn: async ({ current, next }) => current.pathname !== next.pathname && !(await confirm({ title: 'Discard changes?', body: 'You have unsaved changes. They will be lost.', confirmLabel: 'Discard changes', danger: true })),
+    shouldBlockFn: async ({ current, next }) => current.pathname !== next.pathname && !(await confirm({ title: t('common.discardChanges'), body: t('common.youHaveUnsavedChangesThey'), confirmLabel: t('common.discardChanges2'), danger: true })),
   });
 }
 /** Runs something that needs no form, and says how it went. */

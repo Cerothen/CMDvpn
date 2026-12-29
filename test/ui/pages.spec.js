@@ -1,8 +1,9 @@
 const { test, expect } = require('@playwright/test'), fs = require('fs'), path = require('path');
 // Every page and tab, read from the list that the sidebar is built from, so a new one is tested by itself.
+const en = JSON.parse(fs.readFileSync(path.join(__dirname, '../../web/src/locales/en.json'), 'utf8')), text = key => key.split('.').reduce((o, k) => o[k], en);
 const all = []; let page = '';
-for (const m of fs.readFileSync(path.join(__dirname, '../../web/src/app/tree.tsx'), 'utf8').matchAll(/id: '(\w+)', label: '([^']+)', (icon|render)(?:: \w+, (tabs))?/g)) {
-  if (m[3] === 'icon') { page = m[1]; if (!m[4]) all.push([`/${page}`, m[2]]); } else all.push([`/${page}/${m[1]}`, m[2]]);
+for (const m of fs.readFileSync(path.join(__dirname, '../../web/src/app/tree.tsx'), 'utf8').matchAll(/id: '(\w+)', label: tk\('([^']+)'\), (icon|render)(?:: \w+, (tabs))?/g)) {
+  if (m[3] === 'icon') { page = m[1]; if (!m[4]) all.push([`/${page}`, text(m[2])]); } else all.push([`/${page}/${m[1]}`, text(m[2])]);
 }
 const go = (p, to) => p.evaluate(x => { history.pushState(null, '', x); dispatchEvent(new PopStateEvent('popstate')); }, to); // as a link does, without loading the page again
 const main = p => p.getByRole('main');
@@ -31,4 +32,33 @@ test('the way updates are installed can be chosen', async ({ page: p }) => {
   const pick = async name => { await p.getByRole('combobox', { name: 'What to do' }).or(p.getByRole('textbox', { name: 'What to do' })).first().click(); await p.getByRole('option', { name }).click(); }, save = p.getByRole('button', { name: 'Save' });
   await expect(save).toBeDisabled(); await pick('Check, and install it'); await expect(main(p)).toContainText('Time of day'); await expect(save).toBeEnabled();
   await pick('Nothing. I look myself'); await expect(p.getByLabel('Check every')).toHaveCount(0); await pick('Check, and tell me'); await expect(save).toBeDisabled();
+});
+const top = p => p.getByRole('dialog').last();
+test('a client made inside a forwarded port is chosen in it', async ({ page: p }, info) => {
+  const name = `Printer ${info.project.name}`, ip = `192.168.70.${info.project.name === 'phone' ? 98 : 97}`;
+  await go(p, '/settings/ports'); await main(p).getByRole('button', { name: 'New forwarded port' }).click();
+  await top(p).getByRole('textbox', { name: 'Port from the provider' }).fill('5000'); await top(p).getByRole('button', { name: 'New client' }).click();
+  await top(p).getByRole('textbox', { name: 'Name', exact: true }).fill(name); await top(p).getByRole('textbox', { name: 'IP address' }).fill(ip); await top(p).getByRole('button', { name: 'Save' }).click();
+  await p.getByRole('button', { name: 'Done' }).click(); // the steps for the new device
+  await expect(p.getByRole('dialog')).toHaveCount(1); await expect(top(p).getByRole('combobox', { name: 'Client' }).or(top(p).getByRole('textbox', { name: 'Client' })).first()).toHaveValue(new RegExp(name));
+  await expect(top(p).getByRole('textbox', { name: 'Port from the provider' })).toHaveValue('5000');
+});
+test('the language can be changed, and stays', async ({ page: p }) => {
+  await go(p, '/settings/personal'); await p.getByRole('combobox', { name: 'Language' }).or(p.getByRole('textbox', { name: 'Language' })).first().click(); await p.getByRole('option', { name: 'Deutsch' }).click();
+  await expect(main(p).getByRole('heading', { name: 'Einstellungen' })).toBeVisible(); await p.reload(); await expect(main(p).getByRole('heading', { name: 'Einstellungen' })).toBeVisible();
+  await expect(p.locator('html')).toHaveAttribute('lang', 'de');
+});
+test('Ctrl+K finds a setting and a field of a client', async ({ page: p }) => {
+  const find = async words => { await p.keyboard.press('Control+k'); await top(p).getByRole('textbox').or(top(p).getByRole('combobox')).first().fill(words); await p.waitForTimeout(300); await p.keyboard.press('Enter'); };
+  await find('proxy port'); await expect(p).toHaveURL(/settings\/proxy/); await expect(main(p).getByRole('textbox', { name: 'Port' })).toBeFocused();
+  await find('MAC address'); await p.waitForTimeout(300); await p.keyboard.type('Media'); await p.waitForTimeout(300); await p.keyboard.press('Enter');
+  await expect(top(p).getByRole('textbox', { name: 'MAC address' })).toBeFocused();
+});
+test('help opens over an editor and closes alone', async ({ page: p }) => {
+  await go(p, '/vpns/list'); await main(p).getByRole('button', { name: 'Edit' }).first().click(); await expect(p.getByRole('dialog')).toHaveCount(1);
+  await top(p).getByLabel('Help').first().click(); await expect(p.getByRole('heading', { name: 'Add a VPN' })).toBeVisible();
+  await p.keyboard.press('Escape'); await expect(p.getByRole('heading', { name: 'Add a VPN' })).toHaveCount(0); await expect(p.getByRole('dialog')).toHaveCount(1);
+});
+test('every picture in the help loads', async ({ page: p }) => {
+  for (const a of ['dashboard', 'vpns', 'clients']) { await go(p, `/help/${a}`); await expect(main(p).locator('img').first()).toBeVisible(); expect(await main(p).locator('img').first().evaluate(async i => { await i.decode(); return i.naturalWidth; })).toBeGreaterThan(300); }
 });

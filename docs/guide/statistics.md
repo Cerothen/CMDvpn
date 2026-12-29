@@ -1,0 +1,29 @@
+# Statistics
+
+How much data went through the gateway, and which VPNs and clients moved it. Data, time in use and connections are counted for each day.
+
+![The statistics of the last days](images/statistics.webp)
+
+Choose the period at the top. It stays the same while you change tabs.
+
+## VPNs
+
+**Time in use** is how long a VPN was the one carrying client traffic. Open a VPN for its speed tests, the public addresses it has had, and when it was in use.
+
+## Clients
+
+Open a client for its data on each day and when it used which VPN.
+
+## Hostnames
+
+The names clients looked up. They come from the DNS lookups clients send through or to this gateway, and from the proxy. Repeats within 10 seconds count once. Only names are counted, never pages or contents.
+
+Browsers and apps that encrypt their DNS lookups (DoH or DoT) are missing, and so are names a device still remembers.
+
+## What is kept
+
+Under **Settings › Statistics** you choose how long statistics are kept, and whether hostnames are counted at all. You can also leave out a single client, in its own window.
+
+- Turning counting off keeps what is there until it expires or you delete it.
+- Deleting a client deletes its statistics too.
+- Everything is kept in this container only.

@@ -1,0 +1,28 @@
+# Switching
+
+Decides when the gateway leaves a VPN that works for a better one. When a VPN stops working, the next always takes over at once.
+
+## With Best connection
+
+A VPN that works is only left when another is clearly faster in two speed tests, some time apart. After a failover the VPNs are tested again after the same time.
+
+- **Switch if slower by** says how much slower the VPN in use must be.
+- **Test again after** is the time between the two tests.
+
+## With My order
+
+The gateway can go back to a VPN higher in the list after a failover.
+
+| Go back up the list | When it goes back |
+| --- | --- |
+| Once it has kept working for a while | The higher VPN has worked without a break for the time you set |
+| Once a day, at a set or quiet time | Once a day, if the higher VPN works then |
+| Never | It stays on the VPN that works |
+
+The higher VPN is tried through a separate tunnel that clients can't use. Clients are only blocked for the few seconds of the switch itself. If it drops again within an hour of going back, it has to work twice as long the next time, up to a day.
+
+> **Warning:** Two VPNs on the same server can't be tried side by side. Those are only gone back to with the once a day setting. If your provider limits simultaneous connections, allow one more.
+
+## A VPN you picked yourself
+
+The gateway doesn't leave a VPN you picked with **Use now**, unless you turn on **Also leave a VPN I picked with Use now**.

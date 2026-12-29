@@ -93,7 +93,7 @@ async function restoreOidc(c) {
 }
 const tell = async o => { const r = await ask('webAccess', JSON.stringify(o)); if (r.code !== 200) throw bad('ip', r.body.error); };
 // The built interface (source in web/): read once at start and sent from memory, so a request can never name a file.
-const UI = process.env.WEB_UI || path.join(__dirname, 'ui'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png' };
+const UI = process.env.WEB_UI || path.join(__dirname, 'ui'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.webp': 'image/webp' };
 const ui = new Map(fs.readdirSync(UI, { recursive: true }).map(f => [f, TYPES[path.extname(f)]]).filter(x => x[1]).map(([f, type]) => {
   const raw = fs.readFileSync(path.join(UI, f)); return ['/' + f.split(path.sep).join('/'), { raw, type, zip: /^(text|image\/svg)/.test(type) ? zlib.gzipSync(raw) : null }]; }));
 function show(q, s) {
