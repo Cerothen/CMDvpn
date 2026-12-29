@@ -36,6 +36,16 @@ output_logger="logger -t cmdvpn"
 error_logger="logger -t cmdvpn"
 export VPNGW_HOST=1 VPNGW_LAN="$LAN"
 depend() { need cmdvpn-lockdown; after net networking; use logger; }
+stop() { # unshare ignores the usual signal, so this asks the supervisor in it, which stops everything
+  ebegin "Stopping cmdvpn"
+  local p i=0; p=\$(cat "\$pidfile" 2>/dev/null)
+  if [ -n "\$p" ]; then
+    pkill -TERM -P "\$p"
+    while kill -0 "\$p" 2>/dev/null && [ \$i -lt 100 ]; do sleep .1; i=\$((i + 1)); done
+    kill -KILL "\$p" 2>/dev/null; rm -f "\$pidfile"
+  fi
+  eend 0
+}
 C
 cat > /etc/init.d/cmdvpn-updater <<C
 #!/sbin/openrc-run
