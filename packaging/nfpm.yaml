@@ -17,8 +17,9 @@ description: |-
   Sends chosen devices' internet traffic through WireGuard or OpenVPN, and blocks it whenever the VPN is down.
   The machine does nothing else. After installing, run cmdvpn-setup.
 contents:
-  - { src: @STAGE@/app, dst: /opt/vpngw/app, type: tree }
-  - { src: @STAGE@/apprise, dst: /opt/vpngw-apprise, type: tree }
+  - { dst: /opt/vpngw, type: dir, file_info: { mode: 0755 } }
+  # build.sh puts a line here for every file and folder of the gateway and of Apprise.
+  # @FILES@
   - { src: @STAGE@/setup.sh, dst: /opt/vpngw/setup.sh, file_info: { mode: 0644 } }
   - { src: @STAGE@/LICENSE, dst: /usr/share/doc/cmdvpn/LICENSE, file_info: { mode: 0644 } }
   - { src: @STAGE@/NOTICE, dst: /usr/share/doc/cmdvpn/NOTICE, file_info: { mode: 0644 } }

@@ -20,7 +20,11 @@ for k in deb rpm arch apk; do echo $k > "$STAGE/kind-$k"; done
 eval "$(sed -n '/^# >>> apprise/,/^# <<< apprise/p' setup.sh)"
 apprise "$PWD/packaging/.nfpm/apprise"; cp -R packaging/.nfpm/apprise "$STAGE/apprise"; find "$STAGE/apprise" -name __pycache__ -prune -exec rm -rf {} +
 chmod -R go+rX,go-w "$STAGE"
-sed "s,@STAGE@,$STAGE,; s,@VERSION@,$VERSION," packaging/nfpm.yaml > "$STAGE/nfpm.yaml"
+# Every file by name, because nfpm gives the folders of a "tree" a mode that Alpine refuses.
+list() { (cd "$STAGE/$1" && find . -type d -printf "  - { dst: \"$2/%P\", type: dir, file_info: { mode: 0755 } }\n" -o -type f -printf "  - { src: \"$STAGE/$1/%P\", dst: \"$2/%P\", file_info: { mode: 0644 } }\n" | sed 's#/", type: dir#", type: dir#' | sort); }
+{ list app /opt/vpngw/app; list apprise /opt/vpngw-apprise; } > "$STAGE/files"
+sed "s,@STAGE@,$STAGE,; s,@VERSION@,$VERSION,; /@FILES@/{r $STAGE/files
+d}" packaging/nfpm.yaml > "$STAGE/nfpm.yaml"
 for k in $KINDS; do
   case $k in archlinux) f=cmdvpn.pkg.tar.zst ;; *) f=cmdvpn.$k ;; esac
   "$nfpm" package -f "$STAGE/nfpm.yaml" -p "$k" -t "$OUT/$f" >"$STAGE/log" 2>&1 || { cat "$STAGE/log" >&2; exit 1; }
