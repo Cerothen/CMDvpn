@@ -105,7 +105,7 @@ async function plug(old) { // connects its network card the moment it exists. Do
   await sh(`ip link del gwlan 2>/dev/null || true; ip link add gwlan type veth peer name ${NIC} netns ${pid}; ip link set gwlan master lan up
     ${name === 'docker' ? `nsenter -t ${pid} -n bash -c 'ip link set lo up; ip addr add ${GW}/24 dev eth0; ip link set eth0 up; ip route add default via 192.168.50.1'` : ''}`);
 }
-const booted = () => until('the gateway to boot', async () => /^(running|degraded)/.test(await inside('if [ -d /run/systemd/system ]; then systemctl is-system-running; else rc-status -r | sed s/default/running/; fi || true')));
+const booted = () => until('the gateway to boot', async () => /^(running|degraded)/.test(await inside('if [ -d /run/systemd/system ]; then systemctl is-system-running; else rc-service lan status 2>&1 | sed s/.*started/running/; fi || true')));
 const signIn = what => until(what, async () => !(await call('login', { password: PASSWORD })).error);
 async function install() {
   await plug(0); if (name === 'docker') return signIn('the web page'); // compose.yaml sets the password
