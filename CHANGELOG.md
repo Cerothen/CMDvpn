@@ -30,6 +30,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - The client window says that an IP address or a MAC address is enough, and that a device must match both if you enter both.
 
 ### Fixed
+- A power cut right after installing or updating no longer leaves a gateway that does not start.
 - Importing settings now encrypts the single sign-on client secret, as saving it on the page already did.
 - The web page no longer goes blank in newer browsers when you leave a page with tabs or change tabs.
 

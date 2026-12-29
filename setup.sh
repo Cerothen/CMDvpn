@@ -396,7 +396,7 @@ const dns = [...fs.readFileSync('/etc/resolv.conf', 'utf8').matchAll(/^nameserve
 fs.writeFileSync('/etc/vpngw/config.json', JSON.stringify({ bootstrapDns: dns.slice(0, 3) }), { mode: 0o600 });
 J
 fi
-if [ ! -f /etc/vpngw-web/key.pem ]; then
+if [ ! -s /etc/vpngw-web/key.pem ] || [ ! -s /etc/vpngw-web/cert.pem ]; then
   addr=$(ip -4 -o addr show dev "$LAN" scope global | awk '{sub("/.*","",$4); print $4; exit}')
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj "/CN=$(uname -n)" \
     -addext "subjectAltName=DNS:$(uname -n),IP:$addr" -keyout /etc/vpngw-web/key.pem -out /etc/vpngw-web/cert.pem 2>/dev/null
@@ -421,6 +421,8 @@ systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vp
 [ -z "$OURS" ] || [ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
 # A version that kept crashing uses up systemd's restarts. Without this the old one couldn't start again when an update is undone.
 systemctl reset-failed 'vpngw-*' 2>/dev/null || true
+# Without this, a power cut in the next half minute could leave empty files, and a gateway that doesn't start.
+sync -f /etc 2>/dev/null || sync
 systemctl restart vpngw-lockdown
 systemctl restart vpngw-updater.path
 systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert

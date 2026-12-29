@@ -52,6 +52,7 @@ grep -qx tun /etc/modules 2>/dev/null || echo tun >> /etc/modules
 modprobe tun 2>/dev/null || true
 if [ -L /etc/resolv.conf ]; then cat /etc/resolv.conf > /etc/resolv.new; rm /etc/resolv.conf; mv /etc/resolv.new /etc/resolv.conf; fi
 rc-update -q add cmdvpn-lockdown boot; rc-update -q add cmdvpn default; rc-update -q add cmdvpn-updater default
+sync
 rc-service cmdvpn-lockdown status >/dev/null 2>&1 || rc-service cmdvpn-lockdown start
 rc-service cmdvpn restart
 # An update runs from this service, so it is only started, never restarted.

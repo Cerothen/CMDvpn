@@ -54,6 +54,8 @@ for ((i = 0; i < 60; i++)); do [ -z "$(ip -4 route show default dev eth0)" ] || 
 ssh-keygen -A >/dev/null
 export WEB_PASSWORD
 cmdvpn-setup --yes || { rm -f /etc/cmdvpn.conf; say "CMDvpn: the setup failed. The reason is above. Trying again in a moment"; sleep 20; exit 1; }
+# Only now is it done, also if the power fails in the next second. Until then the next start does all of this again.
+sync; touch /etc/cmdvpn-ready; sync
 # The answers hold passwords.
-umount $m 2>/dev/null || true; rm -f /boot/efi/cmdvpn.txt
+umount $m 2>/dev/null || true; rm -f /boot/efi/cmdvpn.txt; sync
 say "CMDvpn is ready: https://${IP%/*}"

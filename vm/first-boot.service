@@ -1,6 +1,6 @@
 [Unit]
 Description=CMDvpn: ask for the address and passwords on the first start
-ConditionPathExists=!/etc/cmdvpn.conf
+ConditionPathExists=!/etc/cmdvpn-ready
 After=systemd-networkd.service systemd-udev-settle.service
 Wants=systemd-udev-settle.service
 [Service]

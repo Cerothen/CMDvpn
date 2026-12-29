@@ -15,5 +15,5 @@ COPY vm/first-boot.service /etc/systemd/system/cmdvpn-first-boot.service
 RUN chmod 755 /usr/local/sbin/cmdvpn-first-boot && touch /opt/vpngw/appliance \
   && printf 'LABEL=cmdvpn / ext4 defaults,noatime,errors=remount-ro 0 1\nLABEL=BOOT /boot/efi vfat umask=0077 0 2\n' > /etc/fstab \
   && printf 'tun\nwireguard\n' > /etc/modules-load.d/cmdvpn.conf \
-  && mkdir -p /etc/systemd/system/getty@tty1.service.d && printf '[Unit]\nConditionPathExists=/etc/cmdvpn.conf\n' > /etc/systemd/system/getty@tty1.service.d/cmdvpn.conf \
+  && mkdir -p /etc/systemd/system/getty@tty1.service.d && printf '[Unit]\nConditionPathExists=/etc/cmdvpn-ready\n' > /etc/systemd/system/getty@tty1.service.d/cmdvpn.conf \
   && systemctl enable -q systemd-networkd cmdvpn-first-boot && { systemctl disable -q ssh ssh.socket 2>/dev/null || true; } && passwd -l root >/dev/null
