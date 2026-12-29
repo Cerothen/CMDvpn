@@ -20,7 +20,7 @@ fi
 gimage=$image
 if [ -n "$PACKAGE" ]; then
   case $PACKAGE in deb) from=debian:trixie ;; rpm) from=fedora:latest ;; arch) from=archlinux:latest ;; apk) from=alpine:latest ;; esac
-  gimage=$image-$PACKAGE; docker build -q -t $gimage -f test/real/package.Dockerfile --build-arg KIND=$PACKAGE --build-arg BASE=${PACKAGE_BASE:-$from} . >/dev/null
+  gimage=$image-$PACKAGE; docker build --progress=plain -t $gimage -f test/real/package.Dockerfile --build-arg KIND=$PACKAGE --build-arg BASE=${PACKAGE_BASE:-$from} . >"$logs/build" 2>&1 || { tail -n 60 "$logs/build"; exit 1; }
 fi
 gateway() { # a Proxmox-like container with systemd, or the Docker version as compose.yaml runs it
   if [ "$1" = docker ]; then compose up -d; else docker run -d --privileged --cgroupns=private --network none --restart=always --tmpfs /run --tmpfs /tmp --label run=$id -e GATEWAY="$1" $gimage; fi

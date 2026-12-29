@@ -398,8 +398,8 @@ J
 fi
 if [ ! -f /etc/vpngw-web/key.pem ]; then
   addr=$(ip -4 -o addr show dev "$LAN" scope global | awk '{sub("/.*","",$4); print $4; exit}')
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj "/CN=$(hostname)" \
-    -addext "subjectAltName=DNS:$(hostname),IP:$addr" -keyout /etc/vpngw-web/key.pem -out /etc/vpngw-web/cert.pem 2>/dev/null
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj "/CN=$(uname -n)" \
+    -addext "subjectAltName=DNS:$(uname -n),IP:$addr" -keyout /etc/vpngw-web/key.pem -out /etc/vpngw-web/cert.pem 2>/dev/null
 fi
 chown -R vpngw-net:vpngw-net /etc/vpngw
 chown -R vpngw-web:vpngw-web /etc/vpngw-web

@@ -5,7 +5,7 @@ ARG KERNEL=linux-image-amd64
 ENV DEBIAN_FRONTEND=noninteractive
 COPY dist/cmdvpn.deb /tmp/cmdvpn.deb
 RUN mkdir -p /etc/kernel && echo 'root=LABEL=cmdvpn ro quiet net.ifnames=0 console=ttyS0 console=ttyAMA0 console=tty0' > /etc/kernel/cmdline && echo cmdvpn > /etc/kernel/entry-token \
-  && apt-get update -qq && apt-get install -y -qq --no-install-recommends /tmp/cmdvpn.deb systemd systemd-sysv dbus udev systemd-boot initramfs-tools $KERNEL \
+  && apt-get update -qq && apt-get install -y -qq --no-install-recommends /tmp/cmdvpn.deb systemd systemd-sysv dbus udev systemd-boot systemd-boot-efi initramfs-tools $KERNEL \
      openssh-server unattended-upgrades iputils-ping less nano e2fsprogs dosfstools zstd >/dev/null \
   && rm -rf /tmp/cmdvpn.deb /var/lib/apt/lists/* /etc/ssh/ssh_host_* /etc/machine-id && : > /etc/machine-id && ls /boot
 COPY vm/first-boot.sh /usr/local/sbin/cmdvpn-first-boot

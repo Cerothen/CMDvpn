@@ -11,6 +11,8 @@ if [ -d /run/systemd/system ]; then
 else
   for s in cmdvpn cmdvpn-updater cmdvpn-lockdown; do rc-service -q "$s" stop 2>/dev/null; rc-update -qa del "$s" 2>/dev/null; rm -f "/etc/init.d/$s"; done
 fi
+# The kernel keeps WireGuard tunnels open by itself. The firewall stays as it is, so you can still get in with SSH.
+for l in $(ls /sys/class/net | grep -E '^(vpn[0-9x]|vtest0)$'); do ip link del "$l" 2>/dev/null; done
 rm -f /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-password-on /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
 rm -f /opt/vpngw/lockdown.nft /opt/vpngw/lockdown.sh /opt/vpngw/testlink.sh /etc/cmdvpn.conf
 if [ -L /usr/local/bin/node ]; then rm -f /usr/local/bin/node; fi
