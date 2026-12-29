@@ -15,6 +15,7 @@ const EVENTS: { id: string; label: string; short: string; text: string }[] = [
   { id: 'down', label: 'All VPNs are down', short: 'VPNs down', text: 'No VPN works, so clients have no internet. Also when one works again.' },
   { id: 'switch', label: 'The VPN switches', short: 'Switches', text: 'The gateway went to another VPN by itself.' },
   { id: 'device', label: 'A new device is waiting for approval', short: 'New devices', text: 'Once for each device.' },
+  { id: 'update', label: 'A new version is out', short: 'Updates', text: 'Once for each version. Also how an automatic update went.' },
 ];
 
 // The forms come from the gateway and stay the same until the page is loaded again.

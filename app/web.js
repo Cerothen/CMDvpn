@@ -125,18 +125,20 @@ async function look() {
   looking = false;
 }
 // Updates: this service can only ask. vpngw-updater, which runs as root, looks for the newest release itself and reports back.
-const UPD = process.env.VPNGW_UPDATE || '/run/vpngw-update', CHANNEL = path.join(DIR, 'updates.json'), VERSION = require('./version'), BRANCH = require('./update').source().branch;
+const UPD = process.env.VPNGW_UPDATE || '/run/vpngw-update', VERSION = require('./version'), BRANCH = require('./update').source().branch;
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-const pre = () => BRANCH === 'main' && !!(readJson(CHANNEL) || {}).pre; // another branch has no releases
+const plan = async () => { const r = await ask('updatePlan', '{}'); if (r.code !== 200) throw new Error(r.body.error); return r.body; };
 let asked = 0;
-function requestUpdate(what) {
+function requestUpdate(what, { pre, auto } = {}) { // pre: also pre-releases, which only the branch main has. auto: nobody pressed Install
   const s = readJson(path.join(UPD, 'status.json')); if (s && s.running && Date.now() - s.started < 30 * 60000) throw new Error('An update or check is already running');
-  try { fs.writeFileSync(path.join(UPD, 'ask/request'), what + (pre() ? ' pre' : ''), { mode: 0o600 }); } catch { throw new Error('The updater is not set up. In the container, run: update'); }
+  try { fs.writeFileSync(path.join(UPD, 'ask/request'), what + (pre && BRANCH === 'main' ? ' pre' : '') + (auto ? ' auto' : ''), { mode: 0o600 }); } catch { throw new Error('The updater is not set up. In the container, run: update'); }
   asked = Date.now();
 }
-function updates() {
-  const s = readJson(path.join(UPD, 'status.json')), waiting = asked && (!s || s.started < asked), late = waiting && Date.now() - asked > 90000;
-  return { version: VERSION, branch: BRANCH, docker: !!process.env.VPNGW_DOCKER, pre: pre(), running: !!(s && s.running || waiting && !late), step: s ? s.step : '', at: s && s.at || 0, lines: s && s.lines || [], installed: !!(s && s.installed), found: s && s.found && s.pre === pre() ? { ...s.found, newer: s.found.newer && s.found.version !== VERSION } : null,
+// The controller knows when something is due. It can't reach the updater itself.
+async function updateTurn() { const r = await ask('updateDue', '{}'); if (r.code === 200 && r.body.task) requestUpdate(r.body.task, { pre: r.body.pre, auto: true }); }
+async function updates() {
+  const s = readJson(path.join(UPD, 'status.json')), waiting = asked && (!s || s.started < asked), late = waiting && Date.now() - asked > 90000, p = await plan();
+  return { version: VERSION, branch: BRANCH, docker: !!process.env.VPNGW_DOCKER, pre: BRANCH === 'main' && p.pre, clock: p.clock, next: p.next, waiting: p.waiting, failed: p.failed, running: !!(s && s.running || waiting && !late), step: s ? s.step : '', at: s && s.at || 0, lines: s && s.lines || [], installed: !!(s && s.installed), found: s && s.found || null, recent: s && s.recent || [],
     error: late ? 'The updater did not start. In the container, run: update' : waiting ? '' : s && s.error || '' };
 }
 const from = q => (q.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -179,9 +181,9 @@ function handle(q, s) {
       if (m[1] === 'oidc') { const { secret, ...c } = oidcCfg() || {}; return send(200, { ...c, hasSecret: !!secret, passwords: !passwordOff(), viaSso: !!sessions.get(cookie(q)).oidc }); }
       if (m[1] === 'oidcSave') return send(200, await saveOidc(b));
       if (m[1] === 'passwordSignIn') return send(200, await setPasswords(b.on, sessions.get(cookie(q))));
-      if (m[1] === 'updates') return send(200, updates());
-      if (m[1] === 'updateCheck') { if (typeof b.pre === 'boolean') fs.writeFileSync(CHANNEL, JSON.stringify({ pre: b.pre }), { mode: 0o600 }); requestUpdate('check'); return send(200, updates()); }
-      if (m[1] === 'updateInstall') { if (process.env.VPNGW_DOCKER) throw new Error('In Docker, a new version comes as a new image'); requestUpdate('install'); return send(200, updates()); }
+      if (m[1] === 'updates') return send(200, await updates());
+      if (m[1] === 'updateCheck') { requestUpdate('check', await plan()); return send(200, await updates()); }
+      if (m[1] === 'updateInstall') { if (process.env.VPNGW_DOCKER) throw new Error('In Docker, a new version comes as a new image'); requestUpdate('install', await plan()); return send(200, await updates()); }
       if (m[1] === 'export') {
         if (!checkPw(String(b.password || '').slice(0, 200), current())) throw bad('password', 'Wrong password');
         const r = await ask('exportSettings', '{}'); if (r.code !== 200) return send(r.code, r.body);
@@ -199,7 +201,7 @@ function handle(q, s) {
         const r = await ask('rollback', JSON.stringify({ id: b.id, from: ip, confirmSelf: b.confirmSelf === true })); if (r.code !== 200) return send(r.code, r.body);
         return send(200, { reconnecting: r.body.reconnecting, warning: await restoreOidc(r.body.signOn) || undefined });
       }
-      if (['webAccess', 'exportSettings', 'importSettings', 'signOnNow'].includes(m[1])) return send(404, { error: 'Not found' });
+      if (['webAccess', 'exportSettings', 'importSettings', 'signOnNow', 'updateDue', 'updatePlan'].includes(m[1])) return send(404, { error: 'Not found' });
       b.from = ip; // lets the controller warn before someone locks out their own device
       const r = await ask(m[1], JSON.stringify(b)); send(r.code, r.body);
     } catch (e) { send(400, { error: e.message, field: e.field }); }
@@ -209,6 +211,7 @@ module.exports = { hashPw };
 if (require.main === module) {
   const web = https.createServer({ key: fs.readFileSync(path.join(DIR, 'key.pem')), cert: fs.readFileSync(path.join(DIR, 'cert.pem')), minVersion: 'TLSv1.2' }, handle);
   (async () => { while (!await report(true)) await new Promise(r => setTimeout(r, 2000)); })(); // the controller may still be starting
+  setInterval(() => updateTurn().catch(() => {}), process.env.VPNGW_MOCK ? 200 : 60000);
   web.requestTimeout = 100000; web.listen(PORT, HOST, () => console.log(`Web page on port ${PORT}`));
   http.createServer((q, s) => { if (q.method === 'GET' && q.url === '/health') return health(s); const h = /^[A-Za-z0-9.-]+(:\d+)?$/.exec(q.headers.host || ''); s.writeHead(h ? 302 : 400, h ? { Location: `https://${h[0].split(':')[0]}${PORT === 443 ? '' : ':' + PORT}/` } : {}); s.end(); }).listen(HTTP, HOST);
 }

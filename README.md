@@ -1,7 +1,8 @@
 # CMDvpn
 
 A VPN gateway for your home network. It sends chosen devices' internet traffic through a VPN, and blocks it whenever the VPN is down.
-It runs in a small Debian 13 container on Proxmox, or in Docker.
+It runs in a small Debian 13 container on Proxmox, in Docker, on a Linux machine of its own, or as a small virtual machine on Windows or a Mac.
+Both x86-64 and 64-bit ARM work.
 
 - **Gateway:** set it as a device's gateway and all its internet traffic uses the VPN
 - **SOCKS5 proxy:** port 1080, with a separate login for each client
@@ -38,7 +39,7 @@ Use a new container that does nothing else, because the gateway's firewall takes
 
 Restart the container after changing either. Also set it to start at boot, which the host installer does for you.
 
-It won't install on anything else, such as a virtual machine. For Docker, see below.
+It won't install on anything else. For Docker, other Linux machines, Windows and Macs, see below.
 
 ### Without questions, or another version
 
@@ -55,10 +56,51 @@ To install the development version, put `--branch=dev` after the command:
 The installer of the version you chose then takes over. Without `--branch` you get `main`, which is the newest release.
 You can also copy this folder to the host or container and run `bash install.sh`.
 
+### On a Linux machine of its own
+
+A spare computer, a Raspberry Pi with a 64-bit system, or a virtual machine. It becomes the gateway and nothing else, because everything
+it sends itself is blocked too, unless it goes through a VPN. Give it a fixed address first. Download the package from the
+[newest release](https://github.com/Cerothen/CMDvpn/releases/latest), then:
+
+    sudo apt install ./cmdvpn.deb                      # Debian 13, Ubuntu 25.04, Raspberry Pi OS 13, or newer
+    sudo dnf install --nogpgcheck ./cmdvpn.rpm         # Fedora
+    sudo pacman -U ./cmdvpn.pkg.tar.zst                # Arch
+    sudo apk add --allow-untrusted ./cmdvpn.apk        # Alpine, with the community repository
+
+    sudo cmdvpn-setup
+
+Installing the package changes nothing yet. `cmdvpn-setup` checks the machine, says what is in the way and asks before it sets anything
+up. `cmdvpn-setup --check` only checks. It turns off the system's own firewall, such as firewalld or ufw, because the gateway brings one,
+and it refuses a machine that also runs Docker or virtual machines. It doesn't touch your SSH settings.
+
+Removing the package keeps the settings in `/etc/vpngw`, `/etc/vpngw-web` and `/etc/vpngw-key`. Traffic stays blocked until you restart the
+machine. On Fedora, SELinux can stay on, but that has not been tried yet.
+
+### On Windows or a Mac
+
+Neither can do what the gateway needs from its firewall, so there it runs in a small virtual machine: 1 GB of memory, up to 6 GB of disk. It
+starts together with the computer, which has to stay on. Use a cable: over Wi-Fi, other devices often can't reach a virtual machine.
+
+**Windows** Pro, Enterprise, Education or Server, with Hyper-V turned on. In PowerShell as administrator:
+
+    irm https://raw.githubusercontent.com/Cerothen/CMDvpn/main/vm/windows.ps1 -OutFile cmdvpn.ps1
+    powershell -ExecutionPolicy Bypass -File cmdvpn.ps1
+
+**Mac** with macOS 13 or newer and [Homebrew](https://brew.sh). In Terminal:
+
+    curl -fsSLO https://raw.githubusercontent.com/Cerothen/CMDvpn/main/vm/macos.sh && bash macos.sh
+
+**Windows Home, or any other virtual machine software:** download a disk from the [newest release](https://github.com/Cerothen/CMDvpn/releases/latest):
+`cmdvpn-vm-amd64.vmdk` for VirtualBox or VMware, `.vhdx.zip` for Hyper-V, `.qcow2` for QEMU, UTM or Proxmox, and the `arm64` ones for ARM. Make
+a 64-bit Debian machine with that disk, 1 GB of memory, **EFI turned on, Secure Boot off** and a **bridged** network. Its screen asks four questions
+the first time it starts.
+
+There is no Flatpak, because a Flatpak app may not control the system's firewall and network, and the kill switch depends on both.
+
 ### In Docker
 
 On a Linux host with Docker Compose and a wired network connection. Docker Desktop and Wi-Fi don't work, because the gateway needs an address
-of its own on your network. Only x86-64 is supported.
+of its own on your network. It runs on x86-64 and 64-bit ARM.
 
 1. In an empty folder, download the compose file:
 
@@ -281,7 +323,14 @@ down. The web password is still needed for exporting settings.
 ## Updates
 
 **System > Updates** looks for a new version, shows what changed and installs it. If the new version doesn't start, the old one is put back.
-Turn on **Include pre-releases** to get those too. Updates are downloaded through the VPN, and connections drop briefly.
+Updates are downloaded through the VPN, and connections drop briefly.
+
+By default the gateway checks once a day and tells you, on the page and through **Alerts**. Under **When a new version is out** you can also
+choose to have it installed, in the quietest hour or at a time you set, or not to check at all. After an automatic update a VPN must connect
+within 5 minutes, or the old version is put back. Each version is tried once. **Include pre-releases** counts those too.
+
+A gateway installed from a package gets its updates as packages, so your system still knows which version is installed.
+
 In Docker the page only tells you about new versions. See below for installing them.
 
 ## Backups

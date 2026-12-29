@@ -5,7 +5,8 @@ name: Release
 #   Pushing a v* tag, or running this by hand with a tag, also publishes a pre-release.
 # - Full release: fast-forward main to dev. release-main.yml then calls this with stable: true.
 # - Dry run: run this by hand without a tag. The files are kept with the run for 3 days.
-# Every release has cmdvpn.tar.gz, install.sh, compose.yaml and SHA256SUMS, always under those names, and a Docker image at
+# Every release has cmdvpn.tar.gz, install.sh, compose.yaml, the packages for Debian, Fedora, Arch and Alpine, the virtual machine's disks and SHA256SUMS, always under
+# those names, and a Docker image at
 # ghcr.io/cerothen/cmdvpn:<version>. "latest" is the newest full release and "pre" the newest of any kind.
 
 on:
@@ -28,6 +29,7 @@ on:
 permissions:
   contents: write
   packages: write # the Docker image
+  security-events: write # CodeQL
 
 jobs:
   plan:
@@ -57,9 +59,83 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yml
 
+  # Nothing waits for this: its findings need a person to judge them.
+  codeql:
+    name: CodeQL
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+
+  # Each kind of processor builds its own image, without a tag. The release job then puts one tag on both.
+  image:
+    name: Docker image (${{ matrix.arch }})
+    needs: [plan, ci]
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          image=ghcr.io/cerothen/cmdvpn out=(--output type=cacheonly)
+          docker buildx create --use --driver docker-container >/dev/null
+          if [ "$PUBLISH" = true ]; then
+            echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            out=(--output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true")
+          fi
+          mkdir digests
+          docker buildx build --quiet --provenance=false --metadata-file built.json --build-arg VERSION="${TAG#v}" "${out[@]}" .
+          if [ "$PUBLISH" = true ]; then jq -r '."containerimage.digest"' built.json | tee digests/${{ matrix.arch }}; fi
+      - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+          if-no-files-found: error
+
+  # The virtual machine for Windows and macOS.
+  vm:
+    name: Virtual machine (${{ matrix.arch }})
+    needs: [plan, ci]
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          export VERSION="${TAG#v}"
+          bash build.sh
+          KINDS=deb bash packaging/build.sh
+          bash vm/build.sh
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vm-${{ matrix.arch }}
+          path: dist/cmdvpn-vm-*
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
   release:
     name: Build and publish
-    needs: [plan, ci]
+    needs: [plan, ci, image, vm]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.plan.outputs.tag }}
@@ -67,10 +143,18 @@ jobs:
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: vm-a*
+          path: vm-disks
+          merge-multiple: true
       - name: Build
         run: |
-          VERSION="${TAG#v}" bash build.sh
-          docker build -q --build-arg VERSION="${TAG#v}" -t ghcr.io/cerothen/cmdvpn .
+          export VERSION="${TAG#v}"
+          bash build.sh
+          mv vm-disks/* dist/
+          bash packaging/build.sh # also writes the checksums of everything
+          ls -l dist
       - name: Keep the files of a dry run
         if: needs.plan.outputs.publish != 'true'
         uses: actions/upload-artifact@v7
@@ -78,6 +162,12 @@ jobs:
           name: cmdvpn
           path: dist/*
           retention-days: 3
+      - uses: actions/download-artifact@v8
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
       - name: Publish the Docker image
         # Before the release, because compose.yaml in the release points at it.
         if: needs.plan.outputs.publish == 'true'
@@ -87,7 +177,9 @@ jobs:
           image=ghcr.io/cerothen/cmdvpn
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           tags=("${TAG#v}" pre); if [ "$PRERELEASE" = false ]; then tags+=(latest); fi
-          for t in "${tags[@]}"; do docker tag "$image" "$image:$t"; docker push -q "$image:$t"; done
+          both=(); for f in digests/*; do both+=("$image@$(cat "$f")"); done
+          [ "${#both[@]}" = 2 ] || { echo "::error::Expected an image for both processors"; exit 1; }
+          docker buildx imagetools create "${tags[@]/#/--tag=$image:}" "${both[@]}"
       - name: Create the GitHub release
         if: needs.plan.outputs.publish == 'true'
         env:

@@ -2,13 +2,13 @@
 // Controller: owns the tunnel, routes, firewall and saved VPNs. It has no network listener of its own;
 // the web service talks to it over a Unix socket. Runs as vpngw-net with only CAP_NET_ADMIN.
 const http = require('http'), fs = require('fs'), path = require('path'), net = require('net'), crypto = require('crypto');
-const L = require('./lib'), access = require('./access'), limits = require('./limits'), checks = require('./checks'), alerts = require('./alerts'), { hashLogin } = require('./socks'), { createStats, nextAt } = require('./stats'), { vault } = require('./vault'), speedSites = require('./speed'), { createBackups, same: sameAs } = require('./backups'), { TEST } = L;
+const L = require('./lib'), access = require('./access'), limits = require('./limits'), checks = require('./checks'), alerts = require('./alerts'), { hashLogin } = require('./socks'), { createStats, nextAt } = require('./stats'), { vault } = require('./vault'), speedSites = require('./speed'), { createBackups, same: sameAs } = require('./backups'), updating = require('./schedule'), { TEST } = L;
 const MOCK = process.env.VPNGW_MOCK === '1', sys = MOCK ? require('../test/mock') : require('./real');
 const DIR = process.env.VPNGW_DIR || '/etc/vpngw', RUN = process.env.VPNGW_RUN || '/run/vpngw';
 const SOCKS_STATS = process.env.SOCKS_STATS || '/run/vpngw-socks/stats.json', OVPN_STATUS = process.env.OVPN_STATUS || '/run/vpngw-ovpn/status.json';
 const NAMES = { dns: process.env.DNS_NAMES || '/run/vpngw-names/names.json', proxy: process.env.SOCKS_NAMES || '/run/vpngw-socks/names.json' };
 const SOCK = process.env.VPNGW_SOCK || path.join(RUN, 'control.sock');
-const CFG = path.join(DIR, 'config.json'), LAN = 'eth0', DEFAULT_DNS = '1.1.1.1', BACKUP_DNS = ['1.1.1.1', '9.9.9.9'];
+const CFG = path.join(DIR, 'config.json'), LAN = L.LAN, DEFAULT_DNS = '1.1.1.1', BACKUP_DNS = ['1.1.1.1', '9.9.9.9'];
 const sleep = s => new Promise(r => setTimeout(r, s * sys.second));
 const run = sys.run, quiet = (...a) => run(...a).catch(() => '');
 const events = [], log = m => { console.log(m); events.unshift({ t: Date.now(), m }); events.length = Math.min(events.length, 80); };
@@ -32,6 +32,7 @@ let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], lo
   // Going back up the list after a failover. mode: off, stable (once it has worked for "after" minutes) or daily. every: minutes between tries.
   // wait: hours to hold out for a quiet moment. to: any or first. manual: also leave a VPN that was picked by hand.
   failback: {}, stats: {},
+  updates: {}, // looking for new versions, see schedule.js
   ...JSON.parse(fs.readFileSync(CFG, 'utf8')) };
 const safe = vault(), SECRETS = ['text', 'user', 'pass', 'data']; // of each VPN, saved login and alert (its data is all it needs to reach the service). They are only encrypted in the file
 const each = (list, fn) => list.map(p => ({ ...p, ...Object.fromEntries(SECRETS.filter(k => p[k]).map(k => [k, fn(p[k])])) }));
@@ -51,6 +52,7 @@ for (const p of cfg.profiles) if (p.login) { const l = cfg.logins.find(x => x.id
   c.speed = { mode: 'daily', at: '', every: 6, slower: 30, delay: 30, source: speedSites.MAIN, ...c.speed };
   c.failback = { mode: 'stable', after: 30, every: 5, at: '', wait: 2, to: 'any', manual: false, ...c.failback };
   c.stats = { names: true, keepNames: 7, keep: 365, ...c.stats };
+  c.updates = { ...updating.START, ...c.updates };
 }
 const ownZone = process.env.TZ, useZone = () => { if (cfg.timezone) process.env.TZ = cfg.timezone; else if (ownZone) process.env.TZ = ownZone; else delete process.env.TZ; }; useZone();
 const isOn = p => p.enabled !== false, ready = p => isOn(p) && !full('vpn', p), usable = () => cfg.profiles.filter(ready), // usable: switched on, and not at its data limit
@@ -909,6 +911,10 @@ function newDevices() {
   if (fresh.length) announce('device', 'info', fresh.length > 1 ? `${fresh.length} new devices are waiting for approval` : 'A new device is waiting for approval', `${fresh.slice(0, 10).join('\n')}${fresh.length > 10 ? `\nand ${fresh.length - 10} more` : ''}\n${fresh.length > 1 ? 'They have no internet until you approve them' : 'It has no internet until you approve it'} under Clients.`);
 }
 
+const upkeep = updating.createSchedule({ file: path.join(DIR, 'updates.json'), status: path.join(process.env.VPNGW_UPDATE || '/run/vpngw-update', 'status.json'), write: put, settings: () => cfg.updates, quiet: () => stats.quietClock(), announce, log,
+  hands: !process.env.VPNGW_DOCKER && require('./update').source().branch === 'main', second: sys.second }); // in Docker and on other branches a person installs
+const caretaker = setInterval(() => { try { upkeep.look(); } catch (e) { log(e.message); } }, 5 * sys.second);
+
 // ---- API for the web service
 // "field" names the form field an error belongs to, so the page can show it there.
 const bad = (field, message) => Object.assign(new Error(message), { field });
@@ -1019,13 +1025,14 @@ function checkSettings(b, sources = allSources()) {
   const s = b.socks || {}; if (!L.portOk(s.port) || Number(s.port) < 1024) throw bad('port', 'Choose a proxy port from 1024 to 65535');
   const whole = (field, v, lo, hi, what) => { if (v === '' || !Number.isInteger(Number(v)) || v < lo || v > hi) throw bad(field, `${what} must be a whole number from ${lo} to ${hi}`); return Number(v); };
   const one = (field, v, list) => { if (!list.includes(v)) throw bad(field, 'Choose one of the options'); return v; }, time = (field, v) => { if (v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw bad(field, 'Enter a time such as 04:30'); return v || ''; };
-  const sp = { ...cfg.speed, ...b.speed }, fb = { ...cfg.failback, ...b.failback }, keepIt = { ...cfg.stats, ...b.stats };
+  const sp = { ...cfg.speed, ...b.speed }, fb = { ...cfg.failback, ...b.failback }, keepIt = { ...cfg.stats, ...b.stats }, up = { ...cfg.updates, ...b.updates };
   const speed = { mode: one('mode', sp.mode, ['off', 'daily', 'hours']), at: time('at', sp.at), every: whole('every', sp.every, 1, 168, 'Hours between speed tests'), slower: whole('slower', sp.slower, 10, 90, 'The speed difference'), delay: whole('delay', sp.delay, 0, 1440, 'The delay'), source: one('source', sp.source, sources.map(x => x.id)) };
   const failback = { mode: one('mode', fb.mode, ['off', 'stable', 'daily']), after: whole('after', fb.after, 0, 1440, 'The minutes it must work'), every: whole('every', fb.every, 1, 240, 'Minutes between tries'), at: time('at', fb.at), wait: whole('wait', fb.wait, 0, 24, 'Hours to wait for a quiet moment'), to: one('to', fb.to, ['any', 'first']), manual: !!fb.manual };
   const keeping = { names: !!keepIt.names, keepNames: whole('keepNames', keepIt.keepNames, 1, 400, 'Days to keep hostnames'), keep: whole('keep', keepIt.keep, 7, 1825, 'Days to keep statistics') };
+  const updates = { mode: one('mode', up.mode, updating.MODES), pre: up.pre === true, every: whole('every', up.every, 1, 720, 'Hours between checks'), at: time('at', up.at) };
   const leakEvery = b.leakEvery === undefined ? cfg.leakEvery : whole('leakEvery', b.leakEvery, 0, 168, 'Hours between leak checks'), leakWatchEvery = b.leakWatch === undefined ? cfg.leakWatch : whole('leakWatch', b.leakWatch, 0, 60, 'Minutes between looks');
   const timezone = b.timezone === undefined ? cfg.timezone : b.timezone; if (timezone && !zoneOk(timezone)) throw bad('timezone', 'Choose a time zone from the list');
-  return { lanNets, dns, bootstrapDns, homeIp, autoApprove: b.autoApprove === undefined ? cfg.autoApprove : b.autoApprove === true, order: one('order', b.order === undefined ? cfg.order : b.order, ['best', 'mine']), spare: b.spare === undefined ? cfg.spare : b.spare === true, speed, leakEvery, leakWatch: leakWatchEvery, failback, stats: keeping, timezone, socks: { enabled: !!s.enabled, port: Number(s.port) } };
+  return { lanNets, dns, bootstrapDns, homeIp, autoApprove: b.autoApprove === undefined ? cfg.autoApprove : b.autoApprove === true, order: one('order', b.order === undefined ? cfg.order : b.order, ['best', 'mine']), spare: b.spare === undefined ? cfg.spare : b.spare === true, speed, leakEvery, leakWatch: leakWatchEvery, failback, stats: keeping, updates, timezone, socks: { enabled: !!s.enabled, port: Number(s.port) } };
 }
 function checkForward(b, clients, forwards) {
   if (!['tcp', 'udp'].includes(b.proto) || !L.portOk(b.port)) throw bad('port', 'Choose TCP or UDP and a port from 1 to 65535');
@@ -1072,7 +1079,7 @@ const api = {
       logins: cfg.logins.map(({ id, name, user }) => ({ id, name, user })), alerts: cfg.alerts.map(alertView),
       dns: { listen: info ? info.ip : '', upstream: live ? live.dns : '', source: live ? live.source : '', silent: live && live.choices[0] && live.dns !== live.choices[0].ip ? live.choices[0].ip : '', seenAs: st.resolver, bootstrap: bootstrap(), needed: cfg.profiles.filter(isOn).some(p => L.parseVpn(p.text).remotes.some(r => !net.isIPv4(r.host))) },
       home: { ip: homeIp(), error: home.host === cfg.homeIp ? home.error : '' },
-      forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, autoApprove: cfg.autoApprove, socks: { ...cfg.socks }, order: cfg.order, spare: cfg.spare, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, timezone: cfg.timezone } };
+      forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, autoApprove: cfg.autoApprove, socks: { ...cfg.socks }, order: cfg.order, spare: cfg.spare, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, updates: cfg.updates, timezone: cfg.timezone } };
   },
   async health() { // shown without signing in, so no names or addresses
     const l = hist.leaks[0]; return { ok: st.state === 'connected' && !(l && l.leak) && !watch.leak, status: st.state, since: new Date(st.since).toISOString(), leakTest: !l ? 'never run' : l.leak ? 'leak' : l.ok ? 'passed' : 'incomplete', leakTestAt: l ? new Date(l.t).toISOString() : null,
@@ -1108,6 +1115,9 @@ const api = {
     cfg.speedSources = cfg.speedSources.filter(y => y !== x); if (cfg.speed.source === x.id) setSource(speedSites.MAIN); save(); return {};
   },
   async mainSource(b) { const x = sourceById(b.id); if (x.id !== cfg.speed.source) { setSource(x.id); save(); log(`Speed tests now use "${x.name}"`); } return {}; },
+  // Only for the web service: what it should ask the updater for, and with which options.
+  async updateDue() { return { task: tests.running || speeding ? '' : upkeep.due(st.state === 'connected'), pre: cfg.updates.pre }; },
+  async updatePlan() { return { pre: cfg.updates.pre, ...upkeep.view() }; },
   async alertForms() { return { forms: alerts.forms() }; },
   async saveAlert(b) {
     const old = b.id ? alertById(b.id) : null, n = checkAlert(b, old, cfg.alerts); if (!old && cfg.alerts.length >= 50) throw new Error('Too many alerts');
@@ -1280,7 +1290,7 @@ const server = http.createServer((q, s) => { let b = ''; q.on('data', d => { b +
   try { const n = q.url.slice(1); if (!Object.hasOwn(api, n)) return send(404, { error: 'Not found' }); const o = JSON.parse(b || '{}'); for (const ip of [].concat(o.from || [])) noteManager(ip); send(200, await api[n](o)); } catch (e) { send(e.self ? 409 : 400, { error: e.message, field: e.field }); }
 }); });
 server.listen(SOCK, () => { if (!MOCK) { fs.chownSync(SOCK, -1, sys.gid('vpngw-web')); fs.chmodSync(SOCK, 0o660); } });
-process.on('SIGTERM', () => { clearInterval(timer); clearInterval(planner); clearInterval(doorman); clearInterval(postman); try { clock(); countVpn(); countProxy(); countNames(); stats.sessionEnd('restart'); dirty = true; saveTotals(true); } catch { /* counted up to the last save */ } process.exit(0); }); // the firewall stays loaded
+process.on('SIGTERM', () => { clearInterval(timer); clearInterval(planner); clearInterval(doorman); clearInterval(postman); clearInterval(caretaker); try { clock(); countVpn(); countProxy(); countNames(); stats.sessionEnd('restart'); dirty = true; saveTotals(true); } catch { /* counted up to the last save */ } process.exit(0); }); // the firewall stays loaded
 if (backups.empty()) save('first'); else write();
 later(async () => {
   for (let i = 0; ; i++) { try { info = await lanInfo(); break; } catch (e) { if (i > 60) throw e; await sleep(2); } }

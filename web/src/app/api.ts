@@ -27,7 +27,7 @@ export interface Check { name: string; ok: boolean; leak?: boolean; skipped?: bo
 export interface TestResult { title: string; ok: boolean; checks: Check[] }
 export interface Forward { proto: 'tcp' | 'udp'; port: number; toPort: number; client: string; name: string }
 export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; autoApprove: boolean; socks: { enabled: boolean; port: number }; /** best: by speed tests and drops. mine: the list. */ order: 'best' | 'mine'; spare: boolean; speed: { mode: string; /** Blank: the quietest hour. */ at: string; every: number; slower: number; delay: number; /** The provider whose results count. */ source: string }; leakEvery: number; leakWatch: number;
-  failback: { mode: string; after: number; every: number; at: string; wait: number; to: string; manual: boolean }; stats: { names: boolean; keepNames: number; keep: number }; timezone: string }
+  failback: { mode: string; after: number; every: number; at: string; wait: number; to: string; manual: boolean }; stats: { names: boolean; keepNames: number; keep: number }; updates: { mode: 'off' | 'notify' | 'auto'; pre: boolean; every: number; at: string }; timezone: string }
 export interface Status {
   state: State; since: number; error: string; current: string; publicIp: string; country: string; leaked: number; rx: number; tx: number; retryAt: number; enabled: boolean; busy: boolean;
   events: { t: number; m: string }[]; tests: { running: boolean; step: string; list: TestResult[]; at: number }; histAt: number; totalsSince: number;
@@ -54,7 +54,8 @@ export interface SystemCheck { group: string; name: string; status: 'ok' | 'warn
 export interface Updates {
   /** Where updates come from. main: releases. */ branch: string;
   version: string; docker: boolean; pre: boolean; running: boolean; step: string; at: number; lines: string[]; installed: boolean; error: string;
-  found: { version: string; newer: boolean; prerelease: boolean; notes: string } | null;
+  found: { version: string; newer: boolean; prerelease: boolean; notes: string } | null; /** The newest releases of any kind. */ recent: { version: string; prerelease: boolean; notes: string }[];
+  /** When automatic updates happen, the version that waits for it, and one that isn't tried again by itself. */ clock: string; waiting: string; failed: string; /** The next check, 0 for never. */ next: number;
 }
 /** One automatic backup of the settings. what: the change that led to it. changes: what is different from now. */
 export interface SavedSet { id: number; t: number; kind: 'first' | 'change' | 'before' | 'rollback' | 'import'; what: string[]; readable: boolean; vpns: number; clients: number; changes: string[] }

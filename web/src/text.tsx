@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 /** The (i) beside a field: what it does, then its limit. */
 export const about = {
+  updateMode: 'An automatic update cuts everyone off for a minute or so. If the new version doesn\'t start, or no VPN connects within 5 minutes, the old one is put back.',
   vpnFile: 'Your provider offers this as a WireGuard .conf or an OpenVPN .ovpn file. Commands inside it are never run.',
   savedLogin: 'Several VPNs from one provider often share a username and password. Save them once, and change them in one place.',
   clientIp: 'The device\'s address on your network. Give the device a fixed address, or the client stops matching when it changes.',
@@ -122,7 +123,7 @@ export const help: HelpTopic[] = [
     'With Best connection, the results decide which VPN is used. See VPNs, Switching.'] },
   { id: 'activity', title: 'Activity', text: ['The latest things the gateway did, newest first. Older entries are in the container\'s log: journalctl -u vpngw-net.'] },
   { id: 'alerts', title: 'Alerts', text: [
-    'Sends you a message when a leak is caught, all VPNs are down, the VPN switches, or a new device is waiting for approval. Choose which of them for each alert. After you save one, use Send test to see if it arrives.',
+    'Sends you a message when a leak is caught, all VPNs are down, the VPN switches, a new device is waiting for approval, or a new version is out. Choose which of them for each alert. After you save one, use Send test to see if it arrives.',
     'You get one message for each event, not one for every check or try. The leak tests interrupt the VPN on purpose, so only the leaks they find are sent.',
     'A service on the internet is only reached through the VPN. What happens while no VPN works is sent once one does, for up to three days.',
     'To hear about an outage while it lasts, use a service at home, such as your own ntfy, Gotify or Home Assistant. It is reached directly on your network. If you enter it by name, add its local IP address.',
@@ -133,9 +134,11 @@ export const help: HelpTopic[] = [
     'Each problem says what it affects and how to fix it. Commands are only shown here. Nothing is run for you, and nothing on the Proxmox host is ever changed.',
     'Replace CTID with the number of this container.'] },
   { id: 'system/updates', title: 'Updates', text: [
-    'Looks for a newer version on GitHub, through the VPN, when you open the page. Nothing is installed until you press Install.',
+    'Looks for a newer version on GitHub, through the VPN, once a day and when you open the page. Unless you choose automatic updates, nothing is installed until you press Install.',
+    'Automatic updates wait for the quietest hour, or a time you set. Each version is tried once. If it doesn\'t work, the old one is put back and the gateway waits for a newer one.',
+    'To get a message about new versions, turn that on for one of your alerts.',
     'The download is checked against its checksum. If the new version doesn\'t start, the old one is put back.',
-    'In the container, the command update does the same. update --branch=dev switches to the development version, and update --branch=main back to releases.'] },
+    'In the container, the command update does the same. update --branch=dev switches to the development version, and update --branch=main back to releases. update --to installs one particular version, also an older one.'] },
   { id: 'system/backup', title: 'Backups', text: [
     'After each change, the gateway keeps a backup of the settings. Changes within 10 seconds of each other share one. Rolling back shows what will change first, and can be undone the same way.',
     'Backups are only on this gateway, with the keys, passwords and tokens in them encrypted. For a new container, or in case this one is lost, export a file.',

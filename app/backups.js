@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path');
 const LISTS = [['profiles', 'VPN'], ['clients', 'Client'], ['logins', 'Saved login'], ['speedSources', 'Speed test provider'], ['alerts', 'Alert']];
 const NAMES = { forwards: 'Forwarded ports', lanNets: 'Local networks', dns: 'DNS server', bootstrapDns: 'DNS servers for VPN addresses', homeIp: 'Home public IP', autoApprove: 'Automatic approval', socks: 'SOCKS5 proxy', order: 'How the VPN is chosen', spare: 'Hot spare',
-  speed: 'Speed tests', leakEvery: 'Leak checks', leakWatch: 'Leak watch', failback: 'Going back up the list', stats: 'What statistics keep', timezone: 'Time zone', signOn: 'Single sign-on' };
+  speed: 'Speed tests', leakEvery: 'Leak checks', leakWatch: 'Leak watch', failback: 'Going back up the list', stats: 'What statistics keep', timezone: 'Time zone', updates: 'Updates', signOn: 'Single sign-on' };
 // Not settings, or not something to go back to. enabled is the switch for all VPNs: undoing a change never opens or closes every tunnel.
 const SKIP = ['managers', 'webOut', 'enabled'], NOTED = { profiles: ['changed'], clients: ['lastMac'] };
 

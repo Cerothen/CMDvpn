@@ -7,5 +7,12 @@ fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ profiles: [['a', 
   alerts: [['p', 'My phone', 'ntfy', ['leak', 'down', 'device'], { server: 'http://192.168.70.9:8090', topic: 'gateway' }], ['d', 'Home server channel', 'discord', ['leak', 'down', 'switch', 'device'], { webhook: 'https://discord.com/api/webhooks/123456/made-up' }]].map(([id, name, kind, events, f]) => ({ id, name, kind, events, enabled: true, data: JSON.stringify(f) })) }));
 const w = () => fs.writeFileSync(path.join(d, 'stats.json'), JSON.stringify([{ ip: '192.168.70.90', user: 'laptop-91bc', active: 3, total: 41, up: 1800000, down: 96000000, last: Date.now() }])); w(); setInterval(w, 3000);
 require('./demo-stats')(d);
-const ps = U.start(d, 8123, { MOCK_SECOND: '300' }); process.on('exit', () => ps.forEach(p => p.kill()));
+// Stands in for the updater: finds a made-up release, and installs nothing.
+const upd = path.join(d, 'upd'), ask = path.join(upd, 'ask/request'); fs.mkdirSync(path.dirname(ask), { recursive: true });
+setInterval(() => {
+  let a; try { a = fs.readFileSync(ask, 'utf8'); } catch { return; } fs.rmSync(ask); const [step, ...o] = a.split(' '), t = Date.now(), list = [['2027.02.03.0900', true, 'New\n- Something that is still being tried'], ['2027.01.02.0900', false, 'New\n- Something useful\n\nFixed\n- Something annoying'], ['2026.12.27.1741', false, 'The first release']];
+  const recent = list.map(([version, prerelease, notes]) => ({ version, prerelease, notes })), found = { ...recent[o.includes('pre') ? 0 : 1], newer: true };
+  fs.writeFileSync(path.join(upd, 'status.tmp'), JSON.stringify({ step, started: t, at: t, running: false, found, recent, lines: [], ...(step === 'install' ? { error: 'This is a demo' } : {}) })); fs.renameSync(path.join(upd, 'status.tmp'), path.join(upd, 'status.json'));
+}, 200);
+const ps = U.start(d, 8123, { MOCK_SECOND: '300' }); process.on('exit', () => ps.forEach(p => p.kill())); for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit());
 if (process.env.PLAIN) require('http').createServer((q, s) => { const r = require('https').request({ host: '127.0.0.1', port: 8123, path: q.url, method: q.method, headers: q.headers, rejectUnauthorized: false }, x => { const h = { ...x.headers }; if (h['set-cookie']) h['set-cookie'] = h['set-cookie'].map(v => v.replace(' Secure;', '')); s.writeHead(x.statusCode, h); x.pipe(s); }); r.on('error', () => s.destroy()); q.pipe(r); }).listen(Number(process.env.PLAIN), '127.0.0.1');

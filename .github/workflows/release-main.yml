@@ -9,6 +9,7 @@ on:
 permissions:
   contents: write
   packages: write
+  security-events: write # CodeQL
 
 concurrency:
   group: release-main

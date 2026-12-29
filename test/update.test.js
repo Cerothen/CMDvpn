@@ -57,6 +57,25 @@ test('Update: the old version comes back if the new one does not start', async t
   A.deepEqual(fs.readdirSync(s.root).sort(), ['app', 'setup.sh']);
 });
 
+test('Update: an automatic one is undone if no VPN connects, unless there was none before', async t => {
+  const s = await setup(t), upd = path.join(s.root, '../upd'), ran = []; process.env.VPNGW_UPDATE = upd; fs.mkdirSync(path.join(upd, 'ask'), { recursive: true }); const { serve } = require('../app/updater'), state = () => JSON.parse(fs.readFileSync(path.join(upd, 'status.json')));
+  const go = async (say, up) => { fs.writeFileSync(path.join(upd, 'ask/request'), say); await serve({ ...s.opt, from: { repo: 'x/y', branch: 'main' }, apply: (r, offline) => ran.push(offline), vpn: { up, wait: 30, step: 5 } }); return state(); }; let n = 0;
+  let r = await go('install pre auto', async () => !n++); A.match(r.error, /is back in place: no VPN connected/); A.ok(r.auto && r.found.version === '2026.12.27.1430'); A.deepEqual(ran, [false, true]); A.equal(s.read('app/version.js'), 'old');
+  await A.rejects(go('install pre to=v1', async () => true), /Not a valid request/); r = await go('check pre', async () => true); A.deepEqual(r.recent.map(x => x.version), ['2026.12.27.1430', '2026.12.01.0900']); A.ok(!r.installed);
+  r = await go('install pre auto', async () => false); A.ok(r.installed && !r.error, 'there was no VPN before either'); A.match(s.read('app/version.js'), /1430/);
+});
+
+test('Update: a package is replaced by a package, and the one before is kept to go back to', async t => {
+  const s = await setup(t), keep = path.join(s.root, '../keep'), ran = [], out = path.join(s.root, '../dist'); fs.writeFileSync(path.join(s.root, 'package'), 'deb\n');
+  fs.writeFileSync(path.join(out, 'cmdvpn.deb'), 'a package'); fs.appendFileSync(path.join(out, 'SHA256SUMS'), `${require('crypto').createHash('sha256').update('a package').digest('hex')}  cmdvpn.deb\n`);
+  const list = JSON.parse(await (await fetch(s.opt.api)).text()); for (const r of list) r.assets.push({ name: 'cmdvpn.deb', browser_download_url: r.assets[0].browser_download_url.replace(/[^/]*$/, 'cmdvpn.deb') });
+  const go = (o, pack = {}) => update({ ...s.opt, pre: true, found: { ...o, releases: list, rel: list[0], version: '2026.12.27.1430', newer: true }, pack: { keep, look() {}, put: (kind, f) => ran.push(`${kind} ${path.relative(keep, f)}`), ...pack } });
+  await A.rejects(update({ ...s.opt, branch: 'dev' }), /only packages of releases/);
+  await A.rejects(go({}, { look() { if (ran.length === 1) throw new Error('no start'); } }), /2026\.12\.01\.0900 is back in place: no start/); A.deepEqual(ran, ['deb next/cmdvpn.deb', 'deb installed/cmdvpn.deb']); A.equal(fs.readFileSync(path.join(keep, 'installed/version'), 'utf8'), '2026.12.01.0900');
+  ran.length = 0; A.equal(await go({}), true); A.deepEqual(ran, ['deb next/cmdvpn.deb']); A.equal(fs.readFileSync(path.join(keep, 'installed/version'), 'utf8'), '2026.12.27.1430'); A.equal(s.read('app/version.js'), 'old', 'only the package changes files');
+  fs.appendFileSync(path.join(out, 'cmdvpn.deb'), 'x'); ran.length = 0; fs.rmSync(keep, { recursive: true }); await A.rejects(go({}), /does not match/); A.deepEqual(ran, []);
+});
+
 test('Update: a branch other than main installs its newest commit, and is remembered', async t => {
   const s = await setup(t), ran = [], dir = path.join(s.root, '../code'), git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a]).toString().trim();
   execFileSync('git', ['init', '-q', dir]); fs.mkdirSync(path.join(dir, 'app')); fs.writeFileSync(path.join(dir, 'app/version.js'), "module.exports = 'dev';"); fs.writeFileSync(path.join(dir, 'setup.sh'), 'from the branch');

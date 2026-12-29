@@ -61,6 +61,10 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+      - name: Known flaws in the libraries
+        if: hashFiles('web/package-lock.json') != ''
+        working-directory: web
+        run: npm audit --audit-level=high
       - name: Built files are up to date
         # The gateway has no npm, so the built page is committed. It must match its source.
         run: |
@@ -69,11 +73,31 @@ jobs:
             echo "::error::app/ui does not match web/. Run: cd web && npm ci && npm run build, then commit app/ui"
             exit 1
           fi
+      - name: Every page in a real browser, large and phone-sized
+        working-directory: test/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps --only-shell chromium
+          npx playwright test --trace on-first-retry
+      - name: Keep what the browser showed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-tests
+          path: test/ui/playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
 
   real:
-    name: Real firewall and tunnels
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: Real firewall and tunnels (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x86-64, runner: ubuntu-latest }
+          - { name: ARM, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Leak tests on real gateways, side by side
@@ -82,3 +106,97 @@ jobs:
           # Ubuntu's own profile for wg keeps it from reading its settings outside /etc/wireguard, in privileged containers too.
           if [ -f /etc/apparmor.d/wg ]; then sudo apparmor_parser -R /etc/apparmor.d/wg; fi
           sudo bash test/real/run.sh
+
+  packages:
+    name: Package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: deb, name: Debian }
+          - { kind: rpm, name: Fedora }
+          - { kind: arch, name: Arch }
+          - { kind: apk, name: Alpine }
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, use, restart, update and remove it on its own distribution
+        run: |
+          sudo modprobe wireguard
+          if [ -f /etc/apparmor.d/wg ]; then sudo apparmor_parser -R /etc/apparmor.d/wg; fi
+          sudo PACKAGE=${{ matrix.kind }} bash test/real/run.sh
+
+  # Windows and macOS run the gateway as a virtual machine. This job makes its disk and starts it; the two below install it with the
+  # scripts that people use.
+  vm:
+    name: Virtual machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the disk
+        run: |
+          bash build.sh
+          bash packaging/build.sh
+          bash vm/build.sh
+          ls -l dist
+      - name: Start it in QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf mtools >/dev/null
+          sudo bash vm/test.sh dist/cmdvpn-vm-amd64.qcow2
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vm-vhdx
+          path: dist/cmdvpn-vm-amd64.vhdx.zip
+          retention-days: 1
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vm-qcow2
+          path: dist/cmdvpn-vm-amd64.qcow2
+          retention-days: 1
+          compression-level: 0
+
+  windows:
+    name: Windows (Hyper-V)
+    needs: vm
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: vm-vhdx
+      - name: Install it with windows.ps1, on a network inside this machine
+        shell: powershell
+        run: |
+          New-VMSwitch -Name test -SwitchType Internal | Out-Null
+          New-NetIPAddress -InterfaceAlias 'vEthernet (test)' -IPAddress 192.168.50.1 -PrefixLength 24 | Out-Null
+          powershell -ExecutionPolicy Bypass -File vm/windows.ps1 -Yes -Disk cmdvpn-vm-amd64.vhdx.zip -Switch test -Ip 192.168.50.60/24 -Router 192.168.50.1 -WebPassword real-test-password
+          if ($LASTEXITCODE) { exit 1 }
+          for ($i = 0; $i -lt 90; $i++) {
+            curl.exe -fsk -m 3 -o NUL https://192.168.50.60/
+            if (-not $LASTEXITCODE) { "The page is up after about $($i * 4) s"; Get-VM; exit 0 }
+            Start-Sleep 4
+          }
+          Get-VM | Format-List *; exit 1
+
+  macos:
+    name: macOS (QEMU)
+    needs: vm
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: vm-qcow2
+      - name: Install it with macos.sh, and remove it
+        # GitHub's Macs are virtual machines themselves, so this is slow and uses QEMU's own network instead of the Mac's.
+        env: { YES: 1, WAIT: 1200, ACCEL: "tcg,thread=multi", CPU: max, NETDEV: "user,id=lan,hostfwd=tcp:127.0.0.1:8443-:443", CHECK: "127.0.0.1:8443", IP: 10.0.2.15/24, ROUTER: 10.0.2.2, WEB_PASSWORD: real-test-password, DISK: cmdvpn-vm-amd64.qcow2 }
+        run: |
+          bash vm/macos.sh || { sudo tail -n 40 /opt/cmdvpn/error.log /opt/cmdvpn/console.log; exit 1; }
+          bash vm/macos.sh --remove
+          [ ! -e /opt/cmdvpn ]

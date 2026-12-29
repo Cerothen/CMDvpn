@@ -2,7 +2,7 @@
 // Where alerts can go, and how each service is written as an Apprise URL. No side effects: alert.py does the sending.
 // Every kind is a form: its fields, and url() that turns them into what Apprise takes. "custom" takes any Apprise URL as it is.
 const net = require('net'), L = require('./lib');
-const EVENTS = ['leak', 'down', 'switch', 'device'];
+const EVENTS = ['leak', 'down', 'switch', 'device', 'update'];
 const enc = v => encodeURIComponent(v), bad = (field, m) => Object.assign(new Error(m), { field });
 // Fields. type: text, secret (never sent back to the page), choice, number or yes. need: what to say if it is empty.
 const text = (key, label, o = {}) => ({ key, label, type: 'text', ...o }), secret = (key, label, o = {}) => ({ key, label, type: 'secret', ...o });

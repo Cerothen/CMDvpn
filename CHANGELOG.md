@@ -19,8 +19,14 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - Several VPNs can be selected in the list and deleted at once. If the one in use is among them, the gateway switches to another only once.
 - **System > Backups** keeps the settings after each change, for the newest 30 changes, and can roll back to any of them. It shows what would change first, and a rollback can be undone.
 - **Alerts** sends a message when a leak is caught, all VPNs are down, the VPN switches or a new device is waiting for approval. It has forms for 15 services, such as ntfy, Discord, Telegram, email and Home Assistant, and takes any other Apprise URL. Services on the internet are only reached through the VPN, and those at home directly.
+- Automatic updates under **System > Updates**: check only, or also install in the quietest hour or at a time you choose. If no VPN connects afterwards, the old version is put back. A new alert tells about new versions and automatic updates.
+- **System > Updates** lists the newest releases with their notes.
+- The Docker image also runs on 64-bit ARM.
+- Packages for Debian, Ubuntu, Fedora, Arch and Alpine, for a machine of its own. `cmdvpn-setup` then checks the machine and sets it up.
+- Windows and macOS: a small virtual machine, with installers for Hyper-V and for Macs.
 
 ### Improved
+- **Include pre-releases** is now one of the settings, so backups include it. If you had it on, turn it on again.
 - The client window says that an IP address or a MAC address is enough, and that a device must match both if you enter both.
 
 ### Fixed
