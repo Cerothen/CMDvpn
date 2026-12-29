@@ -1,0 +1,55 @@
+# The packages for Debian, Fedora, Arch and Alpine, built by packaging/build.sh with nfpm (https://nfpm.goreleaser.com).
+# They only hold scripts, so one package of each kind fits every processor. Installing one changes nothing about the machine's
+# network: that takes cmdvpn-setup.
+name: cmdvpn
+arch: all
+platform: linux
+version: @VERSION@
+version_schema: none
+release: "1"
+maintainer: Cerothen <Cerothen@users.noreply.github.com>
+vendor: CMDvpn
+homepage: https://github.com/Cerothen/CMDvpn
+license: Apache-2.0
+section: net
+description: |-
+  VPN gateway for a home network, with a web page
+  Sends chosen devices' internet traffic through WireGuard or OpenVPN, and blocks it whenever the VPN is down.
+  The machine does nothing else. After installing, run cmdvpn-setup.
+contents:
+  - { src: @STAGE@/app, dst: /opt/vpngw/app, type: tree }
+  - { src: @STAGE@/apprise, dst: /opt/vpngw-apprise, type: tree }
+  - { src: @STAGE@/setup.sh, dst: /opt/vpngw/setup.sh, file_info: { mode: 0644 } }
+  - { src: @STAGE@/LICENSE, dst: /usr/share/doc/cmdvpn/LICENSE, file_info: { mode: 0644 } }
+  - { src: @STAGE@/NOTICE, dst: /usr/share/doc/cmdvpn/NOTICE, file_info: { mode: 0644 } }
+  - { src: packaging/cmdvpn-setup, dst: /usr/bin/cmdvpn-setup, file_info: { mode: 0755 } }
+  - { src: packaging/scripts.sh, dst: /opt/vpngw/scripts.sh, file_info: { mode: 0644 } }
+  - { src: @STAGE@/kind-deb, dst: /opt/vpngw/package, packager: deb, file_info: { mode: 0644 } }
+  - { src: @STAGE@/kind-rpm, dst: /opt/vpngw/package, packager: rpm, file_info: { mode: 0644 } }
+  - { src: @STAGE@/kind-arch, dst: /opt/vpngw/package, packager: archlinux, file_info: { mode: 0644 } }
+  - { src: @STAGE@/kind-apk, dst: /opt/vpngw/package, packager: apk, file_info: { mode: 0644 } }
+  - { src: docker/start.sh, dst: /opt/vpngw/start.sh, packager: apk, file_info: { mode: 0644 } }
+  - { src: packaging/openrc.sh, dst: /opt/vpngw/openrc.sh, packager: apk, file_info: { mode: 0644 } }
+scripts:
+  postinstall: packaging/installed.sh
+  preremove: packaging/removing.sh
+overrides:
+  deb:
+    depends: [nodejs (>= 20), nftables, wireguard-tools, openvpn, iproute2, procps, kmod, util-linux, openssl, ca-certificates, curl, tcpdump, iperf3, python3, python3-requests, python3-requests-oauthlib, python3-yaml, python3-markdown, python3-click, python3-certifi, python3-cryptography, python3-paho-mqtt]
+  rpm:
+    depends: [nodejs >= 20, nftables, wireguard-tools, openvpn, iproute, procps-ng, kmod, util-linux, shadow-utils, openssl, ca-certificates, curl, tcpdump, iperf3, python3, python3-requests, python3-requests-oauthlib, python3-pyyaml, python3-markdown, python3-click, python3-certifi, python3-cryptography, python3-paho-mqtt]
+  archlinux:
+    depends: [nodejs, nftables, wireguard-tools, openvpn, iproute2, procps-ng, kmod, util-linux, openssl, ca-certificates, curl, tcpdump, iperf3, python, python-requests, python-requests-oauthlib, python-yaml, python-markdown, python-click, python-certifi, python-cryptography, python-paho-mqtt]
+  apk:
+    depends: [bash, nodejs, nftables, wireguard-tools, openvpn, iproute2, procps-ng, kmod, util-linux, shadow, coreutils, openssl, ca-certificates, curl, tcpdump, iperf3, python3, py3-requests, py3-requests-oauthlib, py3-yaml, py3-markdown, py3-click, py3-certifi, py3-cryptography, py3-paho-mqtt]
+archlinux:
+  packager: Cerothen <Cerothen@users.noreply.github.com>
+  scripts:
+    postupgrade: packaging/installed.sh
+apk:
+  scripts:
+    postupgrade: packaging/installed.sh
+rpm:
+  summary: VPN gateway for a home network, with a web page
+  group: Applications/Internet
+  compression: zstd

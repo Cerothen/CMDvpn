@@ -12,7 +12,7 @@
 // server, the web sites and DNS servers record who asked, and the device records which address the world saw.
 // Usage, inside the image with --pid=host: node world.js SCENARIO
 const fs = require('fs'), path = require('path'), { execFile, spawn } = require('child_process');
-const name = process.argv[2], T = '/tmp/world', CI = __dirname, HOME = '203.0.113.77', GW = '192.168.50.60', PASSWORD = 'real-test-password';
+const name = process.argv[2], T = '/tmp/world', CI = __dirname, HOME = '203.0.113.77', GW = '192.168.50.60', NIC = name === 'package' ? 'enp5s0' : 'eth0', PASSWORD = 'real-test-password';
 const EXIT = n => `203.0.113.${10 + n}`, sleep = ms => new Promise(r => setTimeout(r, ms));
 fs.mkdirSync(T, { recursive: true }); process.chdir(T);
 const sh = (cmd, input) => new Promise((ok, no) => { const p = execFile('bash', ['-c', `set -e\n${cmd}`], { maxBuffer: 3e7, timeout: 120000 }, (e, out, err) => e ? no(new Error(`${cmd.trim().split('\n')[0].slice(0, 200)}: ${(err || e.message).trim().slice(-800)}`)) : ok(out)); p.stdin.end(input); });
@@ -100,14 +100,15 @@ function find() { // the gateway container's first process, seen from outside
 const inside = (cmd, input) => sh(`nsenter -t ${pid} -m -u -i -n -p -C -- bash -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, input);
 async function plug(old) { // connects its network card the moment it exists. Docker gives it an address at once too, Proxmox leaves that to lan.sh
   for (const end = Date.now() + 60000; !(pid = find()) || pid === old; await sleep(5)) if (Date.now() > end) throw new Error('The gateway did not start');
-  await sh(`ip link del gwlan 2>/dev/null || true; ip link add gwlan type veth peer name eth0 netns ${pid}; ip link set gwlan master lan up
+  await sh(`ip link del gwlan 2>/dev/null || true; ip link add gwlan type veth peer name ${NIC} netns ${pid}; ip link set gwlan master lan up
     ${name === 'docker' ? `nsenter -t ${pid} -n bash -c 'ip link set lo up; ip addr add ${GW}/24 dev eth0; ip link set eth0 up; ip route add default via 192.168.50.1'` : ''}`);
 }
-const booted = () => until('the gateway to boot', async () => /^(running|degraded)/.test(await inside('systemctl is-system-running || true')));
+const booted = () => until('the gateway to boot', async () => /^(running|degraded)/.test(await inside('if [ -d /run/systemd/system ]; then systemctl is-system-running; else rc-status -r | sed s/default/running/; fi || true')));
 const signIn = what => until(what, async () => !(await call('login', { password: PASSWORD })).error);
 async function install() {
   await plug(0); if (name === 'docker') return signIn('the web page'); // compose.yaml sets the password
   await booted();
+  if (name === 'package') { await inside(`WEB_PASSWORD=${PASSWORD} cmdvpn-setup --yes >/tmp/setup.log 2>&1 || { tail -20 /tmp/setup.log >&2; exit 1; }`); return signIn('the web page'); }
   await inside('cd /opt/vpngw && cp -a app copy && rm -rf app && mv copy app'); // an update renames this folder, which Docker refuses for one that is part of the image
   await inside('bash /opt/vpngw/setup.sh --offline >/tmp/setup.log 2>&1 || { tail -5 /tmp/setup.log >&2; exit 1; }');
   await inside('vpngw-password; systemctl start vpngw-web', PASSWORD + '\n'); await signIn('the web page');
@@ -149,7 +150,8 @@ async function noLeaks() {
 const caught = async () => { const s = await must('status'); check('Gateway: its backup block had nothing to catch', s.leaked === 0, [`${s.leaked} packets`, ...s.events.filter(e => /backup block stopped/i.test(e.m)).map(e => e.m)]); };
 
 // ---- scenarios
-const offer = (...l) => fs.writeFileSync(`${CI}/dist/releases.json`, JSON.stringify(l.map(([dir, v]) => ({ tag_name: `v${v}`, draft: false, prerelease: false, body: 'Notes', assets: ['cmdvpn.tar.gz', 'SHA256SUMS'].map(n => ({ name: n, browser_download_url: `https://api.github.com/dist/${dir}/${n}` })) }))));
+const offer = (...l) => fs.writeFileSync(`${CI}/dist/releases.json`, JSON.stringify(l.map(([dir, v]) => ({ tag_name: `v${v}`, draft: false, prerelease: false, body: 'Notes', assets: fs.readdirSync(`${CI}/dist/${dir}`).map(n => ({ name: n, browser_download_url: `https://api.github.com/dist/${dir}/${n}` })) }))));
+const updated = (what, f, s = 240) => until(what, async () => { let u = await call('updates'); if (u.error === 'Sign in first') { await call('login', { password: PASSWORD }); u = await call('updates'); } return !u.running && f(u) && u; }, s);
 const scenarios = {
   async wireguard() {
     await start(await wireguard(1, { host: 'vpn1.test' }), await wireguard(2)); await on(1); await working('WireGuard', 1);
@@ -231,11 +233,20 @@ const scenarios = {
     await must('disconnect'); await settled('the VPN to stop', s => s.state === 'stopped' && !s.busy); check('Hot spare: gone with the VPN', !/vpn[012x]/.test(await inside('ip -br link'))); await cut('VPN switched off'); await caught();
   },
   async update() {
-    const done = (what, f) => until(what, async () => { let u = await call('updates'); if (u.error === 'Sign in first') { await call('login', { password: PASSWORD }); u = await call('updates'); } return !u.running && f(u) && u; }, 240);
-    offer(['good', '2099.01.01.0000']); await start(await wireguard(1)); await on(1); await working('Before', 1);
+    const done = updated; offer(['good', '2099.01.01.0000']); await start(await wireguard(1)); await on(1); await working('Before', 1);
     await must('updateCheck'); let u = await done('the new version to be found', x => x.found); check('Update: found through the VPN', u.found.version === '2099.01.01.0000' && u.found.newer, u);
     await must('updateInstall'); u = await done('the update', x => x.installed || x.error); check('Update: installed from the web page', u.version === '2099.01.01.0000' && !u.error, u); await on(1); await working('Updated', 1);
     offer(['broken', '2099.01.02.0000'], ['good', '2099.01.01.0000']); await must('updateInstall'); u = await done('the broken update', x => x.step === 'install' && x.error); check('Update: a version that won\'t start is undone', u.version === '2099.01.01.0000' && /back in place/.test(u.error), u); await on(1); await working('Undone', 1); await caught();
+  },
+  // The same, but by itself: nobody is there to see that the new version connects, so it's undone if no VPN does.
+  async auto() {
+    offer(['good', '2099.01.01.0000']); await start(await wireguard(1)); await on(1); await working('Before', 1);
+    await must('settings', { ...(await must('status')).settings, updates: { mode: 'auto', pre: false, every: 24, at: (await inside('date +%H:%M')).trim() } });
+    let u = await updated('the new version to be found and installed without being asked', x => x.version === '2099.01.01.0000' && x.installed, 400); check('Automatic update: installed by itself', !u.error, u); await on(1); await working('Updated', 1);
+    await settled('the page to tell about it', x => x.events.some(e => /was installed automatically/.test(e.m)), 60);
+    offer(['mute', '2099.01.02.0000']); await must('updateCheck'); u = await updated('the version without a VPN to be undone', x => x.step === 'install' && x.error, 400);
+    check('Automatic update: undone when no VPN connects', u.version === '2099.01.01.0000' && /back in place: no VPN/.test(u.error), u); await on(1); await working('Undone', 1);
+    await settled('the page to tell about it', x => x.events.some(e => /The automatic update failed/.test(e.m)), 60); check('Automatic update: the page told about both', true); check('Automatic update: not tried again', (await call('updates')).failed === '2099.01.02.0000'); await caught();
   },
   // The Docker image, with exactly the rights in compose.yaml.
   async docker() {
@@ -247,6 +258,20 @@ const scenarios = {
     for (const signal of ['KILL', 'TERM']) { const old = pid; await sh(`kill -${signal} ${pid}`); await plug(old); await signIn('sign-in after the restart'); await on(1); await working(`Restarted after ${signal}`, 1); }
     offer(['good', '2099.01.01.0000']); await must('updateCheck'); const u = await until('the new version to be found', async () => { const x = await call('updates'); return !x.running && x.found && x; });
     check('Docker: a new version is found, and installing it is left to Docker', u.docker && u.found.newer && /image/.test((await call('updateInstall')).error), u); await caught();
+  },
+  // A package on its own distribution, as cmdvpn-setup sets it up, on a machine whose network port isn't called eth0.
+  async package() {
+    const kind = (await inside('cat /opt/vpngw/package')).trim(), apk = kind === 'apk', restart = s => inside(apk ? 'rc-service cmdvpn restart' : `systemctl restart ${s}`);
+    offer(['good', '2099.01.01.0000'], ['current', '0000.00.00.0000']); await start(await wireguard(1), await openvpn(2)); await on(1); await working('WireGuard', 1); await use(1); await working('OpenVPN', 2); await use(0);
+    const wrong = (await must('system')).checks.filter(c => c.status !== 'ok'); check('System page: nothing wrong', !wrong.length, wrong);
+    await builtIn('current', 'drop', 'switching', 'none'); await on(1);
+    await inside('pkill -KILL -u vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1); await restart('vpngw-lockdown vpngw-net vpngw-socks'); await on(1); await working('Services restarted', 1);
+    for (const hard of [true, false]) { const old = pid; if (hard) await sh(`kill -KILL ${pid}`); else await inside('reboot').catch(() => {}); await plug(old); await booted(); await signIn('sign-in after the restart'); await on(1); await working(`After ${hard ? 'a power cut' : 'a restart'}`, 1); }
+    await must('updateCheck'); await updated('the new version to be found', x => x.found && x.found.newer); await must('updateInstall'); let u = await updated('the update', x => x.step === 'install' && (x.installed || x.error)); check('Update: installed as a package', u.version === '2099.01.01.0000' && !u.error, u);
+    const has = () => inside({ deb: "dpkg-query -W -f '${Version}' cmdvpn", rpm: "rpm -q --qf '%{VERSION}' cmdvpn", arch: 'pacman -Q cmdvpn', apk: 'apk list -I cmdvpn' }[kind]); check('Update: the system knows', /2099\.01\.01\.0000/.test(await has()), await has()); await on(1); await working('Updated', 1);
+    offer(['broken', '2099.01.02.0000'], ['good', '2099.01.01.0000']); await must('updateInstall'); u = await updated('the broken update', x => x.step === 'install' && x.error); check('Update: a version that won\'t start is undone', u.version === '2099.01.01.0000' && /back in place/.test(u.error), u); check('Update: the system knows that too', /2099\.01\.01\.0000/.test(await has()), await has()); await on(1); await working('Undone', 1); await caught();
+    const gone = { deb: 'apt-get remove -y -q cmdvpn', rpm: 'rpm -e cmdvpn', arch: 'pacman -R --noconfirm cmdvpn', apk: 'apk del --no-network cmdvpn' }[kind]; await inside(`${gone} >/dev/null 2>&1`); await cut('Package removed, not restarted yet');
+    const left = (await inside('find /opt/vpngw /opt/vpngw-apprise /etc/cmdvpn.conf /etc/systemd/system/vpngw-*.service /etc/systemd/system/vpngw-*.path /etc/init.d/cmdvpn* /usr/local/sbin/vpngw-* 2>/dev/null || true')).trim(); check('Removed: only the settings are left', !left && /config\.json/.test(await inside('ls /etc/vpngw')), left);
   },
   // Alerts: directly to a server at home, also while every VPN is down, and to the internet only through a VPN.
   async alerts() {
@@ -275,7 +300,7 @@ const scenarios = {
 (async () => {
   const t = Date.now(); let failed = '';
   try { await build(); await install(); await scenarios[name](); if (name !== 'alarm') await noLeaks(); } catch (e) { bad++; failed = e.message; console.log(`✖ ${e.message}`); }
-  if (bad) console.log(await inside('journalctl -b --no-pager -o short-monotonic -u "vpngw-*" -n 60; nft list ruleset | tail -90; ip -4 addr; ip route').catch(e => e.message));
+  if (bad) console.log(await inside('cat /tmp/setup.log 2>/dev/null; if [ -d /run/systemd/system ]; then journalctl -b --no-pager -o short-monotonic -u "vpngw-*" -n 60; else tail -n 60 /var/log/messages; rc-status -a; fi; nft list ruleset | tail -90; ip -4 addr; ip route').catch(e => e.message));
   console.log(`${bad ? 'FAILED' : 'passed'}: ${name}, ${checks.length} checks in ${Math.round((Date.now() - t) / 1000)} s`); for (const k of kids.values()) k.kill('SIGKILL'); process.exit(bad ? 1 : 0);
 })();
 module.exports = { scenarios };

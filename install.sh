@@ -494,7 +494,7 @@ main() {
     host) [ "${1:-}" != --update ] || ! [[ "${2:-}" =~ ^[1-9][0-9]+$ ]] || CT=$2; get_files "$@"; on_host "$@";;
     lxc) get_files "$@"; in_container "$@";;
     *docker*|*podman*) die "this is $place. In Docker, use compose.yaml instead. See README.md";;
-    *) die "this is $place. The gateway installs on a Proxmox host, or in an LXC container on one";;
+    *) die "this is $place. The gateway installs on a Proxmox host, or in an LXC container on one. For other machines there are packages, see https://github.com/Cerothen/CMDvpn#install";;
   esac
 }
 # The whole file is read before anything runs, so a download that is cut off does nothing. Tests load it without running it.

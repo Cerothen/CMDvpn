@@ -124,7 +124,9 @@ const TEST = { net: '100.127.255.252/30', gw: '100.127.255.253', ip: '100.127.25
 // "ct direction reply" (not "established") matters: a proxy connection opened through the
 // VPN stays "established" when the tunnel drops and would otherwise leave by the LAN port.
 // The "guard" chain is a second, independent block that also counts anything it catches.
-function firewall({ lan = 'eth0', ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, alertTo = [], test = false, probe = false, spare = false }) {
+// The network port to the home network. Always eth0 in Proxmox and Docker. On a machine of its own, cmdvpn-setup finds it out.
+const LAN = /^[A-Za-z0-9_.-]{1,15}$/.test(process.env.VPNGW_LAN || '') ? process.env.VPNGW_LAN : 'eth0';
+function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, alertTo = [], test = false, probe = false, spare = false }) {
   // While rules are being replaced, Linux can look something up in a { } set that isn't filled yet. So a single value goes without one.
   const braces = a => `{ ${a.join(', ')} }`, set = a => a.length === 1 ? a[0] : braces(a), L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
@@ -226,4 +228,4 @@ function firewallHoles(j) {
 // The rules without what changes by itself, to notice if something else changed them.
 const rulesPrint = j => JSON.stringify(j.nftables.filter(o => o.chain || o.rule || o.set).map(o => { const [k, { handle, ...v }] = Object.entries(o)[0]; if (k === 'set') delete v.elem; return [k, v]; }));
 
-module.exports = { firewallHoles, rulesPrint, TEST, judge, parseCidr, within, inNet, isPublic, hostOk, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };
+module.exports = { LAN, firewallHoles, rulesPrint, TEST, judge, parseCidr, within, inNet, isPublic, hostOk, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };

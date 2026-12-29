@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Turns this machine into a VPN gateway, after the CMDvpn package is installed. Checks everything first, and changes nothing until you agree.
+# It can be run again, for example after the network port got another name.
+# Usage: cmdvpn-setup [--check] [--yes]
+#   --check   only check
+#   --yes     don't ask. LAN=enp1s0 names the network port, and WEB_PASSWORD=... sets the web page's password
+set -euo pipefail
+export LC_ALL=C.UTF-8 PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
+HERE=/opt/vpngw CHECK="" YES=""
+for a in "$@"; do case $a in
+  --check) CHECK=1 ;; --yes) YES=1 ;;
+  *) sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; [ "$a" = --help ] && exit 0; exit 2 ;;
+esac; done
+if [ -t 1 ]; then R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' N=$'\e[0m'; else R="" G="" Y="" N=""; fi
+ok() { echo " ${G}✓${N} $*"; }
+warn() { echo " ${Y}!${N} $*"; }
+bad() { echo " ${R}✗${N} $1"; [ -z "${2:-}" ] || echo "     $2"; BAD=1; }
+die() { echo "${R}Error:${N} $*" >&2; exit 1; }
+yes() { [ -z "$YES" ] || return 0; [ -t 0 ] || die "there is no terminal to ask on. Add --yes"; read -rp "$1 [y/N]: " v; [[ "$v" = [yY]* ]]; }
+BAD=""
+[ "$(id -u)" = 0 ] || die "run this as root"
+[ ! -e /etc/pve ] || die "this is a Proxmox host. Use install.sh there, which makes a container for the gateway"
+
+if [ -d /run/systemd/system ]; then INIT=systemd; elif command -v rc-service >/dev/null; then INIT=openrc; else die "this needs a machine started by systemd or OpenRC"; fi
+enabled() { if [ $INIT = systemd ]; then systemctl is-enabled -q "$1" 2>/dev/null || systemctl is-active -q "$1" 2>/dev/null; else grep -qw -- "$1" <<<"$(rc-update -a show 2>/dev/null)" || rc-service -q "$1" status >/dev/null 2>&1; fi; }
+off() { if [ $INIT = systemd ]; then systemctl disable -q --now "$1"; else rc-service "$1" stop || true; rc-update -qa del "$1"; fi; }
+
+echo "Checking this machine"
+# ---- the network. A gateway that is set up already has its way to the router in a table of its own.
+if [ -z "${LAN:-}" ]; then LAN=$( (ip -4 -o route show default; ip -4 -o route show default table 5162 2>/dev/null || true) | sed -n 's/.* dev \([^ ]*\).*/\1/p' | grep -vE '^vpn[0-9x]$' | sort -u || true); fi
+if [ -z "$LAN" ]; then bad "There is no network port with a way to the internet" "Give this machine a fixed IPv4 address and a router first"
+elif [ "$(wc -w <<<"$LAN")" != 1 ]; then bad "More than one network port has a way to the internet: $(xargs <<<"$LAN")" "Name the one for your home network: LAN=... cmdvpn-setup"
+elif ! [[ "$LAN" =~ ^[A-Za-z0-9_.-]{1,15}$ && -e "/sys/class/net/$LAN" ]]; then bad "There is no network port called $LAN"
+else
+  addr=$(ip -4 -o addr show dev "$LAN" scope global | head -n1)
+  if [ -z "$addr" ]; then bad "The network port $LAN has no IPv4 address"
+  else
+    IP=$(sed 's/.* inet \([0-9.]*\).*/\1/' <<<"$addr"); ok "Network port $LAN, address $IP"
+    if [[ "$addr" = *" dynamic "* ]]; then warn "The address comes from DHCP. Your devices need it to stay the same: set a fixed one, or reserve it on your router"; fi
+    if [ -e "/sys/class/net/$LAN/wireless" ]; then warn "This is Wi-Fi. It works, but a cable is faster and more reliable"; fi
+  fi
+fi
+# ---- what the VPNs need
+for c in node nft ip wg openvpn openssl curl sysctl flock python3; do command -v $c >/dev/null || bad "$c is missing" "Install the package again"; done
+node -e 'process.exit(parseInt(process.versions.node) < 20 ? 1 : 0)' || bad "Node.js is too old: $(node -v). It has to be 20 or newer"
+modprobe tun 2>/dev/null || true; if [ -c /dev/net/tun ]; then ok "OpenVPN can work here"; else bad "/dev/net/tun is missing, which OpenVPN needs"; fi
+modprobe wireguard 2>/dev/null || true
+if ip link add cmdvpncheck type wireguard 2>/dev/null; then ip link del cmdvpncheck; ok "WireGuard can work here"
+else warn "The kernel has no WireGuard, so only OpenVPN VPNs will work. If the kernel was updated, restart first"; fi
+nft list tables >/dev/null 2>&1 || bad "The firewall can't be used here: $(nft list tables 2>&1 | head -n1)"
+# ---- things that would get in the way
+OFF=()
+for s in firewalld ufw nftables iptables ip6tables netfilter-persistent shorewall awall; do if enabled $s; then OFF+=("$s"); fi; done
+[ ${#OFF[@]} = 0 ] || warn "This machine's own firewall will be turned off, because the gateway brings its own: ${OFF[*]}"
+for s in docker podman libvirtd; do if enabled $s; then bad "$s runs on this machine" "The gateway needs a machine of its own, because it blocks everything else. For Docker, use the Docker image instead"; fi; done
+if [ ${#OFF[@]} = 0 ]; then
+  other=$(nft list tables 2>/dev/null | grep -vx 'table inet vpngw' || true)
+  [ -z "$other" ] || bad "Something else has set firewall rules: $(sed 's/^table //' <<<"$other" | paste -sd, -)" "If that was a firewall you turned off just now, restart this machine and try again"
+fi
+if [ -e /run/systemd/container ] || [ -e /.dockerenv ]; then warn "This is a container. For Proxmox containers, install.sh also checks the container's own settings"; fi
+
+if [ -n "$BAD" ]; then echo; echo "Nothing was changed. Fix what is marked and run cmdvpn-setup again."; exit 1; fi
+[ -z "$CHECK" ] || exit 0
+echo
+if [ ! -e /etc/cmdvpn.conf ]; then
+  echo "This makes the machine a VPN gateway and nothing else. From then on all its own traffic is blocked too, unless it goes through a"
+  echo "VPN, so it can only install updates while one is connected. The home network can still reach it with SSH."
+  yes "Set it up?" || { echo "Nothing was changed."; exit 1; }
+fi
+if [ ! -f /etc/vpngw-web/auth.json ] && [ -z "${WEB_PASSWORD:-}" ]; then
+  [ -t 0 ] || die "set WEB_PASSWORD, 10 or more characters"
+  while :; do
+    read -rsp "Password for the web page (10 or more characters): " WEB_PASSWORD; echo; read -rsp "Type it again: " again; echo
+    if [ "$WEB_PASSWORD" != "$again" ]; then echo "They did not match."; elif [ ${#WEB_PASSWORD} -lt 10 ]; then echo "Use at least 10 characters."; else break; fi
+  done
+fi
+if [ -n "${WEB_PASSWORD:-}" ] && [ ${#WEB_PASSWORD} -lt 10 ]; then die "WEB_PASSWORD needs 10 or more characters"; fi
+for s in "${OFF[@]}"; do off "$s"; done
+left=$(nft list tables 2>/dev/null | grep -vx 'table inet vpngw' || true)
+[ -z "$left" ] || die "the old firewall's rules are still there: $(sed 's/^table //' <<<"$left" | paste -sd, -). Restart this machine and run cmdvpn-setup again"
+# The DNS servers of this network only look up the names of VPN servers. systemd-resolved hides them behind an address of its own.
+if [ -L /etc/resolv.conf ] && [ -s /run/systemd/resolve/resolv.conf ]; then cat /run/systemd/resolve/resolv.conf > /etc/resolv.new; rm /etc/resolv.conf; mv /etc/resolv.new /etc/resolv.conf; fi
+printf '# Written by cmdvpn-setup.\nLAN=%s\n' "$LAN" > /etc/cmdvpn.conf
+echo "Setting up the gateway"
+bash $HERE/setup.sh --offline
+if [ -n "${WEB_PASSWORD:-}" ]; then printf '%s\n' "$WEB_PASSWORD" | vpngw-password >/dev/null; fi
+[ $INIT != systemd ] || systemctl restart vpngw-web
+for ((i = 0; i < 60; i++)); do ! curl -fsk -m 2 -o /dev/null "https://$IP/" || break; sleep .5; done
+echo; ok "The gateway is ready. Open https://$IP and add your VPNs."
+echo "   The browser warns once, because the gateway made its own certificate."

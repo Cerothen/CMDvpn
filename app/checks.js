@@ -1,8 +1,8 @@
 'use strict';
 // Turns what real.js found out about this container into plain results: what is wrong, what it affects and how to fix it.
 // No side effects, so it can be tested. Nothing here is ever run: the page only shows the commands.
-const HOST = 'On the Proxmox host, with this container\'s number in place of CTID';
-const INSIDE = 'In the container';
+const ON_HOST = 'On the Proxmox host, with this container\'s number in place of CTID';
+const IN_CONTAINER = 'In the container';
 const COMPOSE = 'On the Docker host, in the folder with compose.yaml';
 const TOOLS = [
   ['nft', 'nftables', 'The kill switch. Without it nothing can connect'],
@@ -16,12 +16,23 @@ const TOOLS = [
 ];
 const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'SOCKS5 proxy', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client', 'vpngw-names': 'Hostname counter', 'vpngw-alert': 'Alerts' };
 
+// The commands below are for a Proxmox container. This turns them into the ones for a machine where CMDvpn was installed from a package.
+function ownWay(c, kind) {
+  let m = /apt-get install -y (\S+)$/.exec(c);
+  if (m) { const pkg = m[1] === 'iproute2' && kind === 'rpm' ? 'iproute' : m[1]; return [{ deb: c, rpm: `dnf install -y ${pkg}`, arch: `pacman -S ${pkg.replace('python3', 'python')}`, apk: `apk add ${pkg}` }[kind]]; }
+  if (/^pct set .*tun/.test(c)) return ['modprobe tun']; if (/^pct set .*nesting/.test(c)) return [kind === 'apk' ? 'rc-service cmdvpn restart' : 'systemctl restart vpngw-test']; if (/^pct /.test(c)) return [];
+  if (/setup\.sh$/.test(c)) return ['ls /opt/vpngw-apprise']; if (c === 'modinfo wireguard') return ['modprobe wireguard'];
+  if (kind === 'apk') return [/^journalctl/.test(c) ? 'grep cmdvpn /var/log/messages | tail -n 50' : 'rc-service cmdvpn restart'];
+  return [c];
+}
+
 // f: see facts() in real.js. types: the kinds of VPN in the list. tests: a leak test is running. iperf3: the scheduled speed tests use it. alerts: there are some.
 function judge(f, { types = [], tests = false, names = false, iperf3 = false, alerts = false } = {}) {
   const out = [], add = (group, name, status, detail, more = {}) => out.push({ group, name, status, detail, ...more });
-  const docker = f.container.kind === 'docker';
+  const docker = f.container.kind === 'docker', own = f.container.kind === 'package';
+  const INSIDE = own ? 'On this machine, as root' : IN_CONTAINER, HOST = own ? INSIDE : ON_HOST;
   // In Docker nothing is installed or restarted by hand, so there the advice is the same for everything inside the container.
-  const fix = (where, ...commands) => ({ fix: docker ? { where: COMPOSE, commands: ['docker compose up -d --force-recreate', 'docker compose logs -n 50'] } : { where, commands } });
+  const fix = (where, ...commands) => ({ fix: docker ? { where: COMPOSE, commands: ['docker compose up -d --force-recreate', 'docker compose logs -n 50'] } : { where, commands: commands.flatMap(own ? c => ownWay(c, f.container.package) : c => [c]) } });
 
   for (const [cmd, pkg, use, type] of TOOLS) {
     const version = f.tools[cmd];
@@ -37,6 +48,7 @@ function judge(f, { types = [], tests = false, names = false, iperf3 = false, al
 
   const { container: c } = f;
   if (docker) add('Container', 'Environment', 'ok', `Docker, ${f.os}`);
+  else if (own) add('Container', 'Environment', 'ok', `Installed as a package, ${f.os}`);
   else add('Container', 'Environment', c.kind === 'lxc' ? 'ok' : 'warn', c.kind === 'lxc' ? `Proxmox container (LXC), ${c.unprivileged ? 'unprivileged' : 'privileged'}, ${f.os}` : `${c.kind || 'Not a container'}, ${f.os}`,
     c.kind === 'lxc' ? {} : { effect: 'This version is made for a Proxmox container or Docker. Elsewhere it is untested' });
   if (c.kind === 'lxc' && !c.unprivileged) add('Container', 'Privileges', 'warn', 'This container is privileged', { effect: 'A break-in here could reach the Proxmox host. The installer creates unprivileged containers', });

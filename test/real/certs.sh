@@ -12,5 +12,5 @@ issue vpn $'keyUsage=digitalSignature\nextendedKeyUsage=serverAuth'
 cp ca.crt /usr/local/share/ca-certificates/ci.crt; update-ca-certificates >/dev/null 2>&1
 for u in net web test updater; do
   mkdir -p "/etc/systemd/system/vpngw-$u.service.d"
-  printf '[Service]\nEnvironment=NODE_EXTRA_CA_CERTS=/ci/pki/ca.crt\n' > "/etc/systemd/system/vpngw-$u.service.d/ci.conf"
+  printf '[Service]\nEnvironment=NODE_EXTRA_CA_CERTS=/ci/pki/ca.crt VPNGW_VPN_WAIT=40\n' > "/etc/systemd/system/vpngw-$u.service.d/ci.conf"
 done

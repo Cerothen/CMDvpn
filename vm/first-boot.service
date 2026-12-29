@@ -1,0 +1,19 @@
+[Unit]
+Description=CMDvpn: ask for the address and passwords on the first start
+ConditionPathExists=!/etc/cmdvpn.conf
+After=systemd-networkd.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+[Service]
+Type=idle
+ExecStart=/usr/local/sbin/cmdvpn-first-boot
+ExecStopPost=/bin/systemctl start --no-block getty@tty1.service
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Restart=on-failure
+RestartSec=2
+[Install]
+WantedBy=multi-user.target

@@ -17,6 +17,5 @@ COPY app /opt/vpngw/app
 COPY setup.sh /opt/vpngw/setup.sh
 COPY test/real /ci
 COPY dist /ci/dist
-RUN bash /ci/releases.sh
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

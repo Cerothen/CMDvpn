@@ -88,12 +88,12 @@ async function facts({ wireguard }) {
   const groups = '/sys/fs/cgroup/system.slice', services = {};
   if (fs.existsSync(groups)) for (const u of Object.keys(require('./checks').SERVICES)) services[u] = /^populated 1$/m.test(read(`${groups}/${u}.service/cgroup.events`));
   const docker = !!process.env.VPNGW_DOCKER;
-  if (docker) { // no systemd here, so the running processes tell
+  if (docker || process.env.VPNGW_HOST) { // no systemd here, so the running processes tell
     const running = fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).map(p => read(`/proc/${p}/cmdline`).split('\0')).filter(a => /\/(node|python3)$/.test(a[0])).map(a => a.find(x => x.startsWith('/opt/vpngw/app/')));
     for (const u of Object.keys(require('./checks').SERVICES)) services[u] = running.includes(`/opt/vpngw/app/${{ 'vpngw-test': 'tester.js', 'vpngw-alert': 'alert.py' }[u] || `${u.slice(6)}.js`}`);
   }
   return { tools: { nft, ip, wg, openvpn, curl, tcpdump, iperf3, apprise }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
-    container: { kind: docker ? 'docker' : read('/run/systemd/container').trim(), unprivileged: !/^\s*0\s+0\s/m.test(read('/proc/self/uid_map')) }, tun, wireguard: wire, tester,
+    container: { kind: docker ? 'docker' : read('/opt/vpngw/package').trim() ? 'package' : read('/run/systemd/container').trim(), package: read('/opt/vpngw/package').trim(), unprivileged: !/^\s*0\s+0\s/m.test(read('/proc/self/uid_map')) }, tun, wireguard: wire, tester,
     guard: await works('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']), forward: read('/proc/sys/net/ipv4/ip_forward').trim() === '1',
-    ipv6: read('/proc/sys/net/ipv6/conf/all/disable_ipv6').trim() === '0', resolv: docker || fs.existsSync('/etc/.pve-ignore.resolv.conf'), services };
+    ipv6: read('/proc/sys/net/ipv6/conf/all/disable_ipv6').trim() === '0', resolv: docker || fs.existsSync('/opt/vpngw/package') || fs.existsSync('/etc/.pve-ignore.resolv.conf'), services };
 }

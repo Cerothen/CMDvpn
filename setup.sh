@@ -4,7 +4,15 @@
 set -euo pipefail
 [ -e /etc/pve ] && { echo "This is a Proxmox host. Run install.sh instead." >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
-if [ "${1:-}" != --offline ]; then
+# How this was installed: deb, rpm, arch or apk from a package, which then already brought everything it needs, or nothing from install.sh.
+PACKAGE=$(cat /opt/vpngw/package 2>/dev/null || true)
+# Whether the whole system is the gateway's, so this also looks after SSH and Debian's updates: in our container and our virtual machine.
+if [ -z "$PACKAGE" ] || [ -e /opt/vpngw/appliance ]; then OURS=1; else OURS=""; fi
+# >>> lan
+# The network port to the home network. cmdvpn-setup writes this file. Without it: eth0, as in a Proxmox container.
+LAN=$(sed -n 's/^LAN=\([A-Za-z0-9_.-]\{1,15\}\)$/\1/p' /etc/cmdvpn.conf 2>/dev/null || true); LAN=${LAN:-eth0}
+# <<< lan
+if [ "${1:-}" != --offline ] && [ -z "$PACKAGE" ]; then
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl tcpdump iperf3 python3 python3-requests python3-requests-oauthlib python3-yaml python3-markdown python3-click python3-certifi python3-cryptography python3-paho-mqtt xz-utils libatomic1 openssh-server unattended-upgrades >/dev/null
   # Node.js LTS through nvm. It lives in /opt because the service users cannot read /root.
@@ -28,9 +36,9 @@ NODE=/usr/local/bin/node
 # Apprise sends the alerts. Debian's own version is too old for some services, such as Microsoft Teams, so this gets one file from PyPI and
 # checks it. What it needs comes from Debian. Without it everything but the alerts works.
 apprise() {
-  local to=/opt/vpngw-apprise v=2.4.0 sum=99c154c730ec8bec469aeb7b35c110801f74c89947c566cfa285e67cf16655ac t
+  local to=${1:-/opt/vpngw-apprise} v=2.4.0 sum=99c154c730ec8bec469aeb7b35c110801f74c89947c566cfa285e67cf16655ac t
   [ ! -d "$to/apprise-$v.dist-info" ] || return 0
-  t=$(mktemp -d /opt/.apprise.XXXXXX)
+  t=$(mktemp -d "$(dirname "$to")/.apprise.XXXXXX")
   if curl -fsSL --retry 2 -o "$t/apprise.whl" "https://files.pythonhosted.org/packages/cf/38/71c1bb9d94f60ea50928383acd8b9d536697b432d290000d5aeb3a7fb661/apprise-$v-py3-none-any.whl" \
     && echo "$sum  $t/apprise.whl" | sha256sum -c --quiet && python3 -m zipfile -e "$t/apprise.whl" "$t/new" && python3 -m compileall -q "$t/new" >/dev/null; then
     rm -rf "$to"; mv "$t/new" "$to"; chmod -R go+rX,go-w "$to"
@@ -38,11 +46,13 @@ apprise() {
   rm -rf "$t"
 }
 # <<< apprise
-if [ "${1:-}" != --offline ]; then apprise; fi
+if [ "${1:-}" != --offline ] && [ -z "$PACKAGE" ]; then apprise; fi
 for c in nft wg openvpn openssl curl sysctl; do command -v $c >/dev/null || { echo "$c is missing. Connect the VPN and update again" >&2; exit 1; }; done
 
+if [ "$PACKAGE" = apk ]; then exec bash /opt/vpngw/openrc.sh; fi # Alpine has no systemd
+
 # Root login with a password. The gateway firewall only accepts SSH from the local networks, never from clients.
-if [ -x /usr/sbin/sshd ]; then
+if [ -n "$OURS" ] && [ -x /usr/sbin/sshd ]; then
   mkdir -p /etc/ssh/sshd_config.d /run/sshd
   printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/00-vpngw.conf
   /usr/sbin/sshd -t
@@ -104,6 +114,7 @@ lock 5105 iif eth0 lookup 5161
 lock 5120 lookup 5161
 lock 32800 iif lo lookup 5160
 S
+sed -i "s/ iif eth0 / iif ${LAN:-eth0} /" /opt/vpngw/lockdown.sh
 chmod 755 /opt/vpngw/lockdown.sh
 # <<< lockdown
 nft -c -f /opt/vpngw/lockdown.nft
@@ -116,7 +127,8 @@ RestrictSUIDSGID=yes
 RestrictRealtime=yes
 LockPersonality=yes
 Restart=always
-RestartSec=3'
+RestartSec=3
+Environment=VPNGW_LAN='"$LAN"
 unit() { cat > "/etc/systemd/system/$1.service"; }
 unit vpngw-lockdown <<'U'
 [Unit]
@@ -129,7 +141,7 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/opt/vpngw/lockdown.sh
+ExecStart=/bin/sh /opt/vpngw/lockdown.sh
 # Forwarding only starts if the line above worked.
 ExecStart=/usr/sbin/sysctl -qw net.ipv4.ip_forward=1
 ExecStart=-/usr/sbin/sysctl -qw net.ipv6.conf.all.disable_ipv6=1
@@ -285,7 +297,7 @@ Description=VPN gateway: link for the simulated client
 After=vpngw-test.service
 [Service]
 Type=oneshot
-ExecStart=/opt/vpngw/testlink.sh
+ExecStart=/bin/sh /opt/vpngw/testlink.sh
 U
 
 # Updates asked for on the web page. The page can't install anything: it leaves a request, and this looks for the newest release itself.
@@ -295,8 +307,8 @@ Description=VPN gateway: look for or install an update asked for on the web page
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/flock -w 60 /run/vpngw-update.lock $NODE /opt/vpngw/app/updater.js
-# Whatever goes wrong, the request must not start this again.
-ExecStopPost=/bin/rm -rf /run/vpngw-update/ask/request
+# Whatever goes wrong, the request must not start this again. After a success it is already gone, and a new one may be waiting.
+ExecStopPost=/bin/sh -c '[ "\$SERVICE_RESULT" = success ] || rm -rf /run/vpngw-update/ask/request'
 TimeoutStartSec=30min
 U
 cat > /etc/systemd/system/vpngw-updater.path <<'U'
@@ -309,7 +321,7 @@ WantedBy=multi-user.target
 U
 
 # Debian security updates. They need internet, so they wait for the VPN and are tried four times a day.
-if [ -x /usr/bin/unattended-upgrade ]; then
+if [ -n "$OURS" ] && [ -x /usr/bin/unattended-upgrade ]; then
   printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
   for t in apt-daily apt-daily-upgrade; do
     mkdir -p /etc/systemd/system/$t.service.d /etc/systemd/system/$t.timer.d
@@ -368,7 +380,7 @@ exec flock -n -E 75 /run/vpngw-update.lock /usr/local/bin/node /opt/vpngw/app/up
 C
 chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-password-on /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
 # "pct exec CTID -- update" only looks in /usr/bin and the like.
-ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update
+[ -n "$PACKAGE" ] || ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update
 
 # >>> settings
 # The key for secrets in the settings files. Never replaced: without it they can't be read any more.
@@ -385,7 +397,7 @@ fs.writeFileSync('/etc/vpngw/config.json', JSON.stringify({ bootstrapDns: dns.sl
 J
 fi
 if [ ! -f /etc/vpngw-web/key.pem ]; then
-  addr=$(ip -4 -o addr show dev eth0 scope global | awk '{sub("/.*","",$4); print $4; exit}')
+  addr=$(ip -4 -o addr show dev "$LAN" scope global | awk '{sub("/.*","",$4); print $4; exit}')
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj "/CN=$(hostname)" \
     -addext "subjectAltName=DNS:$(hostname),IP:$addr" -keyout /etc/vpngw-web/key.pem -out /etc/vpngw-web/cert.pem 2>/dev/null
 fi
@@ -394,15 +406,19 @@ chown -R vpngw-web:vpngw-web /etc/vpngw-web
 chmod 600 /etc/vpngw-web/*
 # <<< settings
 
-# The controller manages the DNS server, so stop Proxmox rewriting it.
-touch /etc/.pve-ignore.resolv.conf
+# The controller manages the DNS server, so stop Proxmox and NetworkManager rewriting it.
+if [ -z "$PACKAGE" ]; then touch /etc/.pve-ignore.resolv.conf; fi
+if [ -d /etc/NetworkManager ]; then
+  mkdir -p /etc/NetworkManager/conf.d; printf '[main]\ndns=none\nrc-manager=unmanaged\n' > /etc/NetworkManager/conf.d/cmdvpn.conf
+  systemctl reload NetworkManager 2>/dev/null || true
+fi
 if [ -L /etc/resolv.conf ]; then cat /etc/resolv.conf > /etc/resolv.new; rm /etc/resolv.conf; mv /etc/resolv.new /etc/resolv.conf; fi
 chown vpngw-net /etc/resolv.conf
 
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/vpngw.conf
 systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-updater.path
-[ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
+[ -z "$OURS" ] || [ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
 # A version that kept crashing uses up systemd's restarts. Without this the old one couldn't start again when an update is undone.
 systemctl reset-failed 'vpngw-*' 2>/dev/null || true
 systemctl restart vpngw-lockdown

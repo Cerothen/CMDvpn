@@ -23,7 +23,7 @@ function parseLine(l) {
   const m = /^((?:[0-9a-f]{2}:){5}[0-9a-f]{2}) > .*?: (\d+\.\d+\.\d+\.\d+)\.\d+ > \d+\.\d+\.\d+\.\d+\.53: .*? [A-Z][A-Z0-9]*\? (\S+) \(\d+\)$/.exec(l);
   return m && clean(m[3]) ? { mac: m[1], ip: m[2], name: clean(m[3]) } : null;
 }
-const ARGS = ['-Q', 'in', '-p', '-l', '-n', '-t', '-e', '-i', 'eth0', 'udp dst port 53'];
+const ARGS = ['-Q', 'in', '-p', '-l', '-n', '-t', '-e', '-i', require('./lib').LAN, 'udp dst port 53'];
 function runner(conf, file, cmd = 'tcpdump', args = ARGS) {
   const ring = createRing(file); let child = null, on = true, retry = 0;
   const start = () => {

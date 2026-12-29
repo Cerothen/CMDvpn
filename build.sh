@@ -4,6 +4,7 @@
 #   install.sh      the installer on its own
 #   compose.yaml    for running the Docker image
 #   SHA256SUMS      checksums of all three
+# packaging/build.sh and vm/build.sh then add the packages and the virtual machine.
 # Options (environment): VERSION (default: dev), OUT (default: dist)
 set -euo pipefail
 cd "$(dirname "$0")"
