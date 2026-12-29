@@ -100,9 +100,9 @@ function find() { // the gateway container's first process, seen from outside
   return 0;
 }
 const inside = (cmd, input, shell = 'bash') => sh(`nsenter -t ${pid} -m -u -i -n -p -C -- ${shell} -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, input);
-async function plug(old) { // connects its network card the moment it exists. Docker gives it an address at once too, Proxmox leaves that to lan.sh
+async function plug(old) { // connects its network card the moment it exists. The card keeps its hardware address, as in Proxmox, or devices would look for the old one for a while. Docker gives it an address at once too, Proxmox leaves that to lan.sh
   for (const end = Date.now() + 60000; !(pid = find()) || pid === old; await sleep(5)) if (Date.now() > end) throw new Error('The gateway did not start');
-  await sh(`ip link del gwlan 2>/dev/null || true; ip link add gwlan type veth peer name ${NIC} netns ${pid}; ip link set gwlan master lan up
+  await sh(`ip link del gwlan 2>/dev/null || true; ip link add gwlan type veth peer name ${NIC} address 02:00:00:00:00:60 netns ${pid}; ip link set gwlan master lan up
     ${name === 'docker' ? `nsenter -t ${pid} -n bash -c 'ip link set lo up; ip addr add ${GW}/24 dev eth0; ip link set eth0 up; ip route add default via 192.168.50.1'` : ''}`);
 }
 const booted = () => until('the gateway to boot', async () => /^(running|degraded)/.test(await inside('if [ -d /run/systemd/system ]; then systemctl is-system-running; else rc-service lan status 2>&1 | sed s/.*started/running/; fi || true')));
