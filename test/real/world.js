@@ -263,7 +263,7 @@ const scenarios = {
   },
   // A package on its own distribution, as cmdvpn-setup sets it up, on a machine whose network port isn't called eth0.
   async package() {
-    const kind = (await inside('cat /opt/vpngw/package')).trim(), apk = kind === 'apk', restart = s => inside(apk ? 'rc-service cmdvpn restart' : `systemctl restart ${s}`);
+    const kind = (await inside('cat /opt/vpngw/package')).trim(), apk = kind === 'apk', restart = async s => { await inside(apk ? 'rc-service cmdvpn restart' : `systemctl restart ${s}`); if (apk) await signIn('sign-in, because the web page restarted too'); };
     offer(['good', '2099.01.01.0000'], ['current', '0000.00.00.0000']); await start(await wireguard(1), await openvpn(2)); await on(1); await working('WireGuard', 1); await use(1); await working('OpenVPN', 2); await use(0);
     const wrong = (await must('system')).checks.filter(c => c.status !== 'ok'); check('System page: nothing wrong', !wrong.length, wrong);
     await builtIn('current', 'drop', 'switching', 'none'); await on(1);
