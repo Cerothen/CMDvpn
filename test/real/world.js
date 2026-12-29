@@ -99,7 +99,7 @@ function find() { // the gateway container's first process, seen from outside
   } catch { /* gone */ }
   return 0;
 }
-const inside = (cmd, input) => sh(`nsenter -t ${pid} -m -u -i -n -p -C -- bash -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, input);
+const inside = (cmd, input, shell = 'bash') => sh(`nsenter -t ${pid} -m -u -i -n -p -C -- ${shell} -c ${JSON.stringify(cmd).replace(/\$/g, '\\$').replace(/`/g, '\\`')}`, input);
 async function plug(old) { // connects its network card the moment it exists. Docker gives it an address at once too, Proxmox leaves that to lan.sh
   for (const end = Date.now() + 60000; !(pid = find()) || pid === old; await sleep(5)) if (Date.now() > end) throw new Error('The gateway did not start');
   await sh(`ip link del gwlan 2>/dev/null || true; ip link add gwlan type veth peer name ${NIC} netns ${pid}; ip link set gwlan master lan up
@@ -110,7 +110,7 @@ const signIn = what => until(what, async () => !(await call('login', { password:
 async function install() {
   await plug(0); if (name === 'docker') return signIn('the web page'); // compose.yaml sets the password
   await booted();
-  if (name === 'package') { await inside(`WEB_PASSWORD=${PASSWORD} cmdvpn-setup --yes >/tmp/setup.log 2>&1 || { tail -20 /tmp/setup.log >&2; exit 1; }`); return signIn('the web page'); }
+  if (name === 'package') { await inside(`WEB_PASSWORD=${PASSWORD} cmdvpn-setup --yes >/tmp/setup.log 2>&1 || { tail -20 /tmp/setup.log >&2; exit 1; }`); await sh('ip netns exec router nft reset counters table inet watch'); return signIn('the web page'); } // until then it was an ordinary machine
   await inside('cd /opt/vpngw && cp -a app copy && rm -rf app && mv copy app'); // an update renames this folder, which Docker refuses for one that is part of the image
   await inside('bash /opt/vpngw/setup.sh --offline >/tmp/setup.log 2>&1 || { tail -5 /tmp/setup.log >&2; exit 1; }');
   await inside('vpngw-password; systemctl start vpngw-web', PASSWORD + '\n'); await signIn('the web page');
@@ -273,7 +273,7 @@ const scenarios = {
     const has = () => inside({ deb: "dpkg-query -W -f '${Version}' cmdvpn", rpm: "rpm -q --qf '%{VERSION}' cmdvpn", arch: 'pacman -Q cmdvpn', apk: 'apk list -I cmdvpn' }[kind]); check('Update: the system knows', /2099\.01\.01\.0000/.test(await has()), await has()); await on(1); await working('Updated', 1);
     offer(['broken', '2099.01.02.0000'], ['good', '2099.01.01.0000']); await must('updateInstall'); u = await updated('the broken update', x => x.step === 'install' && x.error); check('Update: a version that won\'t start is undone', u.version === '2099.01.01.0000' && /back in place/.test(u.error), u); check('Update: the system knows that too', /2099\.01\.01\.0000/.test(await has()), await has()); await on(1); await working('Undone', 1); await caught();
     const gone = { deb: 'apt-get remove -y -q cmdvpn', rpm: 'rpm -e cmdvpn', arch: 'pacman -R --noconfirm cmdvpn', apk: 'apk del --no-network cmdvpn' }[kind]; await inside(`${gone} >/dev/null 2>&1`); await cut('Package removed, not restarted yet');
-    const left = (await inside('find /opt/vpngw /opt/vpngw-apprise /etc/cmdvpn.conf /etc/systemd/system/vpngw-*.service /etc/systemd/system/vpngw-*.path /etc/init.d/cmdvpn* /usr/local/sbin/vpngw-* 2>/dev/null || true')).trim(); check('Removed: only the settings are left', !left && /config\.json/.test(await inside('ls /etc/vpngw')), left);
+    const left = (await inside('find /opt/vpngw /opt/vpngw-apprise /etc/cmdvpn.conf /etc/systemd/system/vpngw-*.service /etc/systemd/system/vpngw-*.path /etc/init.d/cmdvpn* /usr/local/sbin/vpngw-* 2>/dev/null || true', undefined, 'sh')).trim(); check('Removed: only the settings are left', !left && /config\.json/.test(await inside('ls /etc/vpngw', undefined, 'sh')), left);
   },
   // Alerts: directly to a server at home, also while every VPN is down, and to the internet only through a VPN.
   async alerts() {
