@@ -137,7 +137,8 @@ function requestUpdate(what, { pre, auto } = {}) { // pre: also pre-releases, wh
 // The controller knows when something is due. It can't reach the updater itself.
 async function updateTurn() { const r = await ask('updateDue', '{}'); if (r.code === 200 && r.body.task) requestUpdate(r.body.task, { pre: r.body.pre, auto: true }); }
 async function updates() {
-  const s = readJson(path.join(UPD, 'status.json')), waiting = asked && (!s || s.started < asked), late = waiting && Date.now() - asked > 90000, p = await plan();
+  const s = readJson(path.join(UPD, 'status.json')), waiting = asked && (!s || s.started < asked), late = waiting && Date.now() - asked > 90000;
+  const p = await plan().catch(() => ({ pre: false, clock: '', next: 0, waiting: '', failed: '' })); // an update also restarts the controller, and the page keeps showing how far it is
   return { version: VERSION, branch: BRANCH, docker: !!process.env.VPNGW_DOCKER, pre: BRANCH === 'main' && p.pre, clock: p.clock, next: p.next, waiting: p.waiting, failed: p.failed, running: !!(s && s.running || waiting && !late), step: s ? s.step : '', at: s && s.at || 0, lines: s && s.lines || [], installed: !!(s && s.installed), found: s && s.found || null, recent: s && s.recent || [],
     error: late ? 'The updater did not start. In the container, run: update' : waiting ? '' : s && s.error || '' };
 }
