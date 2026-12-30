@@ -120,7 +120,7 @@ async function call(api, body = {}) { // as an administrator's browser would
 }
 const must = async (api, body) => { const r = await call(api, body); if (r.error) throw new Error(`${api}: ${r.error}`); return r; };
 const settled = (what, f, s) => until(what, async () => { const x = await call('status'); return x.settings && f(x) && x; }, s).catch(async e => { const x = await call('status').catch(() => ({})); throw new Error(`${e.message}\n    now: ${x.state} ${x.error || ''} ${x.publicIp || ''}\n    ${(x.events || []).slice(0, 8).map(v => v.m).join('\n    ')}`); });
-const on = n => settled(`a connection through VPN ${n}`, s => s.state === 'connected' && !s.busy && s.publicIp === EXIT(n));
+const on = n => settled(`a connection through VPN ${n}`, s => s.state === 'connected' && !s.busy && s.publicIp === EXIT(n), 120); // GitHub's ARM machines are slow with this many gateways at once
 const use = async i => { await must('use', { id: (await must('status')).profiles[i].id }); return on(i + 1); };
 async function vpns(...list) { for (const p of list) await must('addProfile', p); }
 let login;
