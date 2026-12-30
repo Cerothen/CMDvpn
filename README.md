@@ -86,7 +86,7 @@ starts together with the computer, which has to stay on. Use a cable: over Wi-Fi
     irm https://raw.githubusercontent.com/Cerothen/CMDvpn/main/vm/windows.ps1 -OutFile cmdvpn.ps1
     powershell -ExecutionPolicy Bypass -File cmdvpn.ps1
 
-**Mac** with macOS 13 or newer and [Homebrew](https://brew.sh). In Terminal:
+**Mac** with macOS 13 or newer and [Homebrew](https://brew.sh). In Terminal: On an Intel Mac, Homebrew may first have to build QEMU itself, which can take an hour or more.
 
     curl -fsSLO https://raw.githubusercontent.com/Cerothen/CMDvpn/main/vm/macos.sh && bash macos.sh
 

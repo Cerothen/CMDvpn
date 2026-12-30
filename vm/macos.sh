@@ -37,7 +37,7 @@ PORT=${PORT:-$(route -n get default 2>/dev/null | awk '/interface:/{print $2}')}
 if grep -qw "$PORT" <<<"$(networksetup -listallhardwareports 2>/dev/null | grep -A1 'Wi-Fi')"; then echo "This Mac uses Wi-Fi ($PORT). Many routers don't let a virtual machine through there, so a cable is better."; sure "Go on?" || exit 1; fi
 
 command -v brew >/dev/null || die "Homebrew is missing. Get it at https://brew.sh"
-command -v qemu-img >/dev/null || { echo "Installing QEMU"; brew install --quiet qemu; }
+command -v qemu-img >/dev/null || { echo "Installing QEMU"; if [ "$(uname -m)" != arm64 ]; then echo "Homebrew may have to build it first on an Intel Mac, which can take an hour or more."; fi; brew install --quiet qemu; }
 case "$(uname -m)" in arm64) arch=arm64 qemu=qemu-system-aarch64 code=edk2-aarch64-code.fd vars=edk2-arm-vars.fd ;; *) arch=amd64 qemu=qemu-system-x86_64 code=edk2-x86_64-code.fd vars=edk2-i386-vars.fd ;; esac
 bin=$(command -v $qemu); share=$(brew --prefix qemu)/share/qemu; file=cmdvpn-vm-$arch.qcow2
 [ -f "$share/$code" ] || die "QEMU's UEFI is missing: $share/$code"
