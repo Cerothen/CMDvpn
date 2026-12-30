@@ -5,6 +5,10 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+## v2026.12.30.0054
+
+The Linux packages and the Windows virtual machine are new. They pass the automatic tests, with made-up networks and VPNs, but haven't been tried in a real home yet.
+
 ### New
 - The web page is in English, French, German and Italian, with messages from the gateway, dates and numbers. It follows the browser, or choose under **Settings > Personal**. Logs, terminal commands and alerts stay English.
 - Help in the page: 19 articles with pictures, under **Help** and beside any page or window with **?**. The (i) texts lead to the matching part.
@@ -27,7 +31,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - **System > Updates** lists the newest releases with their notes.
 - The Docker image also runs on 64-bit ARM.
 - Packages for Debian, Ubuntu, Fedora, Arch and Alpine, for a machine of its own. `cmdvpn-setup` then checks the machine and sets it up.
-- Windows and macOS: a small virtual machine, with installers for Hyper-V and for Macs.
+- Windows: a small virtual machine, with an installer for Hyper-V. Its disk also works in other virtual machine software.
 
 ### Improved
 - **Include pre-releases** is now one of the settings, so backups include it. If you had it on, turn it on again.

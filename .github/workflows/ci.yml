@@ -140,8 +140,8 @@ jobs:
           if [ -f /etc/apparmor.d/wg ]; then sudo apparmor_parser -R /etc/apparmor.d/wg; fi
           sudo PACKAGE=${{ matrix.kind }} bash test/real/run.sh
 
-  # Windows and macOS run the gateway as a virtual machine. This job makes its disk and starts it; the two below install it with the
-  # scripts that people use.
+  # Windows runs the gateway as a virtual machine. This job makes its disk and starts it; the next one installs it with the
+  # script that people use.
   vm:
     name: Virtual machine
     if: contains(fromJSON('["", "everything", "machines"]'), inputs.only || '')
@@ -164,26 +164,6 @@ jobs:
         with:
           name: vm-vhdx
           path: dist/cmdvpn-vm-amd64.vhdx.zip
-          retention-days: 1
-          compression-level: 0
-
-  vm-arm:
-    name: Virtual machine (ARM)
-    if: contains(fromJSON('["", "everything", "machines"]'), inputs.only || '')
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build the disk. The Mac below starts it
-        run: |
-          bash build.sh
-          KINDS=deb bash packaging/build.sh
-          bash vm/build.sh
-          ls -l dist
-      - uses: actions/upload-artifact@v7
-        with:
-          name: vm-qcow2
-          path: dist/cmdvpn-vm-arm64.qcow2
           retention-days: 1
           compression-level: 0
 
@@ -210,21 +190,3 @@ jobs:
             Start-Sleep 4
           }
           Get-VM | Format-List *; exit 1
-
-  macos:
-    name: macOS (QEMU)
-    needs: vm-arm
-    runs-on: macos-15 # Apple silicon. For Intel, Homebrew has no ready-made QEMU any more, and building it takes hours
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: vm-qcow2
-      - name: Install it with macos.sh, and remove it
-        # GitHub's Macs are virtual machines themselves, so this is slow and uses QEMU's own network instead of the Mac's.
-        env: { YES: 1, WAIT: 1200, ACCEL: "tcg,thread=multi", CPU: max, NETDEV: "user,id=lan,hostfwd=tcp:127.0.0.1:8443-:443", CHECK: "127.0.0.1:8443", IP: 10.0.2.15/24, ROUTER: 10.0.2.2, WEB_PASSWORD: real-test-password, DISK: cmdvpn-vm-arm64.qcow2 }
-        run: |
-          bash vm/macos.sh || { sudo tail -n 40 /opt/cmdvpn/error.log /opt/cmdvpn/console.log; exit 1; }
-          bash vm/macos.sh --remove
-          [ ! -e /opt/cmdvpn ]

@@ -104,7 +104,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # The virtual machine for Windows and macOS.
+  # The virtual machine for Windows, and for other virtual machine software.
   vm:
     name: Virtual machine (${{ matrix.arch }})
     needs: [plan, ci]

@@ -41,7 +41,7 @@ scanning**. What it skips, and why, is in `.github/codeql.yml`.
 
 ## Packages and the virtual machine
 
-`packaging/` holds the Linux packages, and `vm/` the virtual machine for Windows and macOS, which has the Debian package inside. To build them:
+`packaging/` holds the Linux packages, and `vm/` the virtual machine for Windows, which has the Debian package inside. To build them:
 
     bash build.sh && bash packaging/build.sh && bash vm/build.sh        # vm/build.sh needs Docker
     bash vm/test.sh dist/cmdvpn-vm-amd64.qcow2                          # starts it in QEMU

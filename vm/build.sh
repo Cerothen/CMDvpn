@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the virtual machine's disk for this kind of processor, for Windows and macOS (see vm/windows.ps1 and vm/macos.sh). It needs
+# Builds the virtual machine's disk for this kind of processor, for Windows (see vm/windows.ps1). It needs
 # Docker, and UEFI in the virtual machine. dist/cmdvpn.deb has to be there already.
-# Results, with ARCH amd64 or arm64: dist/cmdvpn-vm-ARCH.qcow2 (QEMU, UTM), .vhdx.zip (Hyper-V) and, for amd64, .vmdk (VirtualBox, VMware)
+# Results, with ARCH amd64 or arm64: dist/cmdvpn-vm-ARCH.qcow2 (QEMU), .vhdx.zip (Hyper-V) and, for amd64, .vmdk (VirtualBox, VMware)
 # Options (environment): OUT (default: dist), FORMATS (default: all), BASE (default: debian:trixie), KERNEL (its kernel package)
 set -euo pipefail
 cd "$(dirname "$0")/.."

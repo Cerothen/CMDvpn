@@ -1,7 +1,7 @@
 # CMDvpn
 
 A VPN gateway for your home network. It sends chosen devices' internet traffic through a VPN, and blocks it whenever the VPN is down.
-It runs in a small Debian 13 container on Proxmox, in Docker, on a Linux machine of its own, or as a small virtual machine on Windows or a Mac.
+It runs in a small Debian 13 container on Proxmox, in Docker, on a Linux machine of its own, or as a small virtual machine on Windows.
 Both x86-64 and 64-bit ARM work.
 
 - **Gateway:** set it as a device's gateway and all its internet traffic uses the VPN
@@ -39,7 +39,7 @@ Use a new container that does nothing else, because the gateway's firewall takes
 
 Restart the container after changing either. Also set it to start at boot, which the host installer does for you.
 
-It won't install on anything else. For Docker, other Linux machines, Windows and Macs, see below.
+It won't install on anything else. For Docker, other Linux machines and Windows, see below.
 
 ### Without questions, or another version
 
@@ -76,9 +76,9 @@ and it refuses a machine that also runs Docker or virtual machines. It doesn't t
 Removing the package keeps the settings in `/etc/vpngw`, `/etc/vpngw-web` and `/etc/vpngw-key`. Traffic stays blocked until you restart the
 machine. On Fedora, SELinux can stay on, but that has not been tried yet.
 
-### On Windows or a Mac
+### On Windows
 
-Neither can do what the gateway needs from its firewall, so there it runs in a small virtual machine: 1 GB of memory, up to 6 GB of disk. It
+Windows can't do what the gateway needs from its firewall, so there it runs in a small virtual machine: 1 GB of memory, up to 6 GB of disk. It
 starts together with the computer, which has to stay on. Use a cable: over Wi-Fi, other devices often can't reach a virtual machine.
 
 **Windows** Pro, Enterprise, Education or Server, with Hyper-V turned on. In PowerShell as administrator:
@@ -86,13 +86,8 @@ starts together with the computer, which has to stay on. Use a cable: over Wi-Fi
     irm https://raw.githubusercontent.com/Cerothen/CMDvpn/main/vm/windows.ps1 -OutFile cmdvpn.ps1
     powershell -ExecutionPolicy Bypass -File cmdvpn.ps1
 
-**Mac** with macOS 13 or newer and [Homebrew](https://brew.sh). On an Intel Mac, Homebrew may first have to build QEMU itself, which can take
-an hour or more. In Terminal:
-
-    curl -fsSLO https://raw.githubusercontent.com/Cerothen/CMDvpn/main/vm/macos.sh && bash macos.sh
-
 **Windows Home, or any other virtual machine software:** download a disk from the [newest release](https://github.com/Cerothen/CMDvpn/releases/latest):
-`cmdvpn-vm-amd64.vmdk` for VirtualBox or VMware, `.vhdx.zip` for Hyper-V, `.qcow2` for QEMU, UTM or Proxmox, and the `arm64` ones for ARM. Make
+`cmdvpn-vm-amd64.vmdk` for VirtualBox or VMware, `.vhdx.zip` for Hyper-V, `.qcow2` for QEMU or Proxmox, and the `arm64` ones for ARM. Make
 a 64-bit Debian machine with that disk, 1 GB of memory, **EFI turned on, Secure Boot off** and a **bridged** network. Its screen asks four questions
 the first time it starts.
 
