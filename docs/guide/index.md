@@ -7,6 +7,7 @@ This gateway sends the devices you choose through a VPN, and blocks them when no
 - [Getting started](getting-started.md)
 - [Connecting a device](connecting-a-device.md)
 - [Dashboard](dashboard.md)
+- [How it works](how-it-works.md)
 
 ## VPNs
 
@@ -35,3 +36,4 @@ This gateway sends the devices you choose through a VPN, and blocks them when no
 - [Network, DNS and proxy](network.md)
 - [Sign-in](sign-in.md)
 - [Personal settings](personal-settings.md)
+- [Commands](commands.md)

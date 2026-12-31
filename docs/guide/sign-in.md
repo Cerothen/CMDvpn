@@ -25,6 +25,8 @@ Lets you sign in with an OIDC provider, such as Authentik, Authelia or Keycloak.
 
 Your web password keeps working too, unless you turn it off.
 
+For a provider at home, also enter the local IP address of whatever answers HTTPS for it, such as your reverse proxy. Without that, the provider is reached through the VPN, so you can't sign in that way while no VPN works.
+
 ## Turn the password off
 
 First sign in through the provider. Then turn off **Allow signing in with the password**. If the provider stops working later, run this in the container:

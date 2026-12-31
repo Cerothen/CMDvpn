@@ -22,8 +22,8 @@ Browsers and apps that encrypt their DNS lookups (DoH or DoT) are missing, and s
 
 ## What is kept
 
-Under **Settings › Statistics** you choose how long statistics are kept, and whether hostnames are counted at all. You can also leave out a single client, in its own window.
+Hostnames are kept for 7 days and everything else for 365. Under **Settings › Statistics** you can change that, and choose whether hostnames are counted at all. You can also leave out a single client, in its own window.
 
 - Turning counting off keeps what is there until it expires or you delete it.
 - Deleting a client deletes its statistics too.
-- Everything is kept in this container only.
+- Everything is kept on the gateway only, in `/etc/vpngw/stats`.

@@ -5,6 +5,16 @@
 - `dev` is where work goes, and where pre-releases come from.
 - `main` holds full releases. It only ever moves by fast-forwarding it to `dev`, so never commit to it directly.
 
+## Trying it
+
+    node test/demo.js                   # the page with made-up data, at https://localhost:8123
+
+The web page's source is in `web/`, and its built files are in `app/ui`. Building it needs Node.js and npm on your own computer. The gateway
+itself uses no npm packages.
+
+`README.md` stays short: what the gateway is, pictures, the main features and the shortest way to install it. Everything else goes in
+`docs/install.md` or `docs/guide`. Take pictures from the demo page, never from a real gateway.
+
 ## Before you push
 
     bash test/run.sh                    # the gateway

@@ -5,6 +5,10 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+### Improved
+- The readme is a short introduction with pictures. The rest moved to `docs/install.md` and the help.
+- Two new help articles: **How it works**, about what prevents leaks and why the gateway is built this way, and **Commands**.
+
 ## v2026.12.30.0054
 
 The Linux packages and the Windows virtual machine are new. They pass the automatic tests, with made-up networks and VPNs, but haven't been tried in a real home yet.

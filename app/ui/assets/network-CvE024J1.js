@@ -11,7 +11,7 @@ Which networks at home may use the gateway, how names are looked up, and the pro
 
 Lookups from clients always go through the VPN. Lookups that clients send to another DNS server at home are redirected through the VPN too.
 
-If the DNS server stops answering, a backup one is used through the same VPN: 1.1.1.1 or 9.9.9.9. If none answers, the next VPN takes over.
+If the DNS server stops answering, a backup one is used through the same VPN: 1.1.1.1 or 9.9.9.9. If none answers, the next VPN takes over. It goes back to the usual server once that works again.
 
 The gateway forwards lookups. It doesn't run a DNS server of its own. For the [statistics](statistics.md#hostnames) it counts which names clients look up, unless you turn that off.
 

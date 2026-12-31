@@ -1,0 +1,40 @@
+# Third-party software
+
+CMDvpn itself is under the [Apache License 2.0](../LICENSE). It uses the software below, each under its own license.
+
+## On the gateway
+
+Installed from the system's own packages, except for Apprise, which comes from PyPI, and Node.js, which some installations get from nodejs.org.
+
+| Software | Used for | License |
+|---|---|---|
+| [WireGuard tools](https://www.wireguard.com) | WireGuard tunnels | GPL-2.0 |
+| [OpenVPN](https://openvpn.net) | OpenVPN tunnels | GPL-2.0 |
+| [nftables](https://www.nftables.org) | The firewall | GPL-2.0 |
+| [iproute2](https://wiki.linuxfoundation.org/networking/iproute2) | Routes and network settings | GPL-2.0 |
+| [Node.js](https://nodejs.org) | The gateway and its web page | MIT |
+| [Apprise](https://github.com/caronc/apprise) | Alerts | BSD-2-Clause |
+| [Python](https://www.python.org) | Runs Apprise | PSF-2.0 |
+| [tcpdump](https://www.tcpdump.org) | Counting hostnames | BSD-3-Clause |
+| [iperf3](https://github.com/esnet/iperf) | Speed tests | BSD-3-Clause |
+| [OpenSSL](https://www.openssl.org) | Certificates | Apache-2.0 |
+
+## In the web page
+
+| Software | Used for | License |
+|---|---|---|
+| [React](https://react.dev) | The page itself | MIT |
+| [Mantine](https://mantine.dev) and [Mantine DataTable](https://icflorescu.github.io/mantine-datatable) | Buttons, windows and lists | MIT |
+| [Tabler Icons](https://tabler.io/icons) | Icons | MIT |
+| [TanStack Query and Router](https://tanstack.com) | Loading data, addresses of pages | MIT |
+| [dnd kit](https://dndkit.com) | Dragging VPNs into order | MIT |
+| [i18next](https://www.i18next.com) and react-i18next | Languages | MIT |
+| [react-markdown](https://github.com/remarkjs/react-markdown), remark-gfm, rehype-slug and [MiniSearch](https://github.com/lucaong/minisearch) | The help and its search | MIT |
+| clsx | Styles | MIT |
+| github-slugger | Links to headings in the help | ISC |
+| [Outfit](https://github.com/Outfitio/Outfit-Fonts) | The font of headings | OFL-1.1 |
+
+Exact versions are in `web/package-lock.json`, `setup.sh` and `packaging/nfpm.yaml`.
+
+WireGuard is a registered trademark of Jason A. Donenfeld, and OpenVPN of OpenVPN Inc. CMDvpn isn't affiliated with them, or with any other
+project or company named here.

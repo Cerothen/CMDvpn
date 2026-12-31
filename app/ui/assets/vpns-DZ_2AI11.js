@@ -41,7 +41,7 @@ The switch on a VPN leaves it out without removing it or changing the order. It 
 
 A VPN can have a data limit, such as 1 TB over 1 month. At its limit it is passed over until the next period starts, and clients move to the next VPN. If all of them are at their limit, clients stay blocked.
 
-The count includes speed tests and the hot spare. A leak test that is running is finished first.
+Downloads and uploads count together, and so do speed tests and the hot spare. The gateway notices the limit within seconds, so a little more can go through. Clearing the statistics doesn't change the count, but **Start count again** does. A leak test that is running is finished first.
 
 > **Example:** Your provider allows 1 TB from the 15th of each month. Enter 950 GB over 1 month, counted from the 15th. That leaves room if the provider counts a little more.
 

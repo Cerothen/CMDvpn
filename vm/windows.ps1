@@ -5,7 +5,7 @@ Installs CMDvpn on Windows, as a small virtual machine in Hyper-V.
 In PowerShell as administrator:
   irm https://raw.githubusercontent.com/Cerothen/CMDvpn/main/vm/windows.ps1 -OutFile cmdvpn.ps1; powershell -ExecutionPolicy Bypass -File cmdvpn.ps1
 Needs Windows Pro, Enterprise, Education or Server, 64-bit, with Hyper-V turned on, and a cable to your home network: over Wi-Fi, other
-devices usually can't reach a virtual machine. On Windows Home, use the .vmdk file of the release in VirtualBox (see README.md).
+devices usually can't reach a virtual machine. On Windows Home, use the .vmdk file of the release in VirtualBox (see docs/install.md).
 .PARAMETER Ip
 The gateway's address, such as 192.168.1.60/24. Outside your router's DHCP range.
 .PARAMETER Router
@@ -44,7 +44,7 @@ $goodPassword = { param($x) if ($x.Length -lt 10) { 'Use at least 10 characters.
 $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Fail 'start PowerShell with "Run as administrator" and try again' }
 if (-not (Get-Command New-VM -ErrorAction SilentlyContinue) -or -not (Get-Service vmms -ErrorAction SilentlyContinue)) {
-  Fail "Hyper-V is not turned on. On Windows Pro, Enterprise or Education, run this, restart, and try again:`n  Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All`nWindows Home doesn't have it. Use VirtualBox there, see README.md"
+  Fail "Hyper-V is not turned on. On Windows Pro, Enterprise or Education, run this, restart, and try again:`n  Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All`nWindows Home doesn't have it. Use VirtualBox there, see https://github.com/Cerothen/CMDvpn/blob/main/docs/install.md"
 }
 if (Get-VM -Name $Name -ErrorAction SilentlyContinue) { Fail "there already is a virtual machine called $Name. It updates itself, from its web page" }
 
