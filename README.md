@@ -427,3 +427,7 @@ This needs Node.js and npm on your own computer. The gateway itself uses no npm 
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+## Contributors
+
+[@claude](https://github.com/claude)
