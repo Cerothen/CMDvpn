@@ -1,6 +1,7 @@
 # Third-party software
 
-CMDvpn itself is under the [Apache License 2.0](../LICENSE). It uses the software below, each under its own license.
+CMDvpn itself is under the [Apache License 2.0](../LICENSE). It uses the software below, each under its own license. The tables show the main license
+of each. Some contain parts under others, which their own license files list.
 
 ## On the gateway
 
@@ -9,7 +10,7 @@ Installed from the system's own packages, except for Apprise, which comes from P
 | Software | Used for | License |
 |---|---|---|
 | [WireGuard tools](https://www.wireguard.com) | WireGuard tunnels | GPL-2.0 |
-| [OpenVPN](https://openvpn.net) | OpenVPN tunnels | GPL-2.0 |
+| [OpenVPN](https://openvpn.net) | OpenVPN tunnels | GPL-2.0, with an exception for OpenSSL |
 | [nftables](https://www.nftables.org) | The firewall | GPL-2.0 |
 | [iproute2](https://wiki.linuxfoundation.org/networking/iproute2) | Routes and network settings | GPL-2.0 |
 | [Node.js](https://nodejs.org) | The gateway and its web page | MIT |
@@ -36,5 +37,5 @@ Installed from the system's own packages, except for Apprise, which comes from P
 
 Exact versions are in `web/package-lock.json`, `setup.sh` and `packaging/nfpm.yaml`.
 
-WireGuard is a registered trademark of Jason A. Donenfeld, and OpenVPN of OpenVPN Inc. CMDvpn isn't affiliated with them, or with any other
+WireGuard is a registered trademark of Jason A. Donenfeld. OpenVPN is a trademark of OpenVPN Inc. CMDvpn isn't affiliated with them, or with any other
 project or company named here.
