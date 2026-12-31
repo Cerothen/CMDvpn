@@ -78,6 +78,8 @@ it sends itself is blocked too, unless it goes through a VPN. Give it a fixed ad
 
     sudo cmdvpn-setup
 
+`cmdvpn.apk` is a package for Alpine Linux, not an Android app. A phone needs no app: see [Connecting a device](guide/connecting-a-device.md).
+
 Installing the package changes nothing yet. `cmdvpn-setup` checks the machine, says what is in the way and asks before it sets anything
 up. `cmdvpn-setup --check` only checks. It turns off the system's own firewall, such as firewalld or ufw, because the gateway brings one,
 and it refuses a machine that also runs Docker or virtual machines. It doesn't touch your SSH settings.
