@@ -5,6 +5,10 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+## v2026.12.31.1646
+
+The full release of everything in v2026.12.30.0054, with:
+
 ### Improved
 - The readme is a short introduction with pictures. The rest moved to `docs/install.md` and the help.
 - Two new help articles: **How it works**, about what prevents leaks and why the gateway is built this way, and **Commands**.

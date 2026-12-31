@@ -9,9 +9,6 @@ Every way ends with the same gateway and web page. Both x86-64 and 64-bit ARM wo
 | A Linux server that already runs Docker | [Docker Compose](#in-docker) |
 | Windows | [A small virtual machine](#on-windows) |
 
-The newest features are in pre-releases before they reach a full release. The Linux packages and the virtual machine are so far only in a
-pre-release. [All releases](https://github.com/Cerothen/CMDvpn/releases) lists both kinds.
-
 ## On a Proxmox host
 
 In the host's shell, as root:
@@ -72,7 +69,7 @@ Turn on **Include pre-releases** under **System > Updates** to hear about later 
 
 A spare computer, a Raspberry Pi with a 64-bit system, or a virtual machine. It becomes the gateway and nothing else, because everything
 it sends itself is blocked too, unless it goes through a VPN. Give it a fixed address first. Download the package from the
-[newest release that has it](https://github.com/Cerothen/CMDvpn/releases), then:
+[newest release](https://github.com/Cerothen/CMDvpn/releases/latest), then:
 
     sudo apt install ./cmdvpn.deb                      # Debian 13, Ubuntu 25.04, Raspberry Pi OS 13, or newer
     sudo dnf install --nogpgcheck ./cmdvpn.rpm         # Fedora
@@ -98,7 +95,7 @@ starts together with the computer, which has to stay on. Use a cable: over Wi-Fi
     irm https://raw.githubusercontent.com/Cerothen/CMDvpn/main/vm/windows.ps1 -OutFile cmdvpn.ps1
     powershell -ExecutionPolicy Bypass -File cmdvpn.ps1
 
-**Windows Home, or any other virtual machine software:** download a disk from the [newest release that has it](https://github.com/Cerothen/CMDvpn/releases):
+**Windows Home, or any other virtual machine software:** download a disk from the [newest release](https://github.com/Cerothen/CMDvpn/releases/latest):
 `cmdvpn-vm-amd64.vmdk` for VirtualBox or VMware, `.vhdx.zip` for Hyper-V, `.qcow2` for QEMU or Proxmox, and the `arm64` ones for ARM. Make
 a 64-bit Debian machine with that disk, 1 GB of memory, **EFI turned on, Secure Boot off** and a **bridged** network. Its screen asks four questions
 the first time it starts.

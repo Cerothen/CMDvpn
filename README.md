@@ -76,7 +76,6 @@ docker compose up -d
 
 Then open `https://GATEWAY_IP`. The [install guide](docs/install.md) has the details, and covers packages
 for Debian, Fedora, Arch and Alpine, Raspberry Pi and Windows.
-Some features above are still only in pre-releases, and it [shows how to get one](docs/install.md#pre-releases).
 
 ## Documentation
 
