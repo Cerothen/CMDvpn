@@ -3,8 +3,9 @@ import { IconChevronDown, IconPencil, IconPlus, IconX } from '@tabler/icons-reac
 import { useState, type ReactNode } from 'react';
 import { t } from '../i18n';
 import { useEditor } from './EditorStack';
+import { SortableCards, type SortParts } from './Sortable';
 
-export interface Choice { value: string; label: string; /** Tells items apart, such as a type or what else it is linked to. */ hint?: string }
+export interface Choice { value: string; label: string; /** Tells items apart, such as a type or what else it is linked to. */ hint?: string; /** It can't be opened, because it is built in. */ fixed?: boolean }
 const byName = (a: Choice, b: Choice) => a.label.localeCompare(b.label, undefined, { numeric: true });
 
 /** One linked item: choose it, open it, or make a new one that is chosen after its Save. `none` is a first choice that links nothing. */
@@ -20,11 +21,22 @@ export function PickLink({ kind, options, value, onChange, none, newLabel, clear
   );
 }
 
-/** Several linked items: each opens, ✕ only removes the link. */
-export function LinkList({ kind, options, value, onChange, extra }: { kind: string; options: Choice[]; value: string[]; onChange: (ids: string[]) => void; /** More about the link itself, in its row. */ extra?: (id: string) => ReactNode }) {
+/** Several linked items: each opens, ✕ only removes the link. `ordered`: their order counts, and can be changed. */
+export function LinkList({ kind, options, value, onChange, extra, ordered, empty }: { ordered?: boolean; /** What it means that nothing is linked. */ empty?: string; kind: string; options: Choice[]; value: string[]; onChange: (ids: string[]) => void; /** More about the link itself, in its row. */ extra?: (id: string) => ReactNode }) {
   const editor = useEditor(), [find, setFind] = useState('');
   const known = new Map(options.map((o) => [o.value, o]));
-  const rows = value.map((id): Choice => known.get(id) ?? { value: id, label: '…' }).sort(byName), free = options.filter((o) => !value.includes(o.value)).sort(byName);
+  const linked = value.map((id): Choice => known.get(id) ?? { value: id, label: '…' }), rows = ordered ? linked : linked.sort(byName), free = options.filter((o) => !value.includes(o.value)).sort(byName);
+  const row = (o: Choice, i?: number, sort?: SortParts) => (
+    <Group gap="xs" wrap="nowrap">
+      {sort?.handle}{i !== undefined && <Text size="sm" c="dimmed" w={18} ta="right">{i + 1}</Text>}
+      {o.fixed ? <Text size="sm" truncate style={{ flex: '1 1 120px', minWidth: 0 }}>{o.label}</Text> : <UnstyledButton onClick={() => editor.open(kind, o.value)} style={{ flex: '1 1 120px', minWidth: 0 }}><Text size="sm" truncate>{o.label}</Text></UnstyledButton>}
+      {o.hint && <Badge size="sm" variant="light" color="gray" tt="none">{o.hint}</Badge>}
+      {extra?.(o.value)}
+      {sort?.arrows}
+      <ActionIcon variant="subtle" color="red" aria-label={t('links.remove', { name: o.label })} title={t('links.removeHint')} onClick={() => onChange(value.filter((x) => x !== o.value))}><IconX size={16} /></ActionIcon>
+    </Group>
+  );
+  const move = (from: number, to: number) => { if (from < 0 || to < 0 || from === to) return; const next = [...value]; next.splice(to, 0, ...next.splice(from, 1)); onChange(next); };
   return (
     <div>
       <Menu position="bottom-start" withinPortal onClose={() => setFind('')}>
@@ -36,17 +48,9 @@ export function LinkList({ kind, options, value, onChange, extra }: { kind: stri
           <Menu.Divider /><Menu.Item leftSection={<IconPlus size={14} />} onClick={() => editor.open(kind, null, (id) => onChange([...value, id]))}>{t('links.createNew')}</Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      {rows.map((o) => (
-        <Paper key={o.value} withBorder p="xs" mb={6}>
-          <Group gap="xs" wrap="nowrap">
-            <UnstyledButton onClick={() => editor.open(kind, o.value)} style={{ flex: '1 1 120px', minWidth: 0 }}><Text size="sm" truncate>{o.label}</Text></UnstyledButton>
-            {o.hint && <Badge size="sm" variant="light" color="gray" tt="none">{o.hint}</Badge>}
-            {extra?.(o.value)}
-            <ActionIcon variant="subtle" color="red" aria-label={t('links.remove', { name: o.label })} title={t('links.removeHint')} onClick={() => onChange(value.filter((x) => x !== o.value))}><IconX size={16} /></ActionIcon>
-          </Group>
-        </Paper>
-      ))}
-      {!rows.length && <Text size="sm" c="dimmed">{t('links.empty')}</Text>}
+      {ordered ? <SortableCards small items={rows.map((o) => ({ ...o, id: o.value, name: o.label }))} onMove={move}>{(o, i, sort) => row(o, i, sort)}</SortableCards>
+        : rows.map((o) => <Paper key={o.value} withBorder p="xs" mb={6}>{row(o)}</Paper>)}
+      {!rows.length && <Text size="sm" c="dimmed">{empty ?? t('links.empty')}</Text>}
     </div>
   );
 }

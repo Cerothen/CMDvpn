@@ -1,14 +1,15 @@
-import { Button, Group, PasswordInput, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Fieldset, Group, PasswordInput, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { api, refresh, useStatus } from '../app/api';
-import { info } from '../help/help';
+import { Info, info } from '../help/help';
 import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../kit/EditorStack';
 import { act, failed, saved, useForm } from '../kit/form';
+import { LinkList } from '../kit/Links';
 import { Option } from '../kit/Option';
 import { t } from '../i18n';
 import { limitError, LimitFields, toDraft, toLimit } from './Limits';
 import { VpnFiles } from './VpnFiles';
-import { DropFiles, failedNote, KIND, LoginPick, MAX_FILE, nameFrom, tooLarge, useRemoveVpns } from './VpnParts';
+import { DropFiles, failedNote, KIND, LoginPick, MAX_FILE, nameFrom, providerChoices, tooLarge, useRemoveVpns } from './VpnParts';
 
 const wantsLogin = (text: string) => /^\s*auth-user-pass/m.test(text);
 
@@ -21,7 +22,7 @@ function VpnWindow(p: EditorProps) {
 function VpnEditor({ id, onClose, onSaved, onMany }: EditorProps & { onMany: (files: File[]) => void }) {
   const s = useStatus(), old = s.profiles.find((p) => p.id === id), remove = useRemoveVpns(), editor = useEditor();
   const [file, setFile] = useState('');
-  const f = useForm({ name: old?.name ?? '', text: '', login: old?.login ?? '', user: old?.user ?? '', pass: '', limit: toDraft(old?.limit) }, {
+  const f = useForm({ name: old?.name ?? '', text: '', login: old?.login ?? '', user: old?.user ?? '', pass: '', limit: toDraft(old?.limit), providers: old?.providers ?? [] }, {
     limit: (d) => limitError(d.limit),
     name: (d) => (d.name.trim() || !old ? '' : t('vpns.giveTheVpnAName')),
     text: (d) => (d.text.trim() || old ? '' : t('vpns.chooseAVpnFileOr')),
@@ -64,6 +65,10 @@ function VpnEditor({ id, onClose, onSaved, onMany }: EditorProps & { onMany: (fi
           </SimpleGrid>
         )}
         <LimitFields kind="vpn" id={id} name={old?.name ?? ''} limit={old?.limit} quota={old?.quota} draft={f.d.limit} set={(limit) => f.set({ limit })} error={f.errors.limit} />
+        <Option id="providers"><Fieldset legend={<Group gap={4}>{t('kind.provider.many')}<Info text={t('about.vpnProviders')} /></Group>}>
+          <LinkList kind="provider" ordered value={f.d.providers} onChange={(providers) => f.set({ providers })} options={providerChoices(s)} empty={t('vpns.testedWithTheMain')} />
+          {f.errors.providers && <Text size="xs" c="red">{f.errors.providers}</Text>}
+        </Fieldset></Option>
         {old?.needsAuth && !old.login && !f.dirty && <Group gap="xs"><Button variant="light" size="compact-sm" onClick={() => void share()}>{t('vpns.shareThisLogin')}</Button><Text size="xs" c="dimmed">{t('vpns.savesItSoThatYour')}</Text></Group>}
       </Stack>
     </EditorWindow>

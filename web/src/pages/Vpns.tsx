@@ -15,6 +15,7 @@ import { t } from '../i18n';
 import { noSpeedTest } from './Checks';
 import { QuotaBar } from './Limits';
 import { saveSettings } from './Settings';
+import './VpnBulk';
 import './VpnEditor';
 import { KIND, useRemoveVpns } from './VpnParts';
 
@@ -26,15 +27,16 @@ function Result({ v, connected }: { v: Vpn; connected: boolean }) {
   return <Badge variant="light" tt="none" color={v.result ? 'blue' : 'gray'}>{v.result ? t('vpns.ready') : t('vpns.notTriedYet')}</Badge>;
 }
 
-/** What moved a VPN down while the gateway chooses. Its speed is shown beside it. */
-function reason(r?: Status['ranking'][number]) {
+/** What else decides the place of a VPN while the gateway chooses. Its speed is shown beside it. */
+function reason(s: Status, r?: Status['ranking'][number]) {
   if (!r) return '';
-  return [r.failing ? t('vpns.failedRecently') : r.mbps ? '' : t('vpns.notTestedYet'), r.drops ? t('vpns.droppedWeek', { count: r.drops }) : ''].filter(Boolean).join('. ');
+  const via = s.speed.sources.find((x) => x.id === r.source)?.name ?? '';
+  return [!r.mbps || r.source === r.scale ? '' : r.comparable ? t('vpns.countsAs', { via, as: r.as }) : t('vpns.notComparableYet', { via }), r.failing ? t('vpns.failedRecently') : r.mbps ? '' : t('vpns.notTestedYet'), r.drops ? t('vpns.droppedWeek', { count: r.drops }) : ''].filter(Boolean).join('. ');
 }
 
 function Row({ v, i, sort, connected, ticked, onTick }: { v: Vpn; ticked: boolean; onTick: (on: boolean) => void; i: number; /** Without a handle, the gateway chooses the order. */ sort: SortParts; connected: boolean }) {
   const editor = useEditor(), remove = useRemoveVpns(), s = useStatus(), mine = !!sort.handle;
-  const testing = s.speed.running === v.name, speed = v.speed, rank = s.ranking.find((r) => r.id === v.id), why = reason(rank), usual = mine ? speed?.usual : rank?.mbps;
+  const testing = s.speed.running === v.name, speed = v.speed, rank = s.ranking.find((r) => r.id === v.id), why = reason(s, rank), usual = mine ? speed?.usual : rank?.mbps;
   const turn = (on: boolean) => act(async () => { await api('enableProfile', { id: v.id, on }); await refresh(); });
   return (
       <Group gap="sm" justify="space-between">
@@ -117,7 +119,7 @@ export function Vpns() {
       {list.length > 0 && (
         <Group gap="md" mih={26} px="sm">
           <Checkbox size="xs" label={chosen.length ? t('common.selected', { n: chosen.length }) : t('vpns.selectAll')} aria-label={t('vpns.selectAll')} checked={all} indeterminate={!all && chosen.length > 0} onChange={() => setTicked(all ? [] : list.map((p) => p.id))} />
-          {chosen.length > 0 && <Group gap="xs"><Button size="compact-sm" variant="light" color="red" onClick={() => void remove(chosen)}>{t('common.delete')}</Button><Button size="compact-sm" variant="subtle" onClick={() => setTicked([])}>{t('common.clearSelection')}</Button></Group>}
+          {chosen.length > 0 && <Group gap="xs"><Button size="compact-sm" variant="light" onClick={() => (chosen.length > 1 ? editor.open('vpnbulk', chosen.map((p) => p.id).join()) : editor.open('vpn', chosen[0].id))}>{t('common.edit')}</Button><Button size="compact-sm" variant="light" color="red" onClick={() => void remove(chosen)}>{t('common.delete')}</Button><Button size="compact-sm" variant="subtle" onClick={() => setTicked([])}>{t('common.clearSelection')}</Button></Group>}
         </Group>
       )}
       <SortableCards items={list} onMove={best ? undefined : (from, to) => void move(from, to)}>

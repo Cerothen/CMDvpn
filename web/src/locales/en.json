@@ -247,7 +247,6 @@
     "tests": "Tests",
     "aSpeedTestIsRunning": "A speed test is running",
     "waitForTheLeakTest": "Wait for the leak test to finish",
-    "theResultIsOnlyFor": "The result is only for you to see. It doesn't change which VPN is best.",
     "allThatAreSwitchedOn": "All that are switched on",
     "provider": "Provider",
     "main": "{{name}} (main)",
@@ -272,7 +271,10 @@
     "onlyWhenIStartOne": "Only when I start one",
     "speedTestEvery": "Speed test every",
     "timeZone": "Time zone",
-    "theContainersOwn": "The container's own"
+    "theContainersOwn": "The container's own",
+    "itOnlyCountsFor": "The result only counts for VPNs that use this provider.",
+    "eachVpnWithItsOwn": "Tests with the providers linked to the VPN, in order, until one works. Clients aren't interrupted.",
+    "linkedToTheVpn": "Linked to the VPN"
   },
   "clients": {
     "lockOutTheDeviceYou": "Lock out the device you are using?",
@@ -458,7 +460,7 @@
     "deleteTheProvider": "Delete the provider \"{{name}}\"?",
     "itIsTheMainOne": "It is the main one. Cloudflare takes its place, and the VPNs are tested again.",
     "itsEarlierResultsStayIn": "Its earlier results stay in the list of speed tests.",
-    "theMainProviderIsUsed": "The main provider is used for automatic tests, and its results decide which VPN is best.",
+    "theMainProviderIsUsed": "The main provider tests every VPN that isn't linked to others. Link them in the window of a VPN, or tick several VPNs in the list and press Edit.",
     "makeMain": "Make main",
     "isTheMainProviderNow": "\"{{name}}\" is the main provider now",
     "main": "Main",
@@ -467,7 +469,8 @@
     "seconds2": "{{secs}} seconds",
     "upToMb": "Up to {{size}} MB",
     "eachVpn": "each VPN",
-    "whatItDownloads": "What it downloads"
+    "whatItDownloads": "What it downloads",
+    "theseVpnsLoseTheLink": "These VPNs lose the link to it: {{names}}."
   },
   "settings": {
     "mustBeAWholeNumber": "{{what}} must be a whole number from {{lo}} to {{hi}}.",
@@ -849,7 +852,21 @@
     "wontBeAdded_other": "{{count, number}} files won't be added",
     "droppedWeek_one": "Dropped {{count, number}} time this week",
     "droppedWeek_other": "Dropped {{count, number}} times this week",
-    "chooseTheFilesThemselves": "{{files}}. Choose the .conf or .ovpn files themselves, not a folder or a zip file."
+    "chooseTheFilesThemselves": "{{files}}. Choose the .conf or .ovpn files themselves, not a folder or a zip file.",
+    "countsAs": "Tested with {{via}}, counts as {{as}} Mbps",
+    "notComparableYet": "Only tested with {{via}}, not comparable yet",
+    "testedWithTheMain": "None linked, so it is tested with the main provider"
+  },
+  "bulk": {
+    "keep": "Don't change",
+    "add": "Add",
+    "remove": "Remove",
+    "replace": "Replace",
+    "linkAtLeastOne": "Link at least one.",
+    "vpnsChanged_one": "{{count, number}} VPN changed",
+    "vpnsChanged_other": "{{count, number}} VPNs changed",
+    "editVpns_one": "Edit {{count, number}} VPN",
+    "editVpns_other": "Edit {{count, number}} VPNs"
   },
   "connect": {
     "thisClientIsSwitchedOff": "This client is switched off, so it has no access until you switch it on.",
@@ -1045,7 +1062,7 @@
     "forwardTo": "The port the app on the client listens on. Leave it blank if it is the same.",
     "alertKind": "If yours isn't listed, choose Custom. It takes an Apprise URL, which covers more than a hundred services.",
     "leakEvery": "Tests the connection in use without interrupting it. 0 turns it off.",
-    "speedEvery": "Tests each VPN with the main provider, without interrupting clients. VPNs that are switched off are left out.",
+    "speedEvery": "Tests each VPN with its speed test providers, without interrupting clients. VPNs that are switched off are left out.",
     "sourceUrl": "The direct address of a big file, best 100 MB or more. A page with a download button doesn't work.",
     "sourceSize": "How much of the file is fetched, for at most 10 seconds. A fast connection needs more to reach its full speed. From 5 to 1000 MB.",
     "sourceHost": "Your own server on the internet, or a public one. Lists of public iperf3 servers are easy to find. One at home can't be reached through a VPN.",
@@ -1068,7 +1085,8 @@
     "users": "Usernames or verified email addresses, separated by commas. Nobody else can sign in.",
     "groups": "Group names from the provider, separated by commas. Everyone in them can sign in.",
     "oidcIp": "For a provider at home: the local address of whatever answers for it, such as your reverse proxy. Without it the provider is reached through the VPN, so signing in this way fails while the VPN is down.",
-    "oidcCa": "Only needed if the provider's certificate comes from a private authority. Paste it as text."
+    "oidcCa": "Only needed if the provider's certificate comes from a private authority. Paste it as text.",
+    "vpnProviders": "Tried from top to bottom until one works, for every speed test of this VPN. Without any, the main provider is used."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -1411,7 +1429,6 @@
     "notInstalledNoVpnIn": "Not installed. No VPN in your list needs it",
     "notInstalledOnlyTheProxys": "Not installed. Only the proxy's hostnames are counted",
     "notInstalledYouHaveNo": "Not installed. You have no alerts",
-    "notInstalledYourMainSpeed": "Not installed. Your main speed test provider doesn't need it",
     "notRunning": "Not running",
     "notifyService": "Notify service",
     "ofTheAccountThatSends": "Of the account that sends the alerts. In Element: All settings, Help & About.",
@@ -1744,7 +1761,12 @@
     "thePeriodOfTheDataLimitMust": "The period of the data limit must be from 1 to {{max}} weeks",
     "thePeriodOfTheDataLimitMustBe": "The period of the data limit must be from 1 to {{max}} months",
     "theListOfVpnsIn": "The list of VPNs in the file is not valid",
-    "thatForwardedPortIsNo": "That forwarded port is no longer there"
+    "thatForwardedPortIsNo": "That forwarded port is no longer there",
+    "aSpeedTestProviderIn": "A speed test provider in the list is no longer there",
+    "chooseTheVpnsToChange": "Choose the VPNs to change",
+    "chooseWhatToChange": "Choose what to change",
+    "notInstalledTheSpeedTest": "Not installed. The speed test providers in use don't need it",
+    "vpnsChanged": "{{size}} VPNs changed"
   },
   "kind": {
     "vpn": {

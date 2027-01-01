@@ -101,16 +101,16 @@ export const noSpeedTest = (s: Status) => (s.speed.running ? t('checks.aSpeedTes
 export function Speeds() {
   const s = useStatus(), sp = s.speed, { data, isLoading } = useHistory();
   const why = noSpeedTest(s), main = s.settings.speed.source, [vpn, setVpn] = useState(''), [source, setSource] = useState('');
-  const from = sp.sources.find((x) => x.id === source) ?? sp.sources.find((x) => x.id === main), one = s.profiles.find((p) => p.id === vpn);
+  const from = sp.sources.find((x) => x.id === source), one = s.profiles.find((p) => p.id === vpn);
   return (
     <Stack>
       {sp.pending && <Alert color="yellow" title={t('common.theVpnInUseIs')}>{t('common.itMaySwitchToAfter', { name: sp.pending.name, at: time(sp.pending.at) })}</Alert>}
       <Card withBorder>
         <Title order={5}>{t('checks.runATest')}</Title>
-        <Text size="sm" c="dimmed">{from && [loads(from, one?.name), from.id !== main ? t('checks.theResultIsOnlyFor') : ''].join(' ')}</Text>
+        <Text size="sm" c="dimmed">{from ? `${loads(from, one?.name)} ${t('checks.itOnlyCountsFor')}` : t('checks.eachVpnWithItsOwn')}</Text>
         <Group align="flex-end" mt="xs">
           <Select label="VPN" allowDeselect={false} w={{ base: '100%', xs: 220 }} data={[{ value: '', label: t('checks.allThatAreSwitchedOn') }, ...s.profiles.map((p) => ({ value: p.id, label: p.name }))]} value={one ? vpn : ''} onChange={(v) => setVpn(v ?? '')} />
-          <Select label={t('checks.provider')} allowDeselect={false} w={{ base: '100%', xs: 280 }} data={sp.sources.map((x) => ({ value: x.id, label: x.id === main ? t('checks.main', { name: x.name }) : x.name }))} value={from?.id ?? null} onChange={(v) => setSource(v ?? '')} />
+          <Select label={t('checks.provider')} allowDeselect={false} w={{ base: '100%', xs: 280 }} data={[{ value: '', label: t('checks.linkedToTheVpn') }, ...sp.sources.map((x) => ({ value: x.id, label: x.id === main ? t('checks.main', { name: x.name }) : x.name }))]} value={from?.id ?? ''} onChange={(v) => setSource(v ?? '')} />
           <Button loading={!!sp.running} disabled={!!why} title={why || undefined} onClick={() => void act(async () => { await api('speedNow', { ...(one ? { id: one.id } : {}), ...(from ? { source: from.id } : {}) }); await refresh(); })}>{one ? t('common.testSpeed') : t('checks.testSpeeds')}</Button>
         </Group>
         <Text size="sm" c="dimmed" mt="xs" role="status">{sp.running ? t('checks.testing', { running: sp.running }) : why ? `${why}.` : sp.next ? t('checks.theNextTestRunsBy', { next: time(sp.next) }) : t('checks.automaticSpeedTestsAreOff')}</Text>

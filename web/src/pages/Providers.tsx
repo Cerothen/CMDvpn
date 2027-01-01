@@ -2,6 +2,7 @@ import { Badge, Group, NumberInput, SegmentedControl, SimpleGrid, Stack, Text, T
 import { api, refresh, useStatus, type Source } from '../app/api';
 import { useConfirm } from '../kit/Confirm';
 import { EditorWindow, registerEditor, type EditorProps } from '../kit/EditorStack';
+import { usesOf } from '../app/items';
 import { act, saved, useForm } from '../kit/form';
 import { byteUnit } from '../app/format';
 import { info } from '../help/help';
@@ -60,11 +61,12 @@ registerEditor('provider', ProviderEditor);
 export function Providers() {
   const s = useStatus(), main = s.settings.speed.source, confirm = useConfirm();
   const remove = async (x: Source) => {
-    if (!(await confirm({ title: t('providers.deleteTheProvider', { name: x.name }), body: x.id === main ? t('providers.itIsTheMainOne') : t('providers.itsEarlierResultsStayIn'), confirmLabel: t('common.delete'), danger: true }))) return;
+    const names = usesOf(s, 'provider', x.id).map((p) => p.name).join(', ');
+    if (!(await confirm({ title: t('providers.deleteTheProvider', { name: x.name }), body: [x.id === main ? t('providers.itIsTheMainOne') : t('providers.itsEarlierResultsStayIn'), names && t('providers.theseVpnsLoseTheLink', { names })].filter(Boolean).join(' '), confirmLabel: t('common.delete'), danger: true }))) return;
     await act(async () => { await api('removeSource', { id: x.id }); await refresh(); }, t('common.deleted'));
   };
   return (
-    <ItemList kind="provider" text={t('providers.theMainProviderIsUsed')} rows={s.speed.sources} builtIn={(x) => x.builtIn} onRemove={(x) => void remove(x)}
+    <ItemList kind="provider" text={t('providers.theMainProviderIsUsed')} rows={s.speed.sources} uses={(x) => usesOf(s, 'provider', x.id)} builtIn={(x) => x.builtIn} onRemove={(x) => void remove(x)}
       actions={[{ label: t('providers.makeMain'), onClick: (x) => void act(async () => { await api('mainSource', { id: x.id }); await refresh(); }, t('providers.isTheMainProviderNow', { name: x.name })), hidden: (x) => x.id === main }]}
         columns={[
           { key: 'name', title: t('common.name'), card: 'title', value: (x) => x.name, render: (x) => <Group gap="xs" wrap="nowrap">{x.name}{x.id === main && <Badge variant="light" tt="none">{t('providers.main')}</Badge>}</Group> },

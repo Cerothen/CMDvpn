@@ -36,4 +36,39 @@ function clean(b) {
 }
 // Results are only comparable if they were measured the same way. The name doesn't matter for that.
 const sameWay = (a, b) => ['kind', 'url', 'size', 'host', 'port', 'portTo', 'secs'].every(k => a[k] === b[k]);
-module.exports = { MAIN, BUILTIN, clean, webAddress, sameWay };
+
+// ---- comparing VPNs
+// A VPN can be tested with other providers than the next one, and a provider can be nearer or faster than another. So results are only compared
+// directly if they come from the same provider. Others are brought onto one scale with the VPNs that were tested with both.
+const middle = l => l.length ? [...l].sort((a, b) => a - b)[l.length >> 1] : 0;
+// tests: all results, newest first. since(id): results of that VPN count from then on, or Infinity for a VPN that is gone.
+function results(tests, since, main = MAIN) {
+  const by = new Map(); // VPN id -> provider id -> its newest speeds, and whether the last try failed
+  for (const x of tests) {
+    if (!(x.t > since(x.id)) || x.link) continue; // link: the VPN itself didn't connect, which says nothing about the provider
+    let of = by.get(x.id); if (!of) by.set(x.id, of = new Map()); const s = x.source || main; let r = of.get(s); if (!r) of.set(s, r = { l: [], failed: !x.mbps });
+    if (x.mbps && r.l.length < 5) r.l.push(x.mbps);
+  }
+  const usual = (id, s) => { const r = (by.get(id) || new Map()).get(s); return r ? middle(r.l) : 0; };
+  const works = (id, s) => { const r = (by.get(id) || new Map()).get(s); return !!r && !r.failed; };
+  return {
+    // What a VPN can be judged by, in its own order. Providers that failed the last time only count if there is nothing else.
+    pool(id, sources) { const l = sources.map(s => ({ source: s, mbps: usual(id, s) })).filter(x => x.mbps), good = l.filter(x => works(id, x.source)); return good.length ? good : l; },
+    works,
+    // How much faster b is than a, by the VPNs that were tested with both. 0: not known.
+    ratio: (a, b) => middle([...by.keys()].filter(id => works(id, a) && works(id, b)).map(id => usual(id, b) / usual(id, a))),
+  };
+}
+// list: [{ id, pool }]. Returns for each id { mbps, source, as, comparable }: what was measured and with what, and what that is on the scale of the
+// provider that most of the list was tested with. An estimate never makes a VPN look faster than the fastest one that was really measured.
+function compare(list, r, main) {
+  const n = new Map(); for (const x of list) for (const y of x.pool) n.set(y.source, (n.get(y.source) || 0) + 1);
+  const scale = [...n.keys()].sort((a, b) => n.get(b) - n.get(a) || (b === main) - (a === main) || (a < b ? -1 : 1))[0] || '', on = x => x.pool.find(y => y.source === scale);
+  const top = Math.max(0, ...list.map(x => (on(x) || { mbps: 0 }).mbps));
+  return { scale, of: new Map(list.map(x => {
+    const y = on(x) || x.pool[0]; if (!y) return [x.id, { mbps: 0, source: '', as: 0, comparable: false }];
+    const by = y.source === scale ? 1 : r.ratio(y.source, scale), as = by > 1 ? Math.min(y.mbps * by, Math.max(y.mbps, top)) : y.mbps * by;
+    return [x.id, { ...y, as: Math.round(as * 10) / 10, comparable: by > 0 }];
+  })) };
+}
+module.exports = { MAIN, BUILTIN, clean, webAddress, sameWay, results, compare };

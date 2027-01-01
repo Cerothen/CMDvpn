@@ -45,6 +45,16 @@ Downloads and uploads count together, and so do speed tests and the hot spare. T
 
 > **Example:** Your provider allows 1 TB from the 15th of each month. Enter 950 GB over 1 month, counted from the 15th. That leaves room if the provider counts a little more.
 
+## Edit several VPNs
+
+Tick the VPNs in the list and press **Edit**. For their [speed test providers](speed-tests.md#providers-for-a-vpn), choose what happens to the links:
+
+| Choice | What it does |
+| --- | --- |
+| **Add** | Puts the providers after the ones a VPN has. A VPN that only used the main provider keeps it in first place. |
+| **Remove** | Takes the providers out. A VPN without any uses the main one. |
+| **Replace** | Gives all the VPNs the same providers in the same order. |
+
 ## Delete VPNs
 
 Choose **Delete** in the menu of a VPN. To delete several, tick them in the list and press **Delete**. If the one in use is among them, another takes over.

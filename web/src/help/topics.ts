@@ -31,6 +31,7 @@ export const PAGE_HELP: Record<string, string> = {
 /** For every window by its kind. */
 export const EDITOR_HELP: Record<string, string> = {
   vpn: 'vpns.md#add-a-vpn',
+  vpnbulk: 'vpns.md#edit-several-vpns',
   vpnstats: 'statistics.md#vpns',
   login: 'saved-logins.md',
   client: 'clients.md#add-a-client',

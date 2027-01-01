@@ -247,7 +247,6 @@
     "tests": "Tests",
     "aSpeedTestIsRunning": "Ein Geschwindigkeitstest läuft",
     "waitForTheLeakTest": "Warten Sie, bis der Lecktest fertig ist",
-    "theResultIsOnlyFor": "Das Ergebnis ist nur für Sie. Es ändert nicht, welches VPN das beste ist.",
     "allThatAreSwitchedOn": "Alle eingeschalteten",
     "provider": "Anbieter",
     "main": "{{name}} (Hauptanbieter)",
@@ -272,7 +271,10 @@
     "onlyWhenIStartOne": "Nur wenn ich einen starte",
     "speedTestEvery": "Geschwindigkeitstest alle",
     "timeZone": "Zeitzone",
-    "theContainersOwn": "Die des Containers"
+    "theContainersOwn": "Die des Containers",
+    "itOnlyCountsFor": "Das Ergebnis zählt nur für VPNs, die diesen Anbieter verwenden.",
+    "eachVpnWithItsOwn": "Testet mit den Anbietern, die mit dem VPN verknüpft sind, der Reihe nach, bis einer funktioniert. Clients werden nicht unterbrochen.",
+    "linkedToTheVpn": "Mit dem VPN verknüpft"
   },
   "clients": {
     "lockOutTheDeviceYou": "Das Gerät aussperren, das Sie gerade benutzen?",
@@ -458,7 +460,7 @@
     "deleteTheProvider": "Den Anbieter \"{{name}}\" löschen?",
     "itIsTheMainOne": "Er ist der Hauptanbieter. Cloudflare tritt an seine Stelle, und die VPNs werden neu getestet.",
     "itsEarlierResultsStayIn": "Seine früheren Ergebnisse bleiben in der Liste der Geschwindigkeitstests.",
-    "theMainProviderIsUsed": "Der Hauptanbieter wird für automatische Tests verwendet, und seine Ergebnisse entscheiden, welches VPN das beste ist.",
+    "theMainProviderIsUsed": "Der Hauptanbieter testet jedes VPN, das nicht mit anderen verknüpft ist. Verknüpfen Sie sie im Fenster eines VPNs, oder wählen Sie mehrere VPNs in der Liste aus und klicken Sie auf Bearbeiten.",
     "makeMain": "Zum Hauptanbieter machen",
     "isTheMainProviderNow": "\"{{name}}\" ist jetzt der Hauptanbieter",
     "main": "Hauptanbieter",
@@ -467,7 +469,8 @@
     "seconds2": "{{secs}} Sekunden",
     "upToMb": "Bis zu {{size}} MB",
     "eachVpn": "jedes VPN",
-    "whatItDownloads": "Was heruntergeladen wird"
+    "whatItDownloads": "Was heruntergeladen wird",
+    "theseVpnsLoseTheLink": "Diese VPNs verlieren die Verknüpfung: {{names}}."
   },
   "settings": {
     "mustBeAWholeNumber": "{{what}}: Geben Sie eine ganze Zahl von {{lo}} bis {{hi}} ein.",
@@ -849,7 +852,21 @@
     "wontBeAdded_other": "{{count, number}} Dateien werden nicht hinzugefügt",
     "droppedWeek_one": "Diese Woche {{count, number}} Mal abgebrochen",
     "droppedWeek_other": "Diese Woche {{count, number}} Mal abgebrochen",
-    "chooseTheFilesThemselves": "{{files}}. Wählen Sie die .conf- oder .ovpn-Dateien selbst, keinen Ordner und keine Zip-Datei."
+    "chooseTheFilesThemselves": "{{files}}. Wählen Sie die .conf- oder .ovpn-Dateien selbst, keinen Ordner und keine Zip-Datei.",
+    "countsAs": "Getestet mit {{via}}, zählt als {{as}} Mbps",
+    "notComparableYet": "Nur mit {{via}} getestet, noch nicht vergleichbar",
+    "testedWithTheMain": "Nichts verknüpft, daher wird mit dem Hauptanbieter getestet"
+  },
+  "bulk": {
+    "keep": "Nicht ändern",
+    "add": "Hinzufügen",
+    "remove": "Entfernen",
+    "replace": "Ersetzen",
+    "linkAtLeastOne": "Verknüpfen Sie mindestens einen Eintrag.",
+    "vpnsChanged_one": "{{count, number}} VPN geändert",
+    "vpnsChanged_other": "{{count, number}} VPNs geändert",
+    "editVpns_one": "{{count, number}} VPN bearbeiten",
+    "editVpns_other": "{{count, number}} VPNs bearbeiten"
   },
   "connect": {
     "thisClientIsSwitchedOff": "Dieser Client ist ausgeschaltet und hat keinen Zugang, bis Sie ihn einschalten.",
@@ -1045,7 +1062,7 @@
     "forwardTo": "Der Port, an dem die App auf dem Client lauscht. Leer lassen, wenn er gleich ist.",
     "alertKind": "Wenn Ihrer nicht aufgeführt ist, wählen Sie Benutzerdefiniert. Dort geben Sie eine Apprise-URL ein, damit sind über hundert Dienste möglich.",
     "leakEvery": "Testet die verwendete Verbindung, ohne sie zu unterbrechen. 0 schaltet es aus.",
-    "speedEvery": "Testet jedes VPN mit dem Hauptanbieter, ohne Clients zu unterbrechen. Ausgeschaltete VPNs werden ausgelassen.",
+    "speedEvery": "Testet jedes VPN mit seinen Testanbietern, ohne Clients zu unterbrechen. Ausgeschaltete VPNs werden ausgelassen.",
     "sourceUrl": "Die direkte Adresse einer großen Datei, am besten 100 MB oder mehr. Eine Seite mit einem Download-Knopf funktioniert nicht.",
     "sourceSize": "Wie viel der Datei geladen wird, höchstens 10 Sekunden lang. Eine schnelle Verbindung braucht mehr, um ihre volle Geschwindigkeit zu erreichen. Von 5 bis 1000 MB.",
     "sourceHost": "Ihr eigener Server im Internet oder ein öffentlicher. Listen öffentlicher iperf3-Server sind leicht zu finden. Einer zu Hause ist über ein VPN nicht erreichbar.",
@@ -1068,7 +1085,8 @@
     "users": "Benutzernamen oder bestätigte E-Mail-Adressen, durch Kommas getrennt. Niemand sonst kann sich anmelden.",
     "groups": "Gruppennamen des Anbieters, durch Kommas getrennt. Alle darin können sich anmelden.",
     "oidcIp": "Für einen Anbieter zu Hause: die lokale Adresse dessen, was für ihn antwortet, zum Beispiel Ihr Reverse-Proxy. Ohne sie wird der Anbieter über das VPN erreicht, also schlägt diese Anmeldung fehl, solange das VPN ausgefallen ist.",
-    "oidcCa": "Nur nötig, wenn das Zertifikat des Anbieters von einer privaten Stelle kommt. Fügen Sie es als Text ein."
+    "oidcCa": "Nur nötig, wenn das Zertifikat des Anbieters von einer privaten Stelle kommt. Fügen Sie es als Text ein.",
+    "vpnProviders": "Werden bei jedem Geschwindigkeitstest dieses VPNs von oben nach unten versucht, bis einer funktioniert. Ohne Eintrag wird der Hauptanbieter verwendet."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -1411,7 +1429,6 @@
     "notInstalledNoVpnIn": "Nicht installiert. Kein VPN in Ihrer Liste braucht es",
     "notInstalledOnlyTheProxys": "Nicht installiert. Nur die Hostnamen des Proxys werden gezählt",
     "notInstalledYouHaveNo": "Nicht installiert. Sie haben keine Benachrichtigungen",
-    "notInstalledYourMainSpeed": "Nicht installiert. Ihr Haupttestanbieter braucht es nicht",
     "notRunning": "Läuft nicht",
     "notifyService": "Notify-Dienst",
     "ofTheAccountThatSends": "Des Kontos, das die Benachrichtigungen sendet. In Element: Alle Einstellungen, Hilfe und Info.",
@@ -1744,7 +1761,12 @@
     "thePeriodOfTheDataLimitMust": "Der Zeitraum des Datenlimits muss 1 bis {{max}} Wochen lang sein",
     "thePeriodOfTheDataLimitMustBe": "Der Zeitraum des Datenlimits muss 1 bis {{max}} Monate lang sein",
     "theListOfVpnsIn": "Die Liste der VPNs in der Datei ist nicht gültig",
-    "thatForwardedPortIsNo": "Diesen weitergeleiteten Port gibt es nicht mehr"
+    "thatForwardedPortIsNo": "Diesen weitergeleiteten Port gibt es nicht mehr",
+    "aSpeedTestProviderIn": "Einen Testanbieter in der Liste gibt es nicht mehr",
+    "chooseTheVpnsToChange": "Wählen Sie die VPNs aus, die geändert werden sollen",
+    "chooseWhatToChange": "Wählen Sie aus, was geändert werden soll",
+    "notInstalledTheSpeedTest": "Nicht installiert. Die verwendeten Testanbieter brauchen es nicht",
+    "vpnsChanged": "{{size}} VPNs geändert"
   },
   "kind": {
     "vpn": {

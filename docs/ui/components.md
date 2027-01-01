@@ -15,7 +15,7 @@ Look here before writing one, and open a source file only to change it. A test f
 | Open an editor from anywhere | `useEditor` `useEditor().open('login', id)`; `null` as id makes a new one, `onSaved` gets the new id |
 | Holds the open editors (once, in the shell) | `EditorStack` |
 | Field for one linked item | `PickLink` `<PickLink kind label value onChange options none? newLabel? />` |
-| Several linked items | `LinkList` `<LinkList kind value onChange options extra? />` |
+| Several linked items | `LinkList` `<LinkList kind value onChange options ordered? empty? extra? />`; `ordered` if their order counts, `fixed` in an option if it can't be opened |
 | Where an item is used | `UsedBy` `<UsedBy uses={usesOf(s, 'client', id)} />` |
 | Cards in an order that can be dragged | `SortableCards` `<SortableCards items onMove>{(x, i, parts) => …}</SortableCards>` |
 | Question before deleting or losing something | `useConfirm` `if (await confirm({ title, body, list?, confirmLabel, danger? }))`; `ConfirmProvider` once, around the app |

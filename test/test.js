@@ -219,6 +219,41 @@ test('Speed test providers: checked, and only sent to public addresses', () => {
   no({ kind: 'iperf3', host: 'files.example.net', port: 0 }, 'port'); no({ kind: 'iperf3', host: 'files.example.net', port: 5201, portTo: 5200 }, 'portTo'); no({ kind: 'iperf3', host: 'files.example.net', secs: 31 }, 'secs'); no({ kind: 'download', url: 'https://files.example.net/a', size: 5000 }, 'size'); no({ kind: 'ping' }, 'kind');
   A.deepEqual(S.clean({ name: ' Mine ', kind: 'iperf3', host: 'files.example.net', url: 'x', extra: 1 }), { name: 'Mine', kind: 'iperf3', host: 'files.example.net', port: 5201, portTo: 5201, secs: 5 });
 });
+test('Speed results of different providers: one scale, and no VPN looks faster than what was measured', () => {
+  const S = require('../app/speed'), T = (id, source, mbps, o) => ({ id, source, t: 9, ...(mbps ? { mbps } : { error: 'x' }), ...o });
+  const rank = (from, ...tests) => { const r = S.results(tests, id => id === 'gone' ? Infinity : 0), x = S.compare(Object.entries(from).map(([id, l]) => ({ id, pool: r.pool(id, l) })), r, 'c'); return [x.scale, Object.fromEntries([...x.of].map(([id, y]) => [id, [y.source, y.mbps, y.as, y.comparable]]))]; };
+  const all = { a: ['c', 'h'], b: ['c', 'h'], d: ['c', 'h'] };
+  A.deepEqual(rank(all, T('a', 'c', 100), T('b', 'c', 300), T('d', 'c', 200)), ['c', { a: ['c', 100, 100, true], b: ['c', 300, 300, true], d: ['c', 200, 200, true] }]);
+  A.deepEqual(rank(all, T('a', 'c', 100), T('b', 'c', 300), T('d', 'h', 400))[1].d, ['h', 400, 0, false], 'nothing was tested with both');
+  A.deepEqual(rank(all, T('a', 'c', 100), T('a', 'h', 400), T('b', 'c', 300), T('d', 'h', 400))[1].d, ['h', 400, 100, true], 'a faster provider counts for less');
+  A.deepEqual(rank(all, T('a', 'c', 100), T('a', 'h', 50), T('b', 'c', 300), T('d', 'h', 120))[1].d, ['h', 120, 240, true], 'a slower one for more');
+  A.deepEqual(rank(all, T('a', 'c', 100), T('a', 'h', 10), T('b', 'c', 300), T('d', 'h', 200))[1].d, ['h', 200, 300, true], 'but not for more than the fastest that was measured');
+  A.deepEqual(rank(all, T('d', 'c', 0), T('a', 'c', 100), T('a', 'h', 50), T('b', 'c', 300), T('d', 'h', 120), T('d', 'c', 900))[1].d, ['h', 120, 240, true], 'a provider that failed the last time waits');
+  A.deepEqual(rank(all, T('d', 'c', 0, { link: true }), T('b', 'c', 300), T('d', 'c', 900))[1].d, ['c', 900, 900, true], 'a VPN that did not connect is not the fault of the provider');
+  A.deepEqual(rank({ a: ['h'], b: ['h'], d: ['c'] }, T('a', 'h', 100), T('b', 'h', 300), T('d', 'c', 200), T('gone', 'h', 1), T('gone', 'c', 1)), ['h', { a: ['h', 100, 100, true], b: ['h', 300, 300, true], d: ['c', 200, 0, false] }], 'the one most were tested with is the scale');
+  A.deepEqual(rank({ a: ['h'] }, T('a', 'c', 100))[1].a, ['', 0, 0, false], 'not with a provider it is not linked to');
+});
+test('Speed test providers of each VPN: in order, until one works, and compared fairly', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', { ...SET, order: 'best' }); await add(c, 'nl', 'ch', 'us'); let s = await c.on(); const [nl, ch, us] = s.profiles.map(p => p.id), C = 'cloudflare', H = 'hetzner-de', I = 'leaseweb-nl';
+  const speeds = async () => JSON.parse((await c.call('history')).text).speeds, run = async (b, n) => { const had = (await speeds()).length; A.equal((await c.call('speedNow', b)).code, 200); for (let i = 0; i < 200 && (await speeds()).length < had + n; i++) await wait(20); await c.until(x => !x.speed.running, 'speed test'); await wait(60); const l = await speeds(); A.equal(l.length, had + n); return l.slice(0, n).map(x => [x.id, x.source, x.mbps || 0]); };
+  const bulk = (ids, how, list) => c.call('editProfiles', { ids, providers: { how, ids: list } }), of = async () => (await c.call('status')).profiles.map(p => p.providers.join()), at = async id => (await c.call('status')).ranking.find(x => x.id === id);
+  // linking, one and several
+  const edit = (id, providers) => c.call('editProfile', { id, name: 'x' + id, providers }); A.equal((await edit(ch, [H, I])).code, 200); A.deepEqual(await of(), ['', `${H},${I}`, '']); A.equal((await c.call('editProfile', { id: ch, name: 'ch' })).code, 200); A.equal((await of())[1], `${H},${I}`, 'left out means unchanged');
+  for (const l of [[H, H], ['nope'], 'x']) A.equal((await edit(ch, l)).field, 'providers'); A.equal((await bulk([nl, 'nope'], 'set', [I])).code, 400); A.deepEqual(await of(), ['', `${H},${I}`, ''], 'all or none');
+  await bulk([nl, ch], 'add', [I]); A.deepEqual(await of(), [`${C},${I}`, `${H},${I}`, ''], 'the main one stays first'); await bulk([nl, ch, us], 'remove', [I]); A.deepEqual(await of(), [C, H, '']); await bulk([nl, ch], 'set', []); A.deepEqual(await of(), ['', '', '']);
+  for (const b of [{ ids: [nl] }, { ids: [], providers: { how: 'add', ids: [H] } }, { ids: [nl], providers: { how: 'swap', ids: [H] } }]) A.equal((await c.call('editProfiles', b)).code, 400);
+  // the next one is tried when one fails, and both results are kept
+  await bulk([ch], 'set', [C, I]); flag('refuse-203.0.113.10-Cloudflare'); A.deepEqual(await run({ id: ch }, 2), [[ch, I, 188], [ch, C, 0]]); A.equal((await c.call('status')).profiles[1].speed.mbps, 188); A.deepEqual(await run({ id: ch, source: C }, 1), [[ch, C, 0]], 'only the one that was asked for');
+  // a whole round: ch can only be tested with the faster provider, so the VPN in use is tested with that one too
+  const l = await run({}, 5); A.deepEqual(l, [[nl, I, 188], [us, C, 94], [ch, I, 188], [ch, C, 0], [nl, C, 94]]); let r = await at(ch); A.deepEqual([r.mbps, r.as, r.comparable, r.source, r.scale], [188, 94, true, I, C]); s = await c.call('status'); A.equal(s.speed.pending, null, 'not faster, only tested with a faster provider'); A.equal(s.ranking[0].id, nl);
+  A.equal((await run({}, 4)).length, 4, 'known now, so not tested again');
+  // the one in use gets slow: both are tested with the same provider before switching
+  await bulk([us], 'set', [I]); flag('slow-203.0.113.9'); flag('slow-203.0.113.11'); await run({}, 4); s = await c.call('status'); A.equal(s.speed.pending.name, 'ch'); await c.until(x => x.publicIp === '198.51.100.88', 'switch'); A.deepEqual((await speeds()).slice(0, 2).map(x => [x.id, x.source]).sort(), [[ch, I], [nl, I]].sort());
+  // a provider that is changed or deleted
+  const own = { name: 'Mine', kind: 'download', url: 'https://files.example.net/a' }, made = (await c.call('saveSource', own)).id; await bulk([nl], 'set', [made, H]); const moved = (await c.call('saveSource', { ...own, id: made, size: 99 })).id; A.notEqual(moved, made); A.equal((await of())[0], `${moved},${H}`);
+  const file = JSON.parse((await c.call('export', { password: 'demo-password' })).text); await c.call('removeSource', { id: moved }); A.equal((await of())[0], H);
+  const bad = JSON.parse(JSON.stringify(file)); bad.gateway.speedSources = []; A.equal((await c.call('import', { data: bad })).code, 400); A.equal((await c.call('import', { data: file })).code, 200); await c.on(); A.equal((await of())[0], `${moved},${H}`); noLeaks(d);
+});
 test('Speed tests of one VPN, with another provider, and results that only count for the main one', async t => {
   const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', { ...SET, order: 'best' }); await add(c, 'nl', 'ch', 'us'); let s = await c.on(); const [nl, ch, us] = s.profiles.map(p => p.id);
   const speeds = async () => JSON.parse((await c.call('history')).text).speeds, run = async (b, n) => { const had = (await speeds()).length; A.equal((await c.call('speedNow', b)).code, 200); await c.until(x => !x.speed.running, 'speed test'); const l = await speeds(); A.equal(l.length, had + n); return l.slice(0, n); };

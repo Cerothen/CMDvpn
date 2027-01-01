@@ -31,7 +31,7 @@ const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', 
 const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;
 const at = dev => tun[dev];
 exports.viaIp = async dev => { await pause(); return may(dev) && !flag('dead-' + at(dev)) ? EXIT[at(dev)] : ''; };
-exports.speed = async (dev, site, lookup) => { const e = at(dev); await lookup(site.host || new URL(site.url).hostname); fs.appendFileSync(path.join(D, 'calls'), `speed ${dev} ${site.name}\n`); await pause(); if (!may(dev) || flag('dead-' + e)) throw new Error('The speed test download failed'); const bps = flag('slow-' + e) ? 9e6 : site.kind === 'iperf3' ? 188e6 : 94e6; return { bps, all: bps, ms: 18 }; };
+exports.speed = async (dev, site, lookup) => { const e = at(dev); await lookup(site.host || new URL(site.url).hostname); fs.appendFileSync(path.join(D, 'calls'), `speed ${dev} ${site.name}\n`); await pause(); if (!may(dev) || flag('dead-' + e) || flag(`refuse-${e}-${site.name}`)) throw new Error('The speed test download failed'); const bps = flag('slow-' + e) ? 9e6 : site.kind === 'iperf3' ? 188e6 : 94e6; return { bps, all: bps, ms: 18 }; };
 // After every single system change, tries to get client data, client DNS and the gateway's own traffic out past the VPN.
 function audit(after) {
   if (!rules) return;

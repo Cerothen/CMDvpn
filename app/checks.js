@@ -39,7 +39,7 @@ function judge(f, { types = [], tests = false, names = false, iperf3 = false, al
     if (version) { add('Tools', cmd, 'ok', version); continue; }
     if (type === 'names') { add('Tools', cmd, 'warn', names ? 'Not installed. Only the proxy\'s hostnames are counted' : 'Not installed. Counting hostnames is off', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
     if (type === 'alerts') { add('Tools', cmd, alerts ? 'bad' : 'warn', alerts ? 'Not installed' : 'Not installed. You have no alerts', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, 'bash /opt/vpngw/setup.sh') }); continue; }
-    if (type === 'iperf3') { add('Tools', cmd, iperf3 ? 'bad' : 'warn', iperf3 ? 'Not installed' : 'Not installed. Your main speed test provider doesn\'t need it', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
+    if (type === 'iperf3') { add('Tools', cmd, iperf3 ? 'bad' : 'warn', iperf3 ? 'Not installed' : 'Not installed. The speed test providers in use don\'t need it', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
     const needed = !type || types.includes(type);
     add('Tools', cmd, needed ? 'bad' : 'warn', needed ? 'Not installed' : 'Not installed. No VPN in your list needs it', { effect: `Needed for: ${use}`,
       ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) });

@@ -1,10 +1,10 @@
 import { Box, Button, FileButton, Group, Text } from '@mantine/core';
 import { IconFileUpload } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
-import { api, refresh, useStatus, type Vpn } from '../app/api';
+import { api, refresh, useStatus, type Status, type Vpn } from '../app/api';
 import { useConfirm } from '../kit/Confirm';
 import { act, failed } from '../kit/form';
-import { PickLink } from '../kit/Links';
+import { PickLink, type Choice } from '../kit/Links';
 import { info } from '../help/help';
 import { t } from '../i18n';
 import { say } from '../app/gateway';
@@ -43,6 +43,9 @@ export function DropFiles({ many, onFiles, children }: { many: boolean; onFiles:
     </Box>
   );
 }
+
+/** The speed test providers that a VPN can be linked to. */
+export const providerChoices = (s: Status): Choice[] => s.speed.sources.map((x) => ({ value: x.id, label: x.name, fixed: x.builtIn }));
 
 /** The saved login a VPN uses, or its own. */
 export function LoginPick({ own, value, error, onChange }: { /** Whether a VPN can have a login that isn't saved. */ own?: boolean; value: string; error?: string; onChange: (login: string) => void }) {

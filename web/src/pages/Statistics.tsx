@@ -183,7 +183,7 @@ function VpnWindow({ id }: EditorProps) {
           ]} />
         <Title order={5}>{t('common.speedTests')}</Title>
         {good.length > 0 && <Text size="sm" c="dimmed">{t('statistics.onAverageMbpsBestWorst', { x: Math.round(good.reduce((a, b) => a + b, 0) / good.length), x2: Math.max(...good), x3: Math.min(...good) })}</Text>}
-        <Columns label={t('common.speedTests')} bars={d.speeds.slice(0, 40).reverse().map((x) => ({ label: dayName(x.t), title: (x.error ? `${dateTime(x.t)}: ${say(x.error)}` : x.ms ? t('statistics.msDelay', { t: dateTime(x.t), ms: x.ms }) : dateTime(x.t)), parts: { n: x.mbps ?? 0 } }))} series={[{ key: 'n', name: t('common.speed'), color: COLORS[0] }]} format={(n) => t('statistics.mbps', { n: Math.round(n) })} />
+        <Columns label={t('common.speedTests')} bars={d.speeds.slice(0, 40).reverse().map((x) => ({ label: dayName(x.t), title: (x.error ? `${dateTime(x.t)}: ${say(x.error)}` : `${x.ms ? t('statistics.msDelay', { t: dateTime(x.t), ms: x.ms }) : dateTime(x.t)}, ${x.via ?? 'Cloudflare'}`), parts: { n: x.mbps ?? 0 } }))} series={[{ key: 'n', name: t('common.speed'), color: COLORS[0] }]} format={(n) => t('statistics.mbps', { n: Math.round(n) })} />
         <Title order={5}>{t('statistics.whenItWasInUse')}</Title>
         <Sessions list={d.sessions} one />
       </Stack>
