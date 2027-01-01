@@ -45,7 +45,8 @@ function running(root) {
   spawnSync('sleep', ['5']);
   if (kindOf(root) === 'apk') { if (spawnSync('sh', ['-c', 'rc-service cmdvpn status && [ -S /run/vpngw/control.sock ]']).status !== 0) throw new Error('cmdvpn did not start'); }
   else for (const s of SERVICES) if (spawnSync('systemctl', ['is-active', '-q', `vpngw-${s}`]).status !== 0) throw new Error(`vpngw-${s} did not start`);
-  if (spawnSync('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']).status !== 0) throw new Error('the firewall did not load');
+  // Only the start-up lockdown is there until the controller has loaded the full rules. That takes seconds, or longer on a slow machine.
+  for (let i = 0; spawnSync('nft', ['list', 'chain', 'inet', 'vpngw', 'guard'], { stdio: 'ignore' }).status !== 0; i++) { if (i >= 60) throw new Error('the firewall did not load'); spawnSync('sleep', ['1']); }
 }
 
 // Installs a package. Its own script then runs setup.sh.
