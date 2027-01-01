@@ -5,6 +5,10 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+## v2027.01.01.2352
+
+VPN groups, isolated clients, WireGuard for devices, the HTTP proxy and encrypted DNS are new. They pass the automatic tests, with made-up networks and VPNs, but haven't been tried in a real home yet.
+
 ### New
 - **HTTP proxy** beside the SOCKS5 proxy, with the same login for each client. Chrome, Edge and Firefox can sign in to it. It is on after an update, on port 3128: **Settings > Proxies**.
 - **Automatic setup** for the HTTP proxy: one address to enter on a device, and only the websites you list, or all but those, go through the VPN.
@@ -22,6 +26,13 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - The bottom of the sidebar shows the public address of your home connection and of each connected VPN. The gateway gets the home address from your router (NAT-PMP) without sending anything outside the VPN, or else from **Settings > Network**.
 - Ping tests of every VPN server, through its own tunnel only. Connected VPNs are pinged every 5 minutes, and the others along with their speed test. Under **Checks > Ping and DNS**.
 - DNS lookups through a VPN of your choice, also one that isn't connected, with its own DNS server or another.
+- **Encrypted DNS**: lookups can go to a server of your choice over TLS, HTTPS or QUIC, always through the client's own VPN. If no encrypted server answers, lookups are blocked and never sent unencrypted. Under **Settings > Network**. A client can have a DNS server of its own.
+- **Blocklists** stop lookups that lead to listed IP addresses or names, and can be switched off for single clients. They don't stop a device that already knows the address.
+- Speed tests with Ookla's Speedtest tool, if you install it yourself and accept its terms.
+- Each VPN can have speed test providers of its own, in order: if one doesn't work, the next is tried.
+
+### Fixed
+- On a slow machine, an update could be reported as failed because the firewall took longer than 5 seconds to load. The updater now waits up to a minute for it.
 
 ## v2026.12.31.1646
 
