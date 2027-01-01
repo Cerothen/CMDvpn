@@ -9,6 +9,11 @@ const WORDS = () => ({
 }) as const;
 export const StateBadge = ({ s, size = 'sm' }: { s: Status; size?: string }) => <Badge variant="light" size={size} tt="none" color={WORDS()[s.state][1]} style={{ flexShrink: 0 }}>{WORDS()[s.state][0]}</Badge>;
 
+/** How the VPN of the default is chosen: by the group it uses, or else by the settings. */
+export const ruleOf = (s: Status) => s.groups.find((g) => g.id === s.settings.use) ?? s.settings;
+/** Whether the default or any group is in this kind of order. */
+export const ordered = (s: Status, order: 'best' | 'mine') => ruleOf(s).order === order || s.groups.some((g) => g.order === order);
+
 /** When the gateway goes back to a VPN higher in the list. */
 export function backText(b: NonNullable<Status['failback']>) {
   const at = b.at > Date.now() ? time(b.at) : t('state.shortly');

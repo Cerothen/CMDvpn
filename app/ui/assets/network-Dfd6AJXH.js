@@ -17,7 +17,7 @@ The gateway forwards lookups. It doesn't run a DNS server of its own. For the [s
 
 ## SOCKS5 proxy
 
-Lets a single app use the VPN. Each client signs in with its own username and password.
+Lets a single app use the VPN. Each client signs in with its own username and password, and goes through the [VPNs it may use](clients.md#choose-the-vpns-of-a-client).
 
 It handles TCP, not UDP, and is open to local devices that have a login. See [Connecting a device](connecting-a-device.md#one-app-only).
 `;export{e as default};

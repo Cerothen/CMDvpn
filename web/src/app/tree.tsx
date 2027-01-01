@@ -10,6 +10,7 @@ import { Providers } from '../pages/Providers';
 import { Clients } from '../pages/Clients';
 import { Dashboard } from '../pages/Dashboard';
 import { Dns, Network, Password, Proxy, Sso, Statistics } from '../pages/Settings';
+import { Groups } from '../pages/Groups';
 import { Map } from '../pages/Map';
 import { Ports } from '../pages/Ports';
 import { StatsClients, StatsNames, StatsOverview, StatsVpns } from '../pages/Statistics';
@@ -21,6 +22,7 @@ import { Vpns } from '../pages/Vpns';
 import { Personal } from '../pages/Personal';
 import { api, refresh, signOut, type Status } from './api';
 import type { Kind } from './items';
+import { ordered, ruleOf } from './state';
 
 /** One setting or field; `<Option id>` marks its place. `about` is its explanation, which Ctrl+K searches too. `when`: only while it is on the page. */
 export interface Opt { id: string; label: string; about?: string; when?: (s: Status) => boolean }
@@ -28,7 +30,7 @@ export interface Tab { id: string; label: string; render: ComponentType; options
 export interface Page { id: string; label: string; icon: ComponentType<{ size?: number }>; render?: ComponentType; tabs?: Tab[]; options?: Opt[] }
 export interface PageGroup { id: string; label?: string; pages: Page[] }
 
-const best = (s: Status) => s.settings.order === 'best', mine = (s: Status) => !best(s), goesBack = (s: Status) => mine(s) && s.settings.failback.mode !== 'off';
+const best = (s: Status) => ordered(s, 'best'), mine = (s: Status) => ordered(s, 'mine'), own = (s: Status) => !s.settings.use, goesBack = (s: Status) => mine(s) && s.settings.failback.mode !== 'off';
 
 /** The map of the whole interface. Sidebar, tabs, breadcrumbs and Ctrl+K are made from it: what isn't here can't be found. Labels are keys of the catalogues. */
 export const tree: PageGroup[] = [
@@ -36,8 +38,8 @@ export const tree: PageGroup[] = [
     { id: 'dashboard', label: tk('nav.dashboard'), icon: IconLayoutDashboard, render: Dashboard },
     { id: 'map', label: tk('nav.map'), icon: IconSitemap, render: Map },
     { id: 'vpns', label: tk('nav.vpns'), icon: IconWorld, tabs: [{ id: 'list', label: tk('tabs.list'), render: Vpns, options: [
-      { id: 'allVpns', label: tk('vpns.allVpns') }, { id: 'order', label: tk('vpns.whichVpnToUse') }, { id: 'spare', label: tk('vpns.keepTheNextVpnConnected'), about: tk('about.spare') }] }, { id: 'logins', label: tk('tabs.logins'), render: Logins }, { id: 'back', label: tk('tabs.switching'), render: Switching, options: [
-      { id: 'slower', label: tk('switching.switchIfSlowerBy'), about: tk('about.slower'), when: best }, { id: 'delay', label: tk('switching.testAgainAfter'), about: tk('about.delay'), when: best }, { id: 'goBack', label: tk('switching.goBackUpTheList'), when: mine }, { id: 'backAfter', label: tk('switching.itMustWorkFor'), about: tk('about.backAfter'), when: (s) => mine(s) && s.settings.failback.mode === 'stable' }, { id: 'backEvery', label: tk('switching.tryItEvery'), about: tk('about.backEvery'), when: goesBack }, { id: 'backWait', label: tk('switching.waitForAQuietMoment'), about: tk('about.backWait'), when: goesBack }, { id: 'backTo', label: tk('switching.goBackTo'), when: goesBack }, { id: 'manual', label: tk('switching.alsoLeaveAVpnI'), when: (s) => best(s) || goesBack(s) }] }] },
+      { id: 'allVpns', label: tk('vpns.allVpns') }, { id: 'use', label: tk('groups.vpnsOfTheDefault'), about: tk('about.use') }, { id: 'order', label: tk('vpns.whichVpnToUse'), when: own }, { id: 'spare', label: tk('vpns.keepTheNextVpnConnected'), about: tk('about.spare') }] }, { id: 'groups', label: tk('tabs.groups'), render: Groups }, { id: 'logins', label: tk('tabs.logins'), render: Logins }, { id: 'back', label: tk('tabs.switching'), render: Switching, options: [
+      { id: 'slower', label: tk('switching.switchIfSlowerBy'), about: tk('about.slower'), when: best }, { id: 'delay', label: tk('switching.testAgainAfter'), about: tk('about.delay'), when: best }, { id: 'goBack', label: tk('switching.goBackUpTheList'), when: mine }, { id: 'backAfter', label: tk('switching.itMustWorkFor'), about: tk('about.backAfter'), when: (s) => mine(s) && s.settings.failback.mode === 'stable' }, { id: 'backEvery', label: tk('switching.tryItEvery'), about: tk('about.backEvery'), when: goesBack }, { id: 'backWait', label: tk('switching.waitForAQuietMoment'), about: tk('about.backWait'), when: goesBack }, { id: 'backTo', label: tk('switching.goBackTo'), when: goesBack }, { id: 'manual', label: tk('switching.alsoLeaveAVpnI'), when: (s) => ruleOf(s).order === 'best' || goesBack(s) }, { id: 'maxVpns', label: tk('switching.limitHowMany'), about: tk('about.maxVpns') }] }] },
     { id: 'clients', label: tk('nav.clients'), icon: IconDevices, render: Clients, options: [
       { id: 'autoApprove', label: tk('clients.approveNewDevicesAutomatically2') }] },
     { id: 'statistics', label: tk('nav.statistics'), icon: IconChartBar, tabs: [{ id: 'overview', label: tk('tabs.overview'), render: StatsOverview }, { id: 'vpns', label: tk('tabs.vpns'), render: StatsVpns }, { id: 'clients', label: tk('tabs.clients'), render: StatsClients }, { id: 'names', label: tk('tabs.names'), render: StatsNames }] },
@@ -65,9 +67,10 @@ export const tree: PageGroup[] = [
 ];
 /** The kinds of items that have an editor, and the fields in it. */
 export const kinds: { id: Kind; options: Opt[] }[] = [
-  { id: 'vpn', options: [{ id: 'name', label: tk('common.name') }, { id: 'file', label: tk('vpns.fileContents'), about: tk('about.vpnFile') }, { id: 'login', label: tk('vpns.login'), about: tk('about.savedLogin') }, { id: 'providers', label: tk('kind.provider.many'), about: tk('about.vpnProviders') }, { id: 'limit', label: tk('limits.dataLimit'), about: tk('about.vpnLimit') }] },
+  { id: 'vpn', options: [{ id: 'name', label: tk('common.name') }, { id: 'enabled', label: tk('vpns.switchedOn'), about: tk('about.vpnOn') }, { id: 'vpnGroups', label: tk('kind.group.many'), about: tk('about.vpnGroups') }, { id: 'file', label: tk('vpns.fileContents'), about: tk('about.vpnFile') }, { id: 'login', label: tk('vpns.login'), about: tk('about.savedLogin') }, { id: 'providers', label: tk('kind.provider.many'), about: tk('about.vpnProviders') }, { id: 'limit', label: tk('limits.dataLimit'), about: tk('about.vpnLimit') }] },
+  { id: 'group', options: [{ id: 'groupVpns', label: tk('kind.vpn.many') }, { id: 'order', label: tk('vpns.whichVpnToUse') }, { id: 'spare', label: tk('vpns.keepTheNextVpnConnected'), about: tk('about.groupSpare') }] },
   { id: 'login', options: [{ id: 'user', label: tk('common.vpnUsername') }, { id: 'pass', label: tk('common.vpnPassword') }, { id: 'usedBy', label: tk('links.usedBy') }] },
-  { id: 'client', options: [{ id: 'ip', label: tk('common.ipAddress'), about: tk('about.clientIp') }, { id: 'mac', label: tk('clients.macAddress'), about: tk('about.clientMac') }, { id: 'proxyUser', label: tk('clients.proxyUsername'), about: tk('about.proxyUser') }, { id: 'proxyPass', label: tk('clients.proxyPassword') }, { id: 'until', label: tk('access.accessEnds'), about: tk('about.until') }, { id: 'hours', label: tk('access.onlyAtCertainHours'), about: tk('about.hours') }, { id: 'limit', label: tk('limits.dataLimit'), about: tk('about.clientLimit') }, { id: 'names', label: tk('clients.countTheHostnamesItLooks') }] },
+  { id: 'client', options: [{ id: 'via', label: tk('groups.vpnsItMayUse'), about: tk('about.via') }, { id: 'ip', label: tk('common.ipAddress'), about: tk('about.clientIp') }, { id: 'mac', label: tk('clients.macAddress'), about: tk('about.clientMac') }, { id: 'proxyUser', label: tk('clients.proxyUsername'), about: tk('about.proxyUser') }, { id: 'proxyPass', label: tk('clients.proxyPassword') }, { id: 'until', label: tk('access.accessEnds'), about: tk('about.until') }, { id: 'hours', label: tk('access.onlyAtCertainHours'), about: tk('about.hours') }, { id: 'limit', label: tk('limits.dataLimit'), about: tk('about.clientLimit') }, { id: 'names', label: tk('clients.countTheHostnamesItLooks') }] },
   { id: 'port', options: [{ id: 'proto', label: tk('common.type') }, { id: 'client', label: tk('common.client') }, { id: 'port', label: tk('ports.portFromTheProvider'), about: tk('about.forwardPort') }, { id: 'toPort', label: tk('ports.portOnTheClient'), about: tk('about.forwardTo') }] },
   { id: 'alert', options: [{ id: 'service', label: tk('alerts.service'), about: tk('about.alertKind') }, { id: 'events', label: tk('alerts.tellMeWhen') }] },
   { id: 'provider', options: [{ id: 'kind', label: tk('common.type') }, { id: 'details', label: tk('providers.whatItDownloads') }] },

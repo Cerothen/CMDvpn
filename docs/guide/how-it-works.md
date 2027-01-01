@@ -4,7 +4,7 @@ What happens to a device's traffic, what keeps it from leaking, and why the gate
 
 ## The way out
 
-A device sends its traffic to the gateway instead of your router. The gateway passes it into the VPN in use, and answers come back the same way. Traffic to your networks at home stays at home.
+A device sends its traffic to the gateway instead of your router. The gateway passes it into the VPN that the device may use, and answers come back the same way. Traffic to your networks at home stays at home.
 
 If the VPN stops working, its clients are blocked while the next one connects. There is no setting that lets them use your home connection meanwhile.
 
@@ -15,6 +15,7 @@ Several things would have to fail at once:
 - **The firewall drops everything by default.** Client traffic may only leave through the VPN.
 - **A second, separate block** checks every packet that leaves the network port. **Caught by backup block** on the [dashboard](dashboard.md) counts what it stopped, and should stay at 0.
 - **A lock in the routing.** What devices send can only go into a VPN or to a network at home, never to your router. It also holds in the moment a container is killed, when Linux drops the firewall just before the network.
+- **Each VPN is kept apart.** A client that is bound to a [group](groups.md) or a VPN has its own route, firewall rules and DNS. They end in a block, so a client whose VPN is gone can't slip into another one.
 - **Blocked from the start.** The firewall is up before the network. The rules stay if the gateway's own programs crash.
 - **IPv6 is blocked.**
 - **DNS goes through the VPN**, also when a device asks another DNS server at home through the gateway.
@@ -68,7 +69,7 @@ The key is in a folder of its own, `/etc/vpngw-key/secrets.key`, so a copy of th
 ## Limits
 
 - IPv4 only. The proxy handles TCP, not UDP.
-- One VPN carries the traffic of all clients at a time.
+- A client uses one VPN at a time. Two VPNs on the same server can't be connected at once.
 - A device with another way out can't be protected: a second gateway, IPv6 or another DNS server at home. See [Connecting a device](connecting-a-device.md#the-whole-device).
 - Port forwarding only works if your VPN provider offers it.
 - Nobody has done an independent security audit yet.

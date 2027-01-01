@@ -47,6 +47,22 @@ test('a client made inside a forwarded port is chosen in it', async ({ page: p }
   await expect(p.getByRole('dialog')).toHaveCount(1); await expect(top(p).getByRole('combobox', { name: 'Client' }).or(top(p).getByRole('textbox', { name: 'Client' })).first()).toHaveValue(new RegExp(name));
   await expect(top(p).getByRole('textbox', { name: 'Port from the provider' })).toHaveValue('5000');
 });
+test('a group made inside a new client is chosen in it, and the client goes through its VPN', async ({ page: p }, info) => {
+  const phone = info.project.name === 'phone', name = `Tablet ${info.project.name}`, group = `Work ${info.project.name}`;
+  await go(p, '/clients'); await main(p).getByRole('button', { name: 'New client' }).click(); await top(p).getByRole('textbox', { name: 'Name', exact: true }).fill(name); await top(p).getByRole('textbox', { name: 'IP address' }).fill(`192.168.70.${phone ? 96 : 95}`);
+  await top(p).getByText('A group', { exact: true }).click(); await top(p).getByRole('button', { name: 'Save' }).click(); await expect(top(p)).toContainText('Choose a group.');
+  await top(p).getByRole('button', { name: 'New group' }).click(); await top(p).getByRole('textbox', { name: 'Name', exact: true }).fill(group); await top(p).getByRole('button', { name: 'Link', exact: true }).click(); await p.getByRole('menuitem', { name: 'Switzerland' }).click();
+  await top(p).getByRole('button', { name: 'Save' }).click(); await expect(p.getByRole('dialog')).toHaveCount(1); await expect(top(p).getByRole('combobox', { name: 'A group' }).or(top(p).getByRole('textbox', { name: 'A group' })).first()).toHaveValue(new RegExp(group));
+  await top(p).getByRole('button', { name: 'Save' }).click(); await p.getByRole('button', { name: 'Done' }).click();
+  await expect(main(p)).toContainText(`${group}Switzerland`, { timeout: 15000 }); await go(p, '/vpns/groups'); await expect(main(p)).toContainText(group); await expect(main(p)).toContainText('Streaming');
+});
+test('the groups of several VPNs are changed at once', async ({ page: p }, info) => {
+  test.skip(info.project.name === 'phone', 'both would change the same VPNs');
+  await go(p, '/vpns/list'); for (const n of ['Netherlands', 'United States']) await main(p).getByRole('checkbox', { name: `Select ${n}` }).check(); await main(p).getByRole('button', { name: 'Edit', exact: true }).first().click();
+  const pick = top(p).getByRole('combobox', { name: 'VPN groups' }).or(top(p).getByRole('textbox', { name: 'VPN groups' })).first(); await pick.click(); await p.getByRole('option', { name: 'Add' }).click();
+  await top(p).getByRole('button', { name: 'Link', exact: true }).click(); await p.getByRole('menuitem', { name: /^Games/ }).click(); await top(p).getByRole('button', { name: 'Save' }).click(); await expect(p.getByRole('dialog')).toHaveCount(0);
+  await expect(main(p)).toContainText('In: Streaming, Games');
+});
 test('the language can be changed, and stays', async ({ page: p }) => {
   await go(p, '/settings/personal'); await p.getByRole('combobox', { name: 'Language' }).or(p.getByRole('textbox', { name: 'Language' })).first().click(); await p.getByRole('option', { name: 'Deutsch' }).click();
   await expect(main(p).getByRole('heading', { name: 'Einstellungen' })).toBeVisible(); await p.reload(); await expect(main(p).getByRole('heading', { name: 'Einstellungen' })).toBeVisible();

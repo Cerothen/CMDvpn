@@ -1,4 +1,4 @@
-import { Button, Fieldset, Group, PasswordInput, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Fieldset, Group, PasswordInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { api, refresh, useStatus } from '../app/api';
 import { Info, info } from '../help/help';
@@ -7,6 +7,7 @@ import { act, failed, saved, useForm } from '../kit/form';
 import { LinkList } from '../kit/Links';
 import { Option } from '../kit/Option';
 import { t } from '../i18n';
+import { groupChoices } from './Groups';
 import { limitError, LimitFields, toDraft, toLimit } from './Limits';
 import { VpnFiles } from './VpnFiles';
 import { DropFiles, failedNote, KIND, LoginPick, MAX_FILE, nameFrom, providerChoices, tooLarge, useRemoveVpns } from './VpnParts';
@@ -22,7 +23,7 @@ function VpnWindow(p: EditorProps) {
 function VpnEditor({ id, onClose, onSaved, onMany }: EditorProps & { onMany: (files: File[]) => void }) {
   const s = useStatus(), old = s.profiles.find((p) => p.id === id), remove = useRemoveVpns(), editor = useEditor();
   const [file, setFile] = useState('');
-  const f = useForm({ name: old?.name ?? '', text: '', login: old?.login ?? '', user: old?.user ?? '', pass: '', limit: toDraft(old?.limit), providers: old?.providers ?? [] }, {
+  const f = useForm({ name: old?.name ?? '', text: '', login: old?.login ?? '', user: old?.user ?? '', pass: '', limit: toDraft(old?.limit), providers: old?.providers ?? [], enabled: old?.enabled ?? true, groups: old ? s.groups.filter((g) => g.vpns.includes(old.id)).map((g) => g.id) : [] as string[] }, {
     limit: (d) => limitError(d.limit),
     name: (d) => (d.name.trim() || !old ? '' : t('vpns.giveTheVpnAName')),
     text: (d) => (d.text.trim() || old ? '' : t('vpns.chooseAVpnFileOr')),
@@ -55,6 +56,7 @@ function VpnEditor({ id, onClose, onSaved, onMany }: EditorProps & { onMany: (fi
       <Stack gap="sm" maw={716}>
         {old && <Text size="sm" c="dimmed">{t('vpns.toPortTheSavedFile', { x: KIND[old.type], server: old.server, port: old.port, x2: old.proto.toUpperCase() })}</Text>}
         <Option id="name"><TextInput label={t('common.name')} description={old ? undefined : t('vpns.leftBlankTheServersName')} maxLength={60} data-autofocus {...f.text('name')} /></Option>
+        <Option id="enabled"><Group gap={4} wrap="nowrap"><Switch label={t('vpns.switchedOn')} checked={f.d.enabled} onChange={(e) => f.set({ enabled: e.currentTarget.checked })} /><Info text={t('about.vpnOn')} /></Group></Option>
         <Option id="file"><DropFiles many={!old} onFiles={(x) => void take(x)}>{file ? t('vpns.chosen', { file }) : old ? t('vpns.dropANewFileHere') : t('vpns.dropWireguardConfOrOpenvpn')}</DropFiles></Option>
         <Textarea {...info(old ? t('vpns.newFileContents') : t('vpns.fileContents'), t('about.vpnFile'))} description={old ? t('vpns.leaveBlankToKeepThe') : t('vpns.filledInFromTheFile')} autosize minRows={4} maxRows={12} spellCheck={false} styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }} {...f.text('text')} />
         {needs(f.d.text) && <Option id="login"><LoginPick own value={f.d.login} error={f.errors.login} onChange={(login) => f.set({ login })} /></Option>}
@@ -64,6 +66,10 @@ function VpnEditor({ id, onClose, onSaved, onMany }: EditorProps & { onMany: (fi
             <PasswordInput label={t('common.vpnPassword')} autoComplete="new-password" description={old?.needsAuth ? t('common.leaveBlankToKeepThe') : undefined} {...f.text('pass')} />
           </SimpleGrid>
         )}
+        <Option id="vpnGroups"><Fieldset legend={<Group gap={4}>{t('kind.group.many')}<Info text={t('about.vpnGroups')} /></Group>}>
+          <LinkList kind="group" value={f.d.groups} onChange={(groups) => f.set({ groups })} options={groupChoices(s)} empty={t('groups.inNoGroup')} />
+          {f.errors.groups && <Text size="xs" c="red">{f.errors.groups}</Text>}
+        </Fieldset></Option>
         <LimitFields kind="vpn" id={id} name={old?.name ?? ''} limit={old?.limit} quota={old?.quota} draft={f.d.limit} set={(limit) => f.set({ limit })} error={f.errors.limit} />
         <Option id="providers"><Fieldset legend={<Group gap={4}>{t('kind.provider.many')}<Info text={t('about.vpnProviders')} /></Group>}>
           <LinkList kind="provider" ordered value={f.d.providers} onChange={(providers) => f.set({ providers })} options={providerChoices(s)} empty={t('vpns.testedWithTheMain')} />

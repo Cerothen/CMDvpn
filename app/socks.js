@@ -8,7 +8,9 @@ function createSocks(cfg, opts = {}) {
   let open = 0;
   const resolver = new dns.Resolver({ timeout: 4000, tries: 2 });
   if (cfg.dns) resolver.setServers([cfg.dns]);
-  const lookup = opts.lookup || (h => new Promise((ok, no) => resolver.resolve4(h, (e, a) => e ? no(e) : ok(a[0]))));
+  // A client that is bound to a group or a VPN has "via": its lookups and connections leave from the address of that tunnel. A blank one means it has none.
+  const others = new Map(), resolverOf = v => { if (!v) return resolver; const k = `${v.from} ${v.dns}`; let r = others.get(k); if (!r) { r = new dns.Resolver({ timeout: 4000, tries: 2 }); r.setServers([v.dns]); r.setLocalAddress(v.from); if (others.size > 200) others.clear(); others.set(k, r); } return r; };
+  const lookup = opts.lookup || ((h, v) => new Promise((ok, no) => resolverOf(v).resolve4(h, (e, a) => e ? no(e) : ok(a[0]))));
   // users: [{user, salt, hash, ip?}]. A login with an ip only works from that address.
   let users = cfg.users || []; const live = new Set();
   const needAuth = () => !cfg.open; // open is only for tests
@@ -55,11 +57,13 @@ function createSocks(cfg, opts = {}) {
       if (type === 4) return fail(8);
       const host = type === 1 ? [...buf.subarray(4, 8)].join('.') : buf.toString('latin1', 5, 5 + buf[4]);
       const port = buf.readUInt16BE(4 + len); buf = buf.subarray(6 + len); busy = true;
-      (net.isIPv4(host) ? Promise.resolve(host) : lookup(host)).then(addr => {
+      const via = who && who.via; if (via && !via.from) return fail(1);
+      (net.isIPv4(host) ? Promise.resolve(host) : lookup(host, via)).then(addr => {
         if (sock.destroyed) return;
         if (!allowed(addr)) return fail(2);
         if (who && opts.seen && !net.isIPv4(host)) opts.seen(ip, who.user, host);
-        out = net.connect({ host: addr, port, family: 4 });
+        if (who && !users.includes(who) && !users.some(u => sameUser(u, who))) return sock.destroy(); // changed during the lookup
+        out = net.connect({ host: addr, port, family: 4, ...(via ? { localAddress: via.from } : {}) });
         out.setTimeout(20000, () => { out.destroy(); if (stage !== 'open') fail(4); });
         out.on('error', () => { stage === 'open' ? sock.destroy() : fail(5); });
         out.on('close', () => { if (stage === 'open') sock.destroy(); });
@@ -75,10 +79,11 @@ function createSocks(cfg, opts = {}) {
       }).catch(() => fail(4));
     }
   });
+  const sameUser = (u, w) => u.user === w.user && u.hash === w.hash && u.ip === w.ip && JSON.stringify(u.via) === JSON.stringify(w.via);
   // Swaps the login list. Connections whose login was removed or changed are closed; the rest carry on.
   server.setUsers = list => {
     users = list; const must = needAuth();
-    for (const m of live) if (m.who ? !users.some(u => u.user === m.who.user && u.hash === m.who.hash && u.ip === m.who.ip) : must) m.sock.destroy();
+    for (const m of live) if (m.who ? !users.some(u => sameUser(u, m.who)) : must) m.sock.destroy();
   };
   server.stats = () => {
     for (const [k, c] of clients) if (!c.active && Date.now() - c.last > 24 * 3600e3) clients.delete(k);

@@ -32,7 +32,12 @@ function runner(conf, statusFile, cmd = '/usr/sbin/openvpn', pre = []) {
   return () => { on = false; return kill(); };
 }
 module.exports = { runner };
-if (require.main === module) { // two that take turns as the VPN in use and the hot spare, one for testing another
-  const stops = ['', '-b', '-test'].map(x => runner(`/run/vpngw/openvpn${x}.conf`, `/run/vpngw-ovpn/status${x}.json`));
-  process.on('SIGTERM', () => Promise.all(stops.map(s => s())).then(() => process.exit(0)));
+if (require.main === module) { // two that take turns as the VPN in use and the hot spare, one for testing another, and any number for groups, which the controller lists
+  const all = new Map(), add = x => all.set(x, runner(`/run/vpngw/openvpn${x}.conf`, `/run/vpngw-ovpn/status${x}.json`)), fixed = ['', '-b', '-test']; fixed.forEach(add);
+  const look = setInterval(() => {
+    let want; try { want = JSON.parse(fs.readFileSync('/run/vpngw/openvpn.list', 'utf8')).filter(x => /^-g\d+$/.test(x)); } catch { return; }
+    for (const x of want) if (!all.has(x)) add(x);
+    for (const [x, stop] of all) if (!fixed.includes(x) && !want.includes(x)) { all.delete(x); stop().then(() => fs.rmSync(`/run/vpngw-ovpn/status${x}.json`, { force: true })); }
+  }, 300);
+  process.on('SIGTERM', () => { clearInterval(look); Promise.all([...all.values()].map(s => s())).then(() => process.exit(0)); });
 }

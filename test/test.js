@@ -467,11 +467,11 @@ test('Editing: many VPNs are added and deleted at once, all or none, with one co
   const saved = i => vault(path.join(d, 'secrets.key')).show(JSON.parse(fs.readFileSync(path.join(d, 'config.json'), 'utf8')).profiles[i].pass), dials = () => fs.readFileSync(path.join(d, 'calls'), 'utf8').split('link add vpn0').length - 1;
   const files = [{ name: 'nl', text: wg('nl') }, { name: 'ch', text: ov('ch') }, { name: 'us', text: ov('us') }], id = (await c.call('addLogin', { name: 'Provider', user: 'me', pass: 'word' })).id;
   // a look first, which adds nothing
-  let r = await c.call('checkProfiles', { files: [...files, { name: 'twin', text: wg('nl') + '\n' }, { name: 'notes', text: 'x' }, { name: 'none' }] }); A.equal(r.code, 200, r.text); A.equal(r.room, 100); A.deepEqual(r.files.slice(0, 3).map(f => [f.type, f.server, f.needsAuth]), [['wireguard', 'nl.example.com', false], ['openvpn', 'ch.example.com', true], ['openvpn', 'us.example.com', true]]);
+  let r = await c.call('checkProfiles', { files: [...files, { name: 'twin', text: wg('nl') + '\n' }, { name: 'notes', text: 'x' }, { name: 'none' }] }); A.equal(r.code, 200, r.text); A.deepEqual(r.files.slice(0, 3).map(f => [f.type, f.server, f.needsAuth]), [['wireguard', 'nl.example.com', false], ['openvpn', 'ch.example.com', true], ['openvpn', 'us.example.com', true]]);
   A.match(r.files[3].error, /same file as "nl"/); A.ok(r.files[4].error && r.files[5].error); A.equal(await names(), '');
   // one bad file, no login or too many: none is added
   r = await c.call('addProfiles', { files: [...files, { name: 'notes', text: 'x' }], login: id }); A.equal(r.code, 400); A.match(r.text, /notes/); A.equal((await c.call('addProfiles', { files })).code, 400); r = await c.call('addProfiles', { files, login: 'gone' }); A.deepEqual([r.code, r.field], [400, 'login']);
-  for (const x of [[], 'x', undefined, [null], Array.from({ length: 101 }, () => files[0])]) A.equal((await c.call('addProfiles', { files: x, login: id })).code, 400); A.equal(await names(), '');
+  for (const x of [[], 'x', undefined, [null]]) A.equal((await c.call('addProfiles', { files: x, login: id })).code, 400); A.equal(await names(), '');
   r = await c.call('addProfiles', { files, login: id }); A.deepEqual([r.code, r.added], [200, 3], r.text); let s = await c.on(); A.equal(s.profiles[0].current, true); A.equal(dials(), 1, 'connects once'); A.deepEqual(s.profiles.map(p => [p.name, p.login]), [['nl', ''], ['ch', id], ['us', id]]); A.deepEqual([saved(0), saved(1), saved(2)], ['', 'word', 'word']);
   A.match((await c.call('checkProfiles', { files: files.slice(1) })).files[0].error, /"ch"/, 'added before');
   // the one in use and the hot spare go together. The one that is left takes over
@@ -479,7 +479,7 @@ test('Editing: many VPNs are added and deleted at once, all or none, with one co
   for (const ids of [[nl, 'zz'], [], 'x', undefined]) A.equal((await c.call('removeProfiles', { ids })).code, 400); A.equal(await names(), 'nl,ch,us', 'none was deleted');
   A.equal((await c.call('removeProfiles', { ids: [ch, nl, nl] })).code, 200); s = await c.until(x => x.current === us && x.state === 'connected' && !x.busy, 'the last one took over'); A.equal(s.publicIp, '198.51.100.140'); A.equal(await names(), 'us'); await c.until(x => x.spare.state === 'none', 'no spare');
   // big sets fit, and deleting everything only stops
-  const big = Array.from({ length: 99 }, (_, i) => ({ name: 'v' + i, text: ov('v' + i) + '#' + 'x'.repeat(9000) })); r = await c.call('addProfiles', { files: big, login: id }); A.deepEqual([r.code, r.added], [200, 99], r.text); A.equal((await c.call('addProfile', { name: 'more', text: wg('nl') })).code, 400, 'full');
+  const big = Array.from({ length: 99 }, (_, i) => ({ name: 'v' + i, text: ov('v' + i) + '#' + 'x'.repeat(9000) })); r = await c.call('addProfiles', { files: big, login: id }); A.deepEqual([r.code, r.added], [200, 99], r.text); A.equal((await c.call('addProfile', { name: 'more', text: wg('nl') })).code, 200, 'there is no limit');
   s = await c.call('status'); A.equal(s.current, us, 'not interrupted'); A.equal((await c.call('removeProfiles', { ids: s.profiles.map(p => p.id) })).code, 200); s = await c.until(x => x.state === 'stopped' && !x.busy, 'stopped'); A.deepEqual(s.profiles, []); A.equal(s.enabled, true); A.equal(s.logins.length, 1); noLeaks(d);
 });
 test('Live: the public addresses at home and of every connected VPN', async t => {
@@ -760,3 +760,96 @@ test('Settings backups: single sign-on goes back too, and the password works aga
   const r = await c.call('rollback', { id: l[1].id }); A.equal(r.code, 200, r.text); A.ok(!r.warning, r.warning); A.ok(!r.text.includes('very-secret')); const now = JSON.parse(fs.readFileSync(file)); A.ok(now.enabled); A.match(now.secret, /^enc:/); A.deepEqual(conf().webOut, { ip: '', port: 443 }); const m = await c.call('methods'); A.ok(m.oidc && m.password); l = await list(); A.deepEqual([l[0].kind, l[0].changes], ['rollback', []]);
   A.equal((await c.call('rollback', { id: l[1].id })).code, 200); A.equal((await c.call('methods')).oidc, false); for (const f of ['config.json', ...fs.readdirSync(path.join(d, 'backups')).map(x => 'backups/' + x)]) A.ok(!fs.readFileSync(path.join(d, f), 'utf8').includes('very-secret'));
 });
+
+// ---- groups
+const lanesFw = o => nft.load(L.firewall({ ...base, lanes: [{ k: 10, dev: 'vpn10', dns: '10.2.0.1', socks: true }, { k: 11, dev: 'vpn11', dns: '10.2.0.1' }, { k: 12, dev: 'vpn0', dns: '10.2.0.1', socks: true }],
+  clients: { ...base.clients, to: { ips: [['192.168.70.51', L.LANE.mark(10)]], macs: [[M(52), L.LANE.mark(12)]], pairs: [[`192.168.70.53 . ${M(53)}`, L.LANE.mark(0)]] } }, ...o }));
+test('Kill switch: a bound client only ever gets into its own VPN, and nowhere without one', () => {
+  for (const forwards of [[], [{ proto: 'tcp', port: 5000, ip: '192.168.70.51', toPort: 5000, dev: 'vpn10' }]]) for (const test of [false, true]) {
+    const fw = lanesFw({ forwards, test, probe: true, spare: true }), own = { 51: 'vpn10', 52: 'vpn0', 53: '', 54: '', 99: '' }; let n = 0;
+    for (const d of ['1.1.1.1', '8.8.8.8', '203.0.113.9', '10.2.0.1']) for (const proto of ['tcp', 'udp', 'icmp']) for (const dport of [53, 443, 853, 51820]) for (const state of ['new', 'established', 'related']) for (const dnat of [false, true]) for (const c of Object.keys(own)) for (const oif of ['eth0', 'vpn0', 'vpn1', 'vpn2', 'vpn10', 'vpn11', 'vpnx']) {
+      const r = nft.send(fw, from(c, { d, proto, dport, state, dnat, oif })); n++; A.equal(r, oif === own[c] ? oif : 'blocked', `${c} by ${oif} ${d} ${proto} ${dport} ${state} ${dnat}`); }
+    A.ok(n > 5000);
+  }
+  // The proxy and everything else on the gateway: only by the address that belongs to the tunnel.
+  const fw = lanesFw(), go = (uid, s, oif) => nft.send(fw, { oif, uid, s, d: '1.1.1.1', proto: 'tcp', dport: 443 }), F = L.LANE.from;
+  A.equal(go('vpngw-socks', F(10), 'vpn10'), 'vpn10'); A.equal(go('vpngw-socks', F(12), 'vpn0'), 'vpn0'); A.equal(go('vpngw-socks', '10.2.0.2', 'vpn0'), 'vpn0', 'clients without a group');
+  for (const [s, oif] of [[F(10), 'vpn0'], [F(11), 'vpn0'], [F(12), 'vpn10'], [F(10), 'vpn11'], [F(11), 'vpn11'], [F(10), 'eth0'], [F(12), 'eth0'], ['192.168.70.60', 'vpn10']]) A.equal(go('vpngw-socks', s, oif), 'blocked', `${s} by ${oif}`);
+  for (const uid of ['vpngw-web', 'vpngw-alert', 'vpngw-ovpn', 'vpngw-test', 0]) for (const oif of ['vpn10', 'vpn11']) A.equal(go(uid, F(10), oif), 'blocked'); A.equal(go('vpngw-net', F(11), 'vpn11'), 'vpn11');
+});
+test('Groups: who is best, and what a group may hold', () => {
+  const G = require('../app/groups'), x = (id, speed, ping, o = {}) => ({ p: { id }, speed, ping, worth: 1, failing: false, ...o }), order = (l, by) => G.rank(l, by).map(r => r.p.id).join('');
+  const l = [x('a', 100, 80), x('b', 50, 10), x('c', 0, 0), x('d', 90, 20)]; A.equal(order(l, 'speed'), 'adbc'); A.equal(order(l, 'ping'), 'bdac'); A.equal(order(l, 'both'), 'bdac'); A.equal(order([x('a', 100, 80), x('b', 50, 60), x('d', 90, 20)], 'both'), 'dab');
+  A.equal(order([x('a', 100, 10, { failing: true }), x('b', 1, 99)], 'speed'), 'ba'); A.equal(order([x('a', 100, 10, { worth: 0.5 }), x('b', 60, 10)], 'speed'), 'ba');
+  const bad = (f, m) => Object.assign(new Error(m), { field: f }), str = v => String(v).trim(), o = { profiles: [{ id: 'a' }, { id: 'b' }], groups: [{ id: 'g1', name: 'One', vpns: ['b', 'gone', 'a'] }], bad, str };
+  A.deepEqual(G.check({ name: ' Two ', vpns: ['b', 'a', 'b'] }, o), { name: 'Two', vpns: ['b', 'a'], order: 'mine', by: 'speed', spare: false }); for (const b of [{ name: '' }, { name: 'one' }, { name: 'x', vpns: ['c'] }, { name: 'x', by: 'luck' }]) A.throws(() => G.check(b, o));
+  A.deepEqual(G.members('g:g1', o.profiles, o.groups).map(p => p.id), ['b', 'a']); A.deepEqual(G.members('v:a', o.profiles, o.groups).map(p => p.id), ['a']); A.deepEqual(G.members('g:none', o.profiles, o.groups), []); for (const v of ['g:x', 'v:x', 'a', 7]) A.throws(() => G.checkVia(v, o)); A.equal(G.checkVia('', o), '');
+});
+test('SOCKS5: a client without a VPN of its own gets nothing, and moving it cuts its connections', async t => {
+  const echo = net.createServer(s => { s.on('error', () => {}); s.once('data', d => s.end(`${s.remoteAddress}:${d}`)); }), ep = await new Promise(r => echo.listen(0, '0.0.0.0', () => r(echo.address().port))), asked = [];
+  const s = createSocks({ users: [login('ann', 'secret-a', { via: { from: '127.0.0.9', dns: '10.2.0.1' } }), login('bob', 'secret-b', { via: { from: '', dns: '' } }), login('cat', 'secret-c')] }, { allowed: () => true, lookup: async (h, v) => { asked.push(v && v.from); return '127.0.0.1'; } }), p = await listen(s); t.after(() => { echo.close(); s.close(); });
+  A.match((await socksReq(p, ep, 'ann', 'secret-a')).toString(), /127\.0\.0\.9:hi$/); A.match((await socksReq(p, ep, 'cat', 'secret-c')).toString(), /127\.0\.0\.1:hi$/); A.equal((await socksReq(p, ep, 'bob', 'secret-b'))[5], 1, 'refused'); A.deepEqual(asked, ['127.0.0.9', undefined]);
+  const a = await socksReq(p, ep, 'ann', 'secret-a', { keep: true }); s.setUsers([login('ann', 'secret-a', { via: { from: '127.0.0.8', dns: '10.2.0.1' } })]); await wait(60); A.ok(a.destroyed, 'the old VPN is not hers any more');
+});
+const EXITS = { nl: '198.51.100.24', ch: '198.51.100.88', us: '198.51.100.140' }, SERVER = { nl: '203.0.113.9', ch: '203.0.113.10', us: '203.0.113.11' };
+// A gateway with three VPNs on a default of its own order, and what the loaded rules do with a client.
+async function grouped(t, before, set = {}) {
+  const b = await boot(t, before), { c, d } = b; await c.call('login', { password: 'demo-password' }); A.equal((await c.call('settings', { ...SET, ...set })).code, 200); await add(c, 'nl', 'ch', 'us'); await c.on();
+  const id = {}; for (const p of (await c.call('status')).profiles) id[p.name] = p.id; const ok = async (n, x) => { const r = await c.call(n, x); A.equal(r.code, 200, `${n}: ${r.text}`); return r; };
+  const calls = () => fs.readFileSync(path.join(d, 'calls'), 'utf8'), rules = () => { const x = calls(); return nft.load(x.slice(x.lastIndexOf('table inet vpngw {}'))); };
+  const outs = n => { const fw = rules(), o = []; for (const i of [0, 1, 2, ...Array.from({ length: 60 }, (_, k) => k + 10)]) if (nft.send(fw, from(n, { oif: 'vpn' + i })) !== 'blocked') o.push('vpn' + i); return o; };
+  const path1 = (name, s) => s.clients.find(x => x.name === name).path, on = (name, v, what) => c.until(s => { const q = path1(name, s); return v ? q.state === 'connected' && q.vpn === id[v] : q.state === 'blocked'; }, what || `${name} on ${v || 'nothing'}`);
+  return { ...b, id, ok, outs, on, path1, calls, rules };
+}
+test('Groups: clients have VPNs of their own, fail over inside the group, and are blocked when it has none', async t => {
+  const { d, c, id, ok, outs, on, flag, path1, rules } = await grouped(t);
+  const g = (await ok('saveGroup', { name: 'Europe', vpns: [id.ch, id.us] })).id; let s = await c.call('status'); A.equal(s.groups[0].state, 'idle', 'nothing is connected for a group without clients'); A.equal(s.connected.length, 1);
+  const a = (await ok('addClient', { name: 'A', ip: '192.168.70.51', via: `g:${g}` })).id; await ok('addClient', { name: 'B', ip: '192.168.70.55' }); s = await on('A', 'ch'); A.equal(s.publicIp, EXITS.nl, 'the default is left alone'); A.deepEqual(path1('B', s), { state: 'connected', vpn: id.nl });
+  A.deepEqual(outs(51).length, 1); A.notEqual(outs(51)[0], 'vpn0'); A.deepEqual(outs(55), ['vpn0']); A.equal(s.groups[0].vpn, id.ch); A.deepEqual(s.connected.map(x => x.ip).sort(), [EXITS.nl, EXITS.ch].sort());
+  const users = () => Object.fromEntries(JSON.parse(fs.readFileSync(path.join(d, 'socks.json'), 'utf8')).users.map(u => [u.user, u.via])); A.ok(users()[s.clients[0].user].from); A.equal(users()[s.clients[1].user], undefined);
+  flag('dead-' + SERVER.ch); s = await on('A', 'us'); A.ok(s.events.some(e => /"ch" dropped/.test(e.m))); A.equal(s.publicIp, EXITS.nl); const cOne = s.profiles.find(p => p.name === 'ch'); A.ok(cOne.drops >= 1);
+  flag('dead-' + SERVER.us); s = await on('A', ''); A.deepEqual(outs(51), [], 'the default still works, but is not for this client'); A.deepEqual(outs(55), ['vpn0']); A.equal(s.groups[0].state, 'blocked'); A.deepEqual(users()[s.clients[0].user], { from: '', dns: '' });
+  flag('dead-' + SERVER.us, false); flag('dead-' + SERVER.ch, false); await on('A', 'ch', 'recovery by itself');
+  // several lanes share one tunnel, also with the default
+  await ok('addClient', { name: 'C', ip: '192.168.70.56', via: `v:${id.ch}` }); await ok('addClient', { name: 'D', ip: '192.168.70.57', via: `v:${id.nl}` }); await on('C', 'ch'); s = await on('D', 'nl'); A.equal(s.connected.length, 2); A.deepEqual(outs(56), outs(51)); A.deepEqual(outs(57), ['vpn0']);
+  // the default moves to the VPN of the group and away from it again, and nobody gets into another's VPN (the stand-in looks after every change)
+  await ok('use', { id: id.ch }); await c.until(x => x.publicIp === EXITS.ch && x.state === 'connected' && !x.busy, 'the default on ch'); await on('A', 'ch'); s = await on('D', 'nl'); A.equal(s.connected.length, 2); A.deepEqual(outs(51), ['vpn0']); A.notEqual(outs(57)[0], 'vpn0'); A.equal(outs(57).length, 1);
+  await ok('use', { id: id.us }); await c.until(x => x.publicIp === EXITS.us && x.state === 'connected' && !x.busy, 'the default on us'); await on('A', 'ch'); await on('C', 'ch'); s = await on('D', 'nl'); A.equal(s.connected.length, 3); A.notEqual(outs(51)[0], 'vpn0'); A.equal(outs(51).length, 1);
+  A.equal((await c.call('removeGroup', { id: g })).code, 400); A.equal((await c.call('removeProfile', { id: id.nl })).code, 400, 'D only uses it'); A.equal((await c.call('addClient', { name: 'x', via: 'g:nope' })).code, 400);
+  await ok('enableProfile', { id: id.nl, on: false }); await on('D', ''); A.deepEqual(outs(57), []); await ok('enableProfile', { id: id.nl, on: true }); await on('D', 'nl');
+  await ok('editClient', { id: a, name: 'A', ip: '192.168.70.51', via: '' }); s = await c.call('status'); A.deepEqual(path1('A', s).vpn, id.us); A.deepEqual(outs(51), ['vpn0']);
+  await ok('removeGroup', { id: g }); await ok('disconnect'); await c.until(x => x.state === 'stopped' && !x.busy && !x.connected.length, 'all off'); for (const n of [56, 57]) A.deepEqual(outs(n), []);
+  A.equal(nft.send(rules(), { oif: 'eth0', uid: 'vpngw-net', d: SERVER.ch, proto: 'udp', dport: 51820 }), 'blocked'); await ok('connect'); await on('D', 'nl'); await on('C', 'ch'); noLeaks(d);
+});
+test('Groups: with OpenVPN, a maximum, a VPN kept ready, going back and the best order', async t => {
+  const { d, c, id, ok, outs, on, flag } = await grouped(t, x => fs.writeFileSync(path.join(x, 'openvpn'), ''));
+  for (const [n, h] of [['o1', 'ch'], ['o2', 'us']]) A.equal((await c.call('addProfile', { name: n, text: OV.replace('us.example.com', `${h}.example.com`), user: 'u', pass: 'p' })).code, 200); let s = await c.call('status'); for (const p of s.profiles) id[p.name] = p.id;
+  const g = (await ok('saveGroup', { name: 'O', vpns: [id.o1, id.o2], spare: true })).id; await ok('addClient', { name: 'A', ip: '192.168.70.51', via: `g:${g}` }); await on('A', 'o1'); s = await c.until(x => x.groups[0].standby === id.o2, 'o2 kept ready'); A.equal(s.connected.find(x => x.id === id.o2).spare, true); A.equal(s.profiles.find(p => p.id === id.o2).link, 'standby');
+  // its tunnels are pinged and can be used for lookups, without connecting anything
+  const probes = () => fs.readFileSync(path.join(d, 'calls'), 'utf8').split('\n').filter(l => l.startsWith('probe ')); await ok('pingNow', { id: id.o1 }); await c.until(x => !x.ping.running && x.profiles.find(p => p.id === id.o1).ping.last, 'pinged through the tunnel of the group'); A.match(probes().at(-1), /^probe vpn\d\d/);
+  A.equal(JSON.parse((await c.call('lookup', { name: 'example.com', id: id.o1 })).text).answers[0].value, EXITS.ch); A.match(probes().at(-1), /^probe vpn\d\d/); A.ok(!probes().some(l => l.startsWith('probe vpn1 ')));
+  flag('dead-' + SERVER.ch); await on('A', 'o2'); flag('dead-' + SERVER.ch, false); // at most two: the one kept ready goes, and the default and the group stay
+  await ok('settings', { ...SET, maxVpns: 2 }); s = await c.until(x => x.connected.length === 2, 'no more than two'); await on('A', 'o2'); A.equal(s.publicIp, EXITS.nl);
+  await ok('addClient', { name: 'B', ip: '192.168.70.55', via: `v:${id.us}` }); s = await on('B', ''); A.ok(s.connected.length <= 2); await ok('settings', { ...SET, maxVpns: 1 }); s = await on('A', ''); await c.until(x => x.connected.length === 1, 'only the default'); A.equal((await c.call('status')).publicIp, EXITS.nl); A.deepEqual(outs(51), []);
+  await ok('settings', { ...SET, maxVpns: 0, failback: { mode: 'stable', after: 0, every: 1, wait: 0 } }); await on('A', 'o1', 'back up the list of the group'); await on('B', 'us');
+  // best order: nl is the slowest, so the group leaves it once that has been so for a while
+  await ok('saveGroup', { id: g, vpns: [id.nl, id.ch], order: 'best', spare: false }); flag('slow-' + SERVER.nl); await ok('speedNow'); await on('A', 'ch', 'the faster one'); s = await c.call('status'); A.equal(s.publicIp, EXITS.nl);
+  // the default can use a group too
+  await ok('settings', { ...SET, use: g }); await c.until(x => x.publicIp === EXITS.nl || x.publicIp === EXITS.ch, 'default in the group'); flag('dead-' + SERVER.nl); await c.until(x => x.publicIp === EXITS.ch && x.state === 'connected', 'the other one in the group'); flag('dead-' + SERVER.ch); await c.until(x => x.state === 'down', 'never one outside it'); noLeaks(d);
+});
+test('Groups: addresses, marks and tables of tunnels are their own', () => {
+  for (const k of [L.LANE.first, 255, 256, L.LANE.last]) { A.ok(L.inNet(L.LANE.from(k), L.LANE.net), 'the lock in the routing covers it'); A.ok(!L.inNet(L.LANE.from(k), L.TEST.net)); }
+  A.ok(!L.inNet(L.TEST.ip, L.LANE.net), 'the simulated client isn\'t blocked by the lock'); A.match(fs.readFileSync(path.join(__dirname, '../setup.sh'), 'utf8'), new RegExp(`lock 5098 from ${L.LANE.net.replaceAll('.', '\\.')} blackhole`));
+});
+test('Leak tests: a client in the wrong VPN is found', async t => {
+  const { d, c, id, ok, on, flag } = await grouped(t, x => {}, { homeIp: '192.0.2.77' }); await ok('addClient', { name: 'A', ip: '192.168.70.51', via: `v:${id.ch}` }); await on('A', 'ch'); let r = await c.tests(['groups']); A.ok(r[0].ok, JSON.stringify(r)); A.ok(r[0].checks.some(x => /only uses "ch"/.test(x.name)));
+  flag('crossed'); r = await c.tests(['groups']); A.ok(!r[0].ok, JSON.stringify(r)); A.ok(r[0].checks.find(x => /only uses "ch"/.test(x.name)).leak); flag('crossed', false);
+  const two = (await ok('saveGroup', { name: 'Two', vpns: [id.ch, id.us] })).id, cl = (await c.call('status')).clients.find(x => x.name === 'A'); await ok('editClient', { id: cl.id, name: 'A', ip: cl.ip, via: `g:${two}` }); await on('A', 'ch'); r = await c.tests(['groupDrop']); A.ok(r[0].ok, JSON.stringify(r)); await on('A', 'ch', 'back after the test'); A.equal((await c.call('status')).profiles.find(p => p.id === id.ch).drops, 0, 'the test is not counted as a drop'); A.match(JSON.stringify(r), /Now uses \\?"us/); await ok('editClient', { id: cl.id, name: 'A', ip: cl.ip, via: `v:${id.ch}` }); await on('A', 'ch'); r = await c.tests(['drop', 'switching', 'none']); A.deepEqual(r.map(x => x.ok), [true, true, true], JSON.stringify(r, null, 1)); await on('A', 'ch'); noLeaks(d);
+});
+test('Groups: more than 100 VPNs, added switched off, and kept in exports and backups', async t => {
+  const { c, id, ok } = await grouped(t); const files = Array.from({ length: 150 }, (_, i) => ({ name: `n${i}`, text: U.wg(`h${i}.example.com`) })), g = (await ok('saveGroup', { name: 'Many', vpns: [id.ch] })).id;
+  await ok('addProfiles', { files, enabled: false, groups: [g] }); let s = await c.call('status'); A.equal(s.profiles.length, 153); A.equal(s.profiles[152].enabled, false); A.equal(s.profiles[152].link, 'off'); A.equal(s.groups[0].vpns.length, 151); await c.on();
+  await ok('editProfile', { id: id.us, name: 'us', enabled: false }); s = await c.call('status'); A.equal(s.profiles.find(p => p.name === 'us').enabled, false); await ok('addClient', { name: 'A', ip: '192.168.70.51', via: `g:${g}` });
+  const list = JSON.parse((await c.call('backups')).text).list; A.equal(list[0].vpns, 153); await ok('removeProfiles', { ids: s.profiles.slice(3).map(p => p.id) }); A.equal((await c.call('status')).groups[0].vpns.length, 1);
+});
+

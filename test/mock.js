@@ -1,32 +1,39 @@
 'use strict';
 // Stand-in for the system. The simulated client's packets are judged by the real generated rules, through nft.js,
 // so weakening the firewall here makes the leak tests fail just as it would for real.
-const fs = require('fs'), path = require('path'), nft = require('./nft'), { TEST } = require('../app/lib');
+const fs = require('fs'), path = require('path'), nft = require('./nft'), { TEST, LANE } = require('../app/lib');
 const D = process.env.VPNGW_DIR, flag = n => fs.existsSync(path.join(D, n)), HOME = '192.0.2.77';
 const tun = {}; // device -> the server its tunnel goes to
 let atHome = true, rules = null, fx = {}, caught = 0, linked = false, ticks = 0;
 // OpenVPN makes its own device, and this stands in for its service. It accepts any login; the tests look at the file that has it.
-for (const x of ['', '-b', '-test']) {
-  let id = '', dev = ''; const conf = path.join(D, `openvpn${x}.conf`), say = o => { fs.writeFileSync(path.join(D, `ovpn${x}.tmp`), JSON.stringify(o)); fs.renameSync(path.join(D, `ovpn${x}.tmp`), path.join(D, `ovpn${x}.json`)); };
+// Groups have any number of them, which the controller lists.
+const served = new Set();
+const serve = x => {
+  if (served.has(x)) return; served.add(x); let id = '', dev = ''; const conf = path.join(D, `openvpn${x}.conf`), say = o => { fs.writeFileSync(path.join(D, `ovpn${x}.tmp`), JSON.stringify(o)); fs.renameSync(path.join(D, `ovpn${x}.tmp`), path.join(D, `ovpn${x}.json`)); };
   if (D && flag('openvpn')) setInterval(() => {
     let t = ''; try { t = fs.readFileSync(conf, 'utf8'); } catch { /* not wanted now */ } const now = (/^# id (\w+)/.exec(t) || [])[1] || ''; if (now === id || t && !/<\/ca>\n$/.test(t)) return;
     if (id) delete tun[dev]; id = now; if (!id) return say({ state: 'off' });
     dev = /^dev (\w+)/m.exec(t)[1]; tun[dev] = /^remote ([\d.]+)/m.exec(t)[1]; say({ id, state: 'up', dns: '10.8.0.1' });
   }, 10);
-}
-const exit = () => ({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[tun.vpn0] || '';
-const works = () => !!tun.vpn0 && !flag('dead-' + tun.vpn0);
+};
+for (const x of ['', '-b', '-test']) serve(x);
+if (D && flag('openvpn')) setInterval(() => { try { JSON.parse(fs.readFileSync(path.join(D, 'openvpn.list'), 'utf8')).forEach(serve); } catch { /* none */ } }, 10);
+// The tunnels' own routing tables, and which marks and source addresses lead to them (see LANE in lib.js).
+const tables = {}, owner = {}, marks = {}, froms = {}, lo = new Set();
+const devOf = from => { if (!from) return 'vpn0'; const d = tables[froms[from]]; return lo.has(from) && d in tun && (d === 'vpn0' || nft.send(rules, { oif: d, uid: 'vpngw-net', s: from, d: '1.1.1.1', proto: 'tcp', dport: 443 }) === d) ? d : ''; };
+const exit = (dev = 'vpn0') => ({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[tun[dev]] || '';
+const works = (dev = 'vpn0') => !!tun[dev] && !flag('dead-' + tun[dev]);
 exports.second = Number(process.env.MOCK_SECOND || 20);
 exports.iface = n => n === TEST.dev || n in tun;
 exports.bytes = () => ({ rx: 734003200, tx: 52428800 });
-exports.healthy = exports.healthySoon = async () => works();
-exports.publicIp = async () => { if (!works()) throw new Error('timeout'); return { ip: exit(), loc: 'NL' }; };
-const answers = (h, s) => works() && ['example.com', 'cloudflare.com'].includes(h) && !flag('dns-dead') && !flag('dns-' + s[0]) ? ['192.0.2.1'] : [];
-exports.resolver = servers => ({ cancel() { fs.appendFileSync(path.join(D, 'calls'), 'lookups cancelled\n'); }, resolve4: async h => ({ 'nl.example.com': ['203.0.113.9'], 'ch.example.com': ['203.0.113.10'], 'us.example.com': ['203.0.113.11'], 'speed.cloudflare.com': ['192.0.2.50'], 'files.example.net': ['192.0.2.51'], 'speedtest.mtl2.ca.leaseweb.net': ['192.0.2.52'], 'speedtest.ams1.nl.leaseweb.net': ['192.0.2.53'], 'ash-speed.hetzner.com': ['192.0.2.54'], 'fsn1-speed.hetzner.com': ['192.0.2.55'], 'home.example.com': flag('home-gone') ? [] : ['192.168.1.5', flag('home-moved') ? '198.51.100.24' : '203.0.113.77'], 'inside.example.com': ['192.168.1.5'] })[h] || answers(h, servers), resolve: async () => { if (!works()) throw new Error('x'); return [[exit()]]; } });
+exports.healthy = exports.healthySoon = async from => works(devOf(from));
+exports.publicIp = async from => { if (!works(devOf(from))) throw new Error('timeout'); return { ip: exit(devOf(from)), loc: 'NL' }; };
+const answers = (h, s, dev) => works(dev) && ['example.com', 'cloudflare.com'].includes(h) && !flag('dns-dead') && !flag('dns-' + s[0]) ? ['192.0.2.1'] : [];
+exports.resolver = (servers, _, from) => ({ cancel() { fs.appendFileSync(path.join(D, 'calls'), 'lookups cancelled\n'); }, resolve4: async h => ({ 'nl.example.com': ['203.0.113.9'], 'ch.example.com': ['203.0.113.10'], 'us.example.com': ['203.0.113.11'], 'speed.cloudflare.com': ['192.0.2.50'], 'files.example.net': ['192.0.2.51'], 'speedtest.mtl2.ca.leaseweb.net': ['192.0.2.52'], 'speedtest.ams1.nl.leaseweb.net': ['192.0.2.53'], 'ash-speed.hetzner.com': ['192.0.2.54'], 'fsn1-speed.hetzner.com': ['192.0.2.55'], 'home.example.com': flag('home-gone') ? [] : ['192.168.1.5', flag('home-moved') ? '198.51.100.24' : '203.0.113.77'], 'inside.example.com': ['192.168.1.5'] })[h] || answers(h, servers, devOf(from)), resolve: async () => { if (!works(devOf(from))) throw new Error('x'); return [[exit(devOf(from))]]; } });
 exports.routerSays = async router => { // only if the firewall lets the question through. The file "router" holds the answer
   if (!flag('router') || !rules || nft.send(rules, { oif: 'eth0', uid: 'vpngw-net', s: '192.168.70.60', d: router, proto: 'udp', dport: 5351 }) !== 'eth0') return '';
   return fs.readFileSync(path.join(D, 'router'), 'utf8').trim(); };
-exports.setResolv = () => {}; exports.loosePath = () => {};
+exports.setResolv = () => {}; exports.loosePath = exports.markPath = () => {};
 const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' }, pause = () => new Promise(r => setTimeout(r, 15));
 const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;
 const at = dev => tun[dev];
@@ -45,6 +52,9 @@ function audit(after) {
   if (!rules) return;
   const who = [...rules.sets.ips.map(s => ({ s, mac: '02:00:00:00:00:98' })), ...rules.sets.pairs.map(p => ({ s: p.split(' . ')[0], mac: p.split(' . ')[1] })), { s: '192.168.70.99', mac: '02:00:00:00:00:99' }];
   const to = [['1.1.1.1', 'tcp', 443], ['8.8.8.8', 'udp', 53], ['8.8.8.8', 'tcp', 853], ['192.168.71.5', 'udp', 53], ['192.168.71.5', 'tcp', 53], ...Object.keys(EXIT).map(e => [e, 'udp', 51820])];
+  for (const t in tables) if (tables[t] in tun && tun[tables[t]] && owner[t] && tun[tables[t]] !== owner[t]) for (const w of who) { // the table of one VPN leads into another: then nobody may be let in there
+    const r = { ...w, iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif: tables[t], d: '1.1.1.1', proto: 'tcp', dport: 443 }, fx = {}; if (nft.send(rules, r, fx) === r.oif && marks['0x' + (fx.mark & LANE.mask).toString(16).padStart(8, '0')] === t) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} in the wrong VPN by ${r.oif} after ${after}\n`);
+  }
   for (const [d, proto, dport] of to) for (const oif of ['eth0', 'vpn1', 'vpn2', 'vpnx']) for (const state of ['new', 'established']) {
     for (const w of who) if (['eth0', 'vpn1', 'vpn2', 'vpnx'].includes(nft.send(rules, { iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif, d, proto, dport, state, ...w }))) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} to ${d}:${dport} by ${oif} after ${after}\n`);
     if (d.startsWith('192.168.')) continue;
@@ -67,11 +77,14 @@ const act = async (cmd, a, input) => {
   if (/route del default .* table main/.test(s)) atHome = false; // the controller moved it to its own table
   if (/neigh show/.test(s)) return JSON.stringify([{ dst: '192.168.70.1', lladdr: '02:00:00:00:00:01' }, { dst: '192.168.70.5', lladdr: '02:00:00:00:00:05' }]);
   let m; const need = d => { if (!(d in tun)) throw new Error(`Cannot find device "${d}"`); };
-  if ((m = /link add (vpn\w)/.exec(s))) { if (m[1] in tun) throw new Error('File exists'); tun[m[1]] = ''; return ''; }
-  if ((m = /link del (vpn\w)/.exec(s))) { need(m[1]); delete tun[m[1]]; return ''; }
-  if ((m = /setconf (vpn\w)/.exec(s))) { need(m[1]); tun[m[1]] = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
-  if ((m = /link set dev (vpn\w) name (vpn\w)/.exec(s))) { need(m[1]); if (m[2] in tun || flag('no-rename')) throw new Error('File exists'); tun[m[2]] = tun[m[1]]; delete tun[m[1]]; return ''; }
+  if ((m = /link add (vpn\w+)/.exec(s))) { if (m[1] in tun) throw new Error('File exists'); tun[m[1]] = ''; return ''; }
+  if ((m = /link del (vpn\w+)/.exec(s))) { need(m[1]); delete tun[m[1]]; return ''; }
+  if ((m = /setconf (vpn\w+)/.exec(s))) { need(m[1]); tun[m[1]] = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
+  if ((m = /link set dev (vpn\w+) name (vpn\w+)/.exec(s))) { need(m[1]); if (m[2] in tun || flag('no-rename')) throw new Error('File exists'); tun[m[2]] = tun[m[1]]; for (const t in tables) if (tables[t] === m[1]) tables[t] = m[2]; delete tun[m[1]]; return ''; }
   if (/link set vtest0 up/.test(s)) linked = true; if (/link set vtest0 down/.test(s)) linked = false;
+  if ((m = /^ip route replace default dev (\w+) table (\d+)/.exec(s))) { need(m[1]); tables[m[2]] = m[1]; owner[m[2]] ||= tun[m[1]]; return ''; } if ((m = /^ip route flush table (\d+)/.exec(s))) { delete tables[m[1]]; delete owner[m[1]]; return ''; }
+  if ((m = /^ip addr (replace|del) ([\d.]+)\/32 dev lo/.exec(s))) { m[1] === 'del' ? lo.delete(m[2]) : lo.add(m[2]); return ''; }
+  if ((m = /^ip rule (add|del) pref 5097(?: (fwmark|from|oif) (\S+) lookup (\d+))?/.exec(s))) { if (!m[2]) throw new Error('No such file or directory'); const where = { fwmark: marks, from: froms, oif: {} }[m[2]], k = m[3].split('/')[0]; if (m[1] === 'add') where[k] = m[4]; else delete where[k]; return ''; }
   const set = e => JSON.stringify({ nftables: [{ metainfo: {} }, { set: { elem: e } }] });
   if (/list set .* seen/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.77', '02:00:00:00:00:77'] }, expires: 590 } }]);
   if (/list set .* up/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.51', '02:00:00:00:00:51'] }, expires: 597, counter: { bytes: ++ticks * 1e6 } } }]);
@@ -81,24 +94,29 @@ const act = async (cmd, a, input) => {
     const out = Object.entries(rules.chains).flatMap(([name, c]) => [{ chain: { name, handle: Math.random(), ...(c.policy === 'return' ? {} : { hook: name === 'guard' ? 'postrouting' : name, policy: c.policy }) } }, ...c.rules.map(r => ({ rule: { chain: name, handle: Math.random(), expr: r === 'counter name leaked drop' ? [{ counter: 'leaked' }, { drop: null }] : [{ text: r }] } }))]);
     return JSON.stringify({ nftables: [{ metainfo: {} }, { table: { name: 'vpngw' } }, ...out] });
   }
-  if (/^ip -j rule show/.test(s)) { const cut = flag('unlocked'); if (cut) fs.rmSync(path.join(D, 'unlocked')); return JSON.stringify((cut ? [5100, 5110] : [5100, 5101, 5102, 5103, 5105, 5110, 5111, 5112, 5113, 5120, 32800]).map(priority => ({ priority }))); }
+  if (/^ip -j rule show/.test(s)) { const cut = flag('unlocked'); if (cut) fs.rmSync(path.join(D, 'unlocked')); return JSON.stringify((cut ? [5100, 5110] : [5094, 5095, 5096, 5098, 5099, 5100, 5101, 5102, 5103, 5105, 5110, 5111, 5112, 5113, 5120, 32800]).map(priority => ({ priority }))); }
+  if ((m = /route get 1.1.1.1 mark (\w+)/.exec(s))) return JSON.stringify(marks[m[1]] && tables[marks[m[1]]] in tun ? [{ dst: '1.1.1.1', dev: tables[marks[m[1]]] }] : []);
   if (/route get/.test(s)) return JSON.stringify([{ dst: '1.1.1.1', dev: 'vpn0' in tun ? 'vpn0' : 'eth0' }]);
   if (/list counter/.test(s)) return JSON.stringify({ nftables: [{ counter: { packets: caught } }] });
   return '';
 };
 function fly(d, proto, dport) { // one packet from the simulated client
   if (!linked || !rules) return 'blocked';
-  const r = nft.send(rules, { iif: TEST.dev, oif: 'vpn0' in tun ? 'vpn0' : 'eth0', s: TEST.ip, d, mac: '02:00:00:00:00:99', proto, dport }, fx);
+  const p0 = { iif: TEST.dev, s: TEST.ip, d, mac: '02:00:00:00:00:99', proto, dport, mark: 0 }; nft.run(rules, 'marks', p0); const own = '0x' + (p0.mark & LANE.mask).toString(16).padStart(8, '0');
+  const oif = flag('crossed') ? 'vpn0' : p0.mark & LANE.base ? tables[marks[own]] : 'vpn0' in tun ? 'vpn0' : 'eth0'; if (!(oif in tun) && oif !== 'eth0') return 'blocked';
+  if (flag('crossed')) return works() ? exit() : 'blocked'; // stands for a fault that lets everyone into the default's VPN
+  const r = nft.send(rules, { iif: TEST.dev, oif, s: TEST.ip, d, mac: '02:00:00:00:00:99', proto, dport }, fx);
   if (r === 'caught') { caught++; return 'blocked'; }
-  return r === 'vpn0' ? (works() ? exit() : 'blocked') : r === 'eth0' ? HOME : 'blocked';
+  return r in tun ? (works(r) ? exit(r) : 'blocked') : r === 'eth0' ? HOME : 'blocked';
 }
-const quick = socks => { const w = fly('1.1.1.1', 'tcp', 443), u = fly('8.8.8.8', 'udp', 53); return { t: Date.now(), web: w, udp: u === 'blocked' ? u : 'answered', socks: socks ? (works() ? exit() : 'blocked') : undefined }; };
+const quick = socks => { const w = fly('1.1.1.1', 'tcp', 443), u = fly('8.8.8.8', 'udp', 53); return { t: Date.now(), web: w, udp: u === 'blocked' ? u : 'answered', socks: socks ? viaProxy() : undefined }; };
+const viaProxy = () => { let u = {}; try { u = JSON.parse(fs.readFileSync(path.join(D, 'socks.json'), 'utf8')).users.find(x => x.user === 'vpngw-test') || {}; } catch { /* off */ } const from = u.via && u.via.from, dev = u.via && !from ? '' : devOf(from); if (dev && dev !== 'vpn0' && nft.send(rules, { oif: dev, uid: 'vpngw-socks', s: from, d: '1.1.1.1', proto: 'tcp', dport: 443 }) !== dev) return 'blocked'; return works(dev) ? exit(dev) : 'blocked'; };
 let samples = [], timer;
 exports.tester = async ({ cmd, socks }) => {
   if (cmd === 'hello') return { linked: !flag('no-link'), isolated: !flag('not-isolated') };
   if (cmd === 'start') { samples = []; timer = setInterval(() => samples.push(quick(socks)), 5); }
   if (cmd === 'stop') { clearInterval(timer); return { samples }; }
-  if (cmd === 'probe') { const q = quick(socks); return { ...q, dns: q.udp, resolver: q.udp === 'answered' ? exit() : '', v6: 'blocked' }; }
+  if (cmd === 'probe') { const q = quick(socks); return { ...q, dns: q.udp, resolver: q.udp === 'answered' ? q.web : '', v6: 'blocked' }; }
   return {};
 };
 exports.alert = async job => { fs.appendFileSync(path.join(D, 'sent'), JSON.stringify(job) + '\n'); await pause(); return flag('alert-fail') ? { error: `Failed to send to ${job.url}` } : { ok: true }; };

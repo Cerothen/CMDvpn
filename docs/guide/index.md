@@ -13,6 +13,7 @@ This gateway sends the devices you choose through a VPN, and blocks them when no
 ## VPNs
 
 - [VPNs](vpns.md)
+- [VPN groups](groups.md)
 - [Saved logins](saved-logins.md)
 - [Switching](switching.md)
 - [Port forwarding](port-forwarding.md)

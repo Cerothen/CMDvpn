@@ -8,7 +8,7 @@ Check that nothing gets out except through the VPN. A simulated client inside th
 
 **Check now** tests the connection as it is and interrupts nothing.
 
-> **Warning:** The other tests interrupt the VPN for all clients for up to a few minutes.
+> **Warning:** The other tests, except **Groups**, interrupt the VPN for all clients for up to a few minutes.
 
 Run all of them before you point the first device at the gateway, and after changes to the container or your network.
 
@@ -18,9 +18,16 @@ Enter your home public IP, or a dynamic DNS name for it, under **Settings › Ne
 
 Each result opens with the single checks and what they found. If one failed, take devices off this gateway until the tests pass, and look at [System](system.md) for a cause.
 
+## Groups
+
+Two tests are about clients that are bound to a [group](groups.md) or a single VPN. A client of a group that comes out through any other VPN counts as a leak.
+
+- **Groups** sends traffic as a client of each group and VPN in use, and checks that websites see the address of the right one. It also checks that a client without any available VPN gets nothing. It interrupts nobody, and is part of the scheduled leak check.
+- **Group VPN fails** cuts the tunnel of each group in use. Its clients may only go on through another VPN of the same group. Afterwards they go back.
+
 ## Leak watch
 
-A quick look every few minutes: is the kill switch complete, did the backup block catch anything, and do websites and DNS servers see the VPN. A leak test tries much harder.
+A quick look every few minutes: is the kill switch complete, did the backup block catch anything, do websites and DNS servers see the VPN, and are the clients of each group sent to its own VPN. A leak test tries much harder.
 
 ## What it can't see
 

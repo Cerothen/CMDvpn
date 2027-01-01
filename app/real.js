@@ -9,11 +9,12 @@ exports.second = 1000;
 exports.iface = n => fs.existsSync(`/sys/class/net/${n}`);
 exports.bytes = n => { const g = f => Number(fs.readFileSync(`/sys/class/net/${n}/statistics/${f}`, 'utf8')); try { return { rx: g('rx_bytes'), tx: g('tx_bytes') }; } catch { return { rx: 0, tx: 0 }; } };
 // Healthy means a real connection through the tunnel works. Two addresses, so one outage elsewhere is not our outage.
-const tcp = (host, ms = 3000) => new Promise(ok => { const s = net.connect({ host, port: 443 }); const end = v => { s.destroy(); ok(v); }; s.on('connect', () => end(true)); s.on('error', () => end(false)); setTimeout(() => end(false), ms); });
-exports.healthy = async () => (await tcp('1.1.1.1')) || (await tcp('9.9.9.9'));
+// from: the address of a tunnel on "lo", to use that tunnel instead of the default. See LANE in lib.js.
+const tcp = (host, ms = 3000, from) => new Promise(ok => { const s = net.connect({ host, port: 443, ...(from ? { localAddress: from } : {}) }); const end = v => { s.destroy(); ok(v); }; s.on('connect', () => end(true)); s.on('error', () => end(false)); setTimeout(() => end(false), ms); });
+exports.healthy = async from => (await tcp('1.1.1.1', 3000, from)) || (await tcp('9.9.9.9', 3000, from));
 exports.healthySoon = () => Promise.any(['1.1.1.1', '9.9.9.9'].map(async h => { if (!await tcp(h, 1500)) throw new Error('silent'); })).then(() => true, () => false);
-exports.publicIp = () => new Promise((ok, no) => {
-  const r = https.get('https://1.1.1.1/cdn-cgi/trace', { timeout: 6000, agent: false }, res => {
+exports.publicIp = from => new Promise((ok, no) => {
+  const r = https.get('https://1.1.1.1/cdn-cgi/trace', { timeout: 6000, agent: false, ...(from ? { localAddress: from } : {}) }, res => {
     let b = ''; res.on('data', d => { b += d; if (b.length > 4096) r.destroy(); });
     res.on('end', () => { const g = k => (new RegExp(`^${k}=(.*)$`, 'm').exec(b) || [])[1] || ''; ok({ ip: g('ip'), loc: g('loc') }); });
   });
@@ -28,7 +29,7 @@ exports.routerSays = router => new Promise(ok => {
   s.on('error', none); s.on('message', b => { if (b.length >= 12 && b[0] === 0 && b[1] === 128) end(b.readUInt16BE(2) ? '' : [...b.subarray(8, 12)].join('.')); });
   s.connect(5351, router, e => { if (e) none(); else ask(); });
 });
-exports.resolver = (servers, timeout = 4000) => { const r = new (require('dns').promises.Resolver)({ timeout, tries: 2 }); r.setServers(servers); return r; };
+exports.resolver = (servers, timeout = 4000, from = '') => { const r = new (require('dns').promises.Resolver)({ timeout, tries: 2 }); r.setServers(servers); if (from) r.setLocalAddress(from); return r; };
 exports.tester = cmd => new Promise((ok, no) => {
   const q = http.request({ socketPath: '/run/vpngw-test/test.sock', method: 'POST', timeout: 30000 }, r => { let b = ''; r.on('data', d => { b += d; }); r.on('end', () => { try { const j = JSON.parse(b); j.error ? no(new Error(j.error)) : ok(j); } catch (e) { no(e); } }); });
   q.on('error', () => no(new Error('The test client is not running'))); q.on('timeout', () => q.destroy()); q.end(JSON.stringify(cmd));
@@ -89,6 +90,8 @@ async function iperf3(dev, site, lookup) {
   }
 }
 exports.loosePath = dev => { try { fs.writeFileSync(`${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${dev}/rp_filter`, '2'); } catch { /* already loose */ } };
+// Lets the firewall's mark decide where answers from a tunnel belong. Without it Linux drops them, because its usual way to the internet is another tunnel.
+exports.markPath = dev => { exports.loosePath(dev); try { fs.writeFileSync(`${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${dev}/src_valid_mark`, '1'); } catch (e) { console.error(`Could not prepare ${dev}: ${e.message}`); } };
 // What the System page needs to know. Only looks, apart from one test link that is removed again at once.
 let looking = null;
 exports.facts = o => looking ||= facts(o).finally(() => { looking = null; });

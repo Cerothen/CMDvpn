@@ -4,7 +4,7 @@
 #        PACKAGE=deb bash test/real/run.sh       installs that package on its own distribution instead: deb, rpm, arch or apk
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-all=(wireguard openvpn failover dns restart speed providers ping spare alerts update auto alarm docker) PACKAGE=${PACKAGE:-}
+all=(wireguard openvpn failover dns restart speed providers ping spare groups alerts update auto alarm docker) PACKAGE=${PACKAGE:-}
 if [ -n "$PACKAGE" ]; then all=(package); fi
 run=("${@:-${all[@]}}") image=cmdvpn-real-test logs=$(mktemp -d) id=$$
 export GATEWAY_IP=192.168.50.60 ROUTER_IP=192.168.50.1 SUBNET=192.168.50.0/24 HOST_INTERFACE=none WEB_PASSWORD=real-test-password

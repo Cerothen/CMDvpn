@@ -6,6 +6,10 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 ## Unreleased
 
 ### New
+- **VPN groups**, under **VPNs > Groups**: a choice of VPNs with failover of its own, in your order or the best one by speed, ping or both. Bind clients to a group or to a single VPN. If none of its VPNs is available, a client is blocked. Several VPNs can be connected at once, and the default can use a group too.
+- The leak tests check that the clients of each group only use its own VPNs, also while one fails. The leak watch looks after it too.
+- **VPNs > Switching** can limit how many VPNs are connected at once. Without it there is no limit.
+- Any number of VPNs can be added, also switched off and right into groups. A VPN can be switched off in its window, and groups of several VPNs can be edited at once.
 - **Map**: a page that shows which client goes through which VPN, with the state of each path in colour.
 - **How to connect** has commands to copy for Windows and Linux, with the addresses filled in.
 - **How to connect** has a tab for Proxmox containers. Enter the container's number, and it shows the commands that change its gateway and DNS server and keep its VLAN, bridge and MAC address. A container with more than one network interface is left alone.

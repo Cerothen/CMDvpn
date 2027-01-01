@@ -18,8 +18,8 @@ If your service isn't listed, choose **Custom**. It takes an Apprise URL, which 
 | Event | When |
 | --- | --- |
 | A leak is caught | The leak watch or a leak test found something wrong |
-| All VPNs are down | No VPN works, and when one works again |
-| The VPN switches | The gateway went to another VPN by itself |
+| All VPNs are down | No VPN works, and when one works again. The same for a [group](groups.md) that clients are bound to |
+| The VPN switches | The gateway, or a group, went to another VPN by itself |
 | A new device is waiting for approval | Once for each device |
 | A new version is out | Once for each version, and how an automatic update went |
 

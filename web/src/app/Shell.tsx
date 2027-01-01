@@ -49,7 +49,7 @@ function Account() {
 function useOpenLink() {
   const editor = useEditor();
   useEffect(() => {
-    const m = /^(vpn|client|leak):([\w.-]+)$/.exec(new URLSearchParams(location.search).get('open') ?? '');
+    const m = /^(vpn|client|group|leak):([\w.-]+)$/.exec(new URLSearchParams(location.search).get('open') ?? '');
     if (!m) return;
     history.replaceState(history.state, '', location.pathname);
     editor.open(m[1], m[2]);

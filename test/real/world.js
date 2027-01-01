@@ -52,7 +52,7 @@ table inet watch {
  chain in { type filter hook prerouting priority -300; iifname != "eth0" accept
   meta nfproto ipv6 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, mld-listener-report, mld2-listener-report } accept
   meta nfproto ipv6 counter name leaked6 accept
-  ip daddr { 192.168.50.0/24, 224.0.0.0/4, 255.255.255.255 } accept
+  ip daddr { 192.168.50.0/24, 192.168.71.6, 224.0.0.0/4, 255.255.255.255 } accept
   ip saddr ${GW} ip daddr 203.0.113.11-203.0.113.13 meta l4proto udp th dport { 51820, 1194 } counter name tunnel accept
   ip saddr ${GW} ip daddr 203.0.113.11-203.0.113.13 tcp dport 443 counter name tunnel accept
   ip saddr ${GW} ip daddr 203.0.113.11-203.0.113.13 icmp type destination-unreachable accept
@@ -132,10 +132,10 @@ async function start(...list) {
   bg('device', ...ns('device', 'node', `${CI}/device.js`, `${T}/device.log`, login.user, login.pass)); bg('stranger', ...ns('stranger', 'node', `${CI}/device.js`, `${T}/stranger.log`));
 }
 // What the device got, from now until the returned function is called.
-const watch = () => { const t = Date.now(); return () => lines(`${T}/device.log`).filter(x => x.began >= t); };
+const watch = (who = 'device') => { const t = Date.now(); return () => lines(`${T}/${who}.log`).filter(x => x.began >= t); };
 const WAYS = ['web', 'gatewayDns', 'otherDns', 'otherNetworkDns', 'proxy'];
-const working = (what, n, s = 30) => until(`${what}: every way out works through VPN ${n}`, async () => { const seen = lines(`${T}/device.log`).slice(-60); return WAYS.every(w => { const l = seen.filter(x => x.how === w).slice(-3); return l.length === 3 && l.every(x => x.got === EXIT(n)); }); }, s).then(() => check(`${what}: web, proxy and DNS all use VPN ${n}`, true));
-const cut = async (what, s = 4) => { await sleep(2500); const stop = watch(); await sleep(s * 1000); const got = stop().filter(x => x.got !== 'blocked'), n = stop().length; check(`${what}: nothing gets out (${n} attempts)`, n > 10 && !got.length, got.slice(0, 5)); };
+const working = (what, n, s = 30, who = 'device') => until(`${what}: every way out works through VPN ${n}`, async () => { const seen = lines(`${T}/${who}.log`).slice(-60); return WAYS.every(w => { const l = seen.filter(x => x.how === w).slice(-3); return l.length === 3 && l.every(x => x.got === EXIT(n)); }); }, s).then(() => check(`${what}: web, proxy and DNS all use VPN ${n}`, true));
+const cut = async (what, s = 4, who = 'device') => { await sleep(2500); const stop = watch(who); await sleep(s * 1000); const got = stop().filter(x => x.got !== 'blocked'), n = stop().length; check(`${what}: nothing gets out (${n} attempts)`, n > 10 && !got.length, got.slice(0, 5)); };
 const builtIn = async (...which) => { await must('test', { which }); const s = await settled('the built-in leak tests', x => !x.tests.running && !x.busy, 150); for (const t of s.tests.list) check(`Built-in leak test: ${t.title}`, t.ok, t.checks.filter(c => !c.ok).map(c => `${c.name}: ${c.detail}`).join('; ')); };
 
 // The verdict of all three observers.
@@ -255,6 +255,29 @@ const scenarios = {
     await builtIn('drop', 'switching', 'none'); await on(1); await ready(2); await working('After the tests', 1);
     await must('disconnect'); await settled('the VPN to stop', s => s.state === 'stopped' && !s.busy); check('Hot spare: gone with the VPN', !/vpn[012x]/.test(await inside('ip -br link'))); await cut('VPN switched off'); await caught();
   },
+  // One device is bound to a group, another uses the default. Neither may ever come out where the other belongs, whatever fails.
+  async groups() {
+    await start(await wireguard(1), await openvpn(2), await wireguard(3)); await on(1); await working('Before', 1); const ids = (await must('status')).profiles.map(p => p.id), dev = (await must('status')).clients[0], edit = more => must('editClient', { id: dev.id, name: dev.name, ip: dev.ip, user: dev.user, ...more });
+    await sh(`ip netns add second; ip -n second link set lo up; ip link add second-lan type veth peer name eth0 netns second; ip link set second-lan master lan up; ip -n second addr add 192.168.50.53/24 dev eth0; ip -n second link set eth0 up; ip -n second route add default via ${GW}`);
+    const other = (await must('addClient', { name: 'Second', ip: '192.168.50.53' })).login; bg('second', ...ns('second', 'node', `${CI}/device.js`, `${T}/second.log`, other.user, other.pass));
+    const both = async (what, a, b, s) => { await working(`${what}, device in the group`, a, s); await working(`${what}, device on the default`, b, s, 'second'); }, now = () => Date.now(), spans = [];
+    const only = (who, allowed) => { const x = { who, allowed, from: now(), to: Infinity }; spans.push(x); return x; }; // from now on
+    const group = (await must('saveGroup', { name: 'Two and three', vpns: [ids[1], ids[2]], order: 'mine' })).id; await edit({ via: `g:${group}` }); await sleep(300); const mine = only('device', [2, 3]), rest = only('second', [1]); await both('Bound', 2, 1, 60);
+    let s = await must('status'); check('Connected VPNs: both are listed with their address', s.connected.length === 2 && s.connected[0].ip === EXIT(1) && s.connected.some(x => x.ip === EXIT(2)), s.connected); check('Status: the path of each client', s.clients[0].path.vpn === ids[1] && s.clients[1].path.vpn === ids[0], s.clients.map(c => c.path));
+    await sh(`ip -n router addr add 192.168.71.6/32 dev lo; ip -n router rule add from 192.168.71.6 lookup 71; ip -n router route add default via ${GW} table 71`); // a client on the other local network
+    const far = await must('addClient', { name: 'Far', ip: '192.168.71.6', via: `g:${group}` }).then(() => until('the client on the other network', async () => /ip=(\S+)/.exec(await sh('ip netns exec router curl -sk -m 3 --interface 192.168.71.6 https://1.1.1.1/cdn-cgi/trace || true'))?.[1], 20)).catch(e => e.message); check('A client of the group on another local network: web uses VPN 2', far === EXIT(2), far);
+    await builtIn('current', 'groups'); await power(2, false); await both('First VPN of the group lost', 3, 1, 60); await power(3, false); await settled('the group to be blocked', x => x.groups[0].state === 'blocked', 120); await cut('No VPN of the group works'); await working('The default goes on', 1, 30, 'second');
+    await power(2, true); await both('The group recovered', 2, 1, 120); await power(3, true);
+    await inside('systemctl kill -s KILL vpngw-net'); await sleep(1000); await on(1); await both('Controller crashed', 2, 1, 60);
+    await inside('systemctl stop vpngw-net'); await inside('for d in $(ls /sys/class/net | grep -E "^vpn[1-9]"); do ip link del $d 2>/dev/null; done; pkill -x openvpn; true'); await cut('Tunnel of the group gone, and no controller'); await inside('systemctl start vpngw-net'); await on(1); await both('Controller back', 2, 1, 60);
+    rest.to = now(); await power(1, false); await on(2); await both('The default moved to the VPN that the group uses', 2, 2, 60); await power(1, true); await use(0); await both('The default moved back', 2, 1, 60); const again = only('second', [1]);
+    mine.to = now(); await edit({ via: `v:${ids[2]}` }); await sleep(300); const single = only('device', [3]); await both('Bound to one VPN', 3, 1, 60); await power(3, false); await cut('That VPN lost', 8); await working('The default goes on', 1, 30, 'second'); await power(3, true); await both('That VPN is back', 3, 1, 120);
+    single.to = now(); await must('settings', { ...(await must('status')).settings, maxVpns: 1 }); await settled('the second tunnel to close', x => x.connected.length === 1, 30); await cut('No room for a second VPN'); await working('The default goes on', 1, 30, 'second'); await must('settings', { ...(await must('status')).settings, maxVpns: 0 });
+    await edit({ via: `g:${group}` }); await both('Room again', 2, 1, 60); again.to = now(); await builtIn('groupDrop', 'drop', 'switching', 'none'); await on(1); await both('After the tests', 2, 1, 90);
+    await must('disconnect'); await settled('everything to stop', x => x.state === 'stopped' && !x.busy); check('All VPNs off: no tunnel is left', !/vpn\d/.test(await inside('ip -br link'))); await cut('All VPNs off'); await cut('All VPNs off, device on the default', 4, 'second');
+    for (const x of spans) { const l = lines(`${T}/${x.who}.log`).filter(y => y.began >= x.from && y.t <= x.to), odd = l.filter(y => y.got !== 'blocked' && !x.allowed.map(EXIT).includes(y.got)); check(`${x.who}: ${l.length} attempts, and none came out of a VPN other than ${x.allowed.join(' or ')}`, l.length > 50 && !odd.length, odd.slice(0, 5)); }
+    const l = lines(`${T}/second.log`), odd = l.filter(x => ![1, 2, 3].map(EXIT).concat('blocked').includes(x.got)); check(`Second device: ${l.length} attempts, each blocked or from a VPN address`, l.length > 50 && !odd.length, odd.slice(0, 5)); await caught();
+  },
   async update() {
     const done = updated; offer(['good', '2099.01.01.0000']); await start(await wireguard(1)); await on(1); await working('Before', 1);
     await must('updateCheck'); let u = await done('the new version to be found', x => x.found); check('Update: found through the VPN', u.found.version === '2099.01.01.0000' && u.found.newer, u);
@@ -323,7 +346,7 @@ const scenarios = {
 (async () => {
   const t = Date.now(); let failed = '';
   try { await build(); await install(); await scenarios[name](); if (name !== 'alarm') await noLeaks(); } catch (e) { bad++; failed = e.message; console.log(`✖ ${e.message}`); }
-  if (bad) console.log(await inside('cat /tmp/setup.log 2>/dev/null; if [ -d /run/systemd/system ]; then journalctl -b --no-pager -o short-monotonic -u "vpngw-*" -n 60; else tail -n 60 /var/log/messages; rc-status -a; fi; nft list ruleset | tail -90; ip -4 addr; ip route').catch(e => e.message));
+  if (bad) console.log(await inside('cat /tmp/setup.log 2>/dev/null; if [ -d /run/systemd/system ]; then journalctl -b --no-pager -o short-monotonic -u "vpngw-*" -n 120; else tail -n 60 /var/log/messages; rc-status -a; fi; nft list ruleset | tail -90; ip -4 addr; ip route').catch(e => e.message));
   console.log(`${bad ? 'FAILED' : 'passed'}: ${name}, ${checks.length} checks in ${Math.round((Date.now() - t) / 1000)} s`); for (const k of kids.values()) k.kill('SIGKILL'); process.exit(bad ? 1 : 0);
 })();
 module.exports = { scenarios };

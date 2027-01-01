@@ -1,9 +1,10 @@
 'use strict';
 // Shows the page on this computer with made-up data: node test/demo.js, then https://localhost:8123 (password: demo-password)
 const fs = require('fs'), path = require('path'), U = require('./util'), d = U.temp();
-const c = (id, name, ip, mac, user, enabled = true) => ({ id, name, ip, mac, user, enabled, salt: 'ab', hash: '0'.repeat(64) });
+const c = (id, name, ip, mac, user, enabled = true, more = {}) => ({ id, name, ip, mac, user, enabled, ...more, salt: 'ab', hash: '0'.repeat(64) });
 fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ profiles: [['a', 'Netherlands', 'nl'], ['b', 'Switzerland', 'ch'], ['c', 'United States', 'us']].map(([id, name, h]) => ({ id, name, text: U.wg(h + '.example.com') })),
-  clients: [c('1', 'Media server', '192.168.70.51', '02:00:00:00:00:51', 'media-server-4f2a'), c('2', 'Laptop browser', '', '', 'laptop-91bc'), c('3', 'Old phone', '192.168.70.88', '', 'old-phone-07de', false)],
+  clients: [c('1', 'Media server', '192.168.70.51', '02:00:00:00:00:51', 'media-server-4f2a', true, { via: 'g:tv' }), c('2', 'Laptop browser', '', '', 'laptop-91bc'), c('3', 'Old phone', '192.168.70.88', '', 'old-phone-07de', false)],
+  groups: [{ id: 'tv', name: 'Streaming', vpns: ['c', 'b'], order: 'mine', by: 'speed', spare: false }, { id: 'games', name: 'Games', vpns: ['a', 'b'], order: 'best', by: 'ping', spare: false }],
   alerts: [['p', 'My phone', 'ntfy', ['leak', 'down', 'device'], { server: 'http://192.168.70.9:8090', topic: 'gateway' }], ['d', 'Home server channel', 'discord', ['leak', 'down', 'switch', 'device'], { webhook: 'https://discord.com/api/webhooks/123456/made-up' }]].map(([id, name, kind, events, f]) => ({ id, name, kind, events, enabled: true, data: JSON.stringify(f) })) }));
 const w = () => fs.writeFileSync(path.join(d, 'stats.json'), JSON.stringify([{ ip: '192.168.70.90', user: 'laptop-91bc', active: 3, total: 41, up: 1800000, down: 96000000, last: Date.now() }])); w(); setInterval(w, 3000);
 require('./demo-stats')(d); fs.writeFileSync(path.join(d, 'router'), '203.0.113.50'); // what the home router says its address is

@@ -50,7 +50,8 @@ It keeps checking that nothing leaks, and you run all of it from one web page.
 
 - **A kill switch in layers.** A firewall that drops everything by default, a second block behind it, and a lock in the routing. [How it works](docs/guide/how-it-works.md)
 - **Leak tests built in.** A simulated client tries to get out while the VPN is cut, switched and turned off. A quick look repeats every 5 minutes.
-- **Many VPNs, one connection.** WireGuard and OpenVPN mixed, with automatic failover, an optional hot spare, and the fastest one or your own order.
+- **Many VPNs, any way you like.** WireGuard and OpenVPN mixed, with automatic failover, a hot spare, and the best one or your own order.
+- **A VPN for each device.** Bind a device to one VPN or to a group with failover of its own. If none of them works, it is blocked.
 - **You decide who gets in.** Approve new devices, for good, for a few hours or on a schedule, and set data limits.
 - **Whole devices or single apps.** Use it as a device's gateway, or as a SOCKS5 proxy with a login for each client.
 - **It tells you.** Alerts through ntfy, Discord, Telegram, email, Home Assistant and many more.

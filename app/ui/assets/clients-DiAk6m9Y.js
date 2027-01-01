@@ -20,6 +20,20 @@ You can also point a device at the gateway first. It is blocked, and shows up un
 
 With **Approve new devices automatically**, any device that uses the gateway becomes a client by itself, known by its MAC address. Devices this page was opened from are left out, because they would lose access to it. To keep a device out, switch it off. A deleted one is approved again when it comes back. A device that hides behind a new, random MAC address looks like a new one, so don't use this together with devices you want to keep out.
 
+## Choose the VPNs of a client
+
+**VPNs it may use**, in the client's window, decides where its traffic goes.
+
+| Choice | What the client uses |
+| --- | --- |
+| **Default** | What is chosen under [VPNs](vpns.md#which-vpn-is-used) |
+| **A group** | Only the VPNs of a [group](groups.md), with failover inside it |
+| **One VPN** | Only that VPN |
+
+While none of the VPNs it may use is available, the client has no internet. It never falls back to another VPN or to your home connection. The same counts for its proxy login and its DNS lookups.
+
+To change several clients, tick them in the list and press **Choose VPNs**. Open connections are cut when a client moves to another VPN.
+
 ## Switch a client off
 
 The switch turns gateway and proxy access on or off together, and cuts open connections.

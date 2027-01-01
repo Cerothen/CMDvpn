@@ -95,7 +95,8 @@ R
 # only into a VPN. When a container is killed, Linux removes its firewall a moment before its network card, and in some versions these
 # rules too. So the main table has no way to the internet or to other local networks either: the controller moves the
 # first to a table that nothing uses, and the others to 5161, which is only found through these rules. 5160 only has routes for looking up
-# the names of VPN servers, while that lasts. app/net.js checks the rules (LOCK).
+# the names of VPN servers, while that lasts. Clients that are bound to a group or a VPN are marked by the firewall. Each tunnel has a rule 5097 and a table
+# of its own for them, and a mark without a tunnel ends at 5099. What comes in through a tunnel finds the local networks at 5094 and 5095. app/net.js checks the rules (LOCK).
 # ipproto 17 is UDP and 6 is TCP: the names need a file that not every system has.
 cat > /opt/vpngw/lockdown.sh <<'S'
 #!/bin/sh
@@ -110,6 +111,11 @@ lock 5100 iif eth0 ipproto 17 dport 53 goto 5110
 lock 5101 iif eth0 ipproto 6 dport 53 goto 5110
 lock 5102 iif eth0 ipproto 17 dport 853 goto 5110
 lock 5103 iif eth0 ipproto 6 dport 853 goto 5110
+lock 5094 fwmark 0x80000/0x80000 lookup 5161
+lock 5095 fwmark 0x80000/0x80000 lookup main suppress_prefixlength 1
+lock 5096 iif eth0 fwmark 0x10000/0x30000 lookup 5161
+lock 5098 from 100.127.224.0/20 blackhole
+lock 5099 fwmark 0x10000/0x10000 blackhole
 lock 5105 iif eth0 lookup 5161
 lock 5120 lookup 5161
 lock 32800 iif lo lookup 5160

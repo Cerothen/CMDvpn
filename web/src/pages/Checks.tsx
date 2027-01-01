@@ -50,6 +50,8 @@ const TESTS = () => [
   { id: 'current', label: t('common.checkNow'), text: t('checks.testsTheConnectionAsIt') },
   { id: 'drop', label: t('checks.vpnFails'), text: t('checks.cutsTheTunnelWithoutWarning') },
   { id: 'switching', label: t('checks.switchVpns'), text: t('checks.goesThroughEveryVpnIn') },
+  { id: 'groups', label: t('checks.groups'), text: t('checks.sendsTrafficAsAClient') },
+  { id: 'groupDrop', label: t('checks.groupVpnFails'), text: t('checks.cutsTheTunnelOfEach') },
   { id: 'none', label: t('common.noVpn'), text: t('checks.turnsTheVpnOffFor') },
 ];
 /** The quick look every few minutes, and what it found before. */
@@ -66,9 +68,9 @@ function Watch() {
 }
 export function Leaks() {
   const s = useStatus(), now = s.tests, { data, isLoading } = useHistory(), confirm = useConfirm(), editor = useEditor();
-  const why = (id: string) => (now.running ? t('checks.aTestIsRunning') : id === 'switching' && s.profiles.length < 2 ? t('checks.addASecondVpnFirst') : ['current', 'drop'].includes(id) && s.state !== 'connected' ? t('checks.connectAVpnFirst') : '');
+  const why = (id: string) => (now.running ? t('checks.aTestIsRunning') : id === 'switching' && s.profiles.length < 2 ? t('checks.addASecondVpnFirst') : ['current', 'drop'].includes(id) && s.state !== 'connected' ? t('checks.connectAVpnFirst') : id === 'groupDrop' && !s.clients.some((c) => c.via && c.path.state === 'connected' && c.path.vpn !== s.current) ? t('checks.noClientUsesAnotherVpn') : '');
   const run = async (which: string[]) => {
-    if (which.some((x) => x !== 'current') && !(await confirm({ title: which.length > 1 ? t('checks.runAllLeakTests') : t('checks.runThisLeakTest'), body: t('checks.itInterruptsTheVpnFor'), confirmLabel: t('checks.run') }))) return;
+    if (which.some((x) => !['current', 'groups'].includes(x)) && !(await confirm({ title: which.length > 1 ? t('checks.runAllLeakTests') : t('checks.runThisLeakTest'), body: t('checks.itInterruptsTheVpnFor'), confirmLabel: t('checks.run') }))) return;
     await act(async () => { await api('test', { which }); await refresh(); });
   };
   const possible = TESTS().map((x) => x.id).filter((x) => !why(x));
@@ -76,7 +78,7 @@ export function Leaks() {
     <Stack>
       <Card withBorder>
         <Group justify="space-between" mb="xs"><Title order={5}>{t('checks.runATest')}</Title><Button loading={now.running} disabled={!possible.length} onClick={() => void run(possible)}>{t('checks.runAll')}</Button></Group>
-        <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }}>
+        <SimpleGrid cols={{ base: 1, xs: 2, lg: 3 }}>
           {TESTS().map((x) => <Stack key={x.id} gap={4} align="flex-start"><Button variant="light" disabled={!!why(x.id)} title={why(x.id) || undefined} onClick={() => void run([x.id])}>{x.label}</Button><Text size="xs" c="dimmed">{x.text}{!now.running && why(x.id) && ` ${why(x.id)}.`}</Text></Stack>)}
         </SimpleGrid>
         {now.running && <Group gap="xs" mt="md" role="status"><Loader size="xs" /><Text size="sm">{t('checks.running', { step: say(now.step) })}</Text></Group>}

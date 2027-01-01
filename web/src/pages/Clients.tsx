@@ -12,6 +12,7 @@ import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../ki
 import { act, Cancelled, saved, useForm } from '../kit/form';
 import { info } from '../help/help';
 import { Copy, Line, Two } from '../kit/parts';
+import { Path, ViaPick, viaError, viaText } from './Groups';
 import { limitError, LimitFields, QuotaBar, toDraft, toLimit } from './Limits';
 import { saveSettings } from './Settings';
 import { t } from '../i18n';
@@ -50,7 +51,8 @@ function matchText(ip: string, mac: string) {
 
 function ClientEditor({ id, onClose, onSaved }: EditorProps) {
   const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), connect = useConnect(), confirm = useConfirm(), remove = useRemove();
-  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit) }, {
+  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit), via: old?.via ?? '' }, {
+    via: (d) => viaError(d.via),
     limit: (d) => limitError(d.limit),
     name: (d) => (d.name.trim() ? '' : t('clients.giveTheClientAName')),
     ip: (d) => (!d.ip.trim() || IP.test(d.ip.trim()) ? '' : t('clients.enterAnIpAddressSuch')),
@@ -85,6 +87,7 @@ function ClientEditor({ id, onClose, onSaved }: EditorProps) {
           <Option id="proxyPass">{old ? <><Text size="sm" fw={500} mb={4}>{t('clients.proxyPassword')}</Text><Button variant="light" onClick={() => void renew()}>{t('clients.makeNewPassword')}</Button></>
             : <PasswordInput label={t('clients.proxyPassword')} autoComplete="new-password" placeholder={t('clients.madeForYou')} {...f.text('pass')} />}</Option>
         </SimpleGrid>
+        <ViaPick value={f.d.via} error={f.errors.via} onChange={(via) => f.set({ via })} />
         <AccessFields until={f.d.until} hours={f.d.hours} set={f.set} errors={f.errors} zone={s.settings.timezone} />
         <LimitFields kind="client" id={id} name={old?.name ?? ''} limit={old?.limit} quota={old?.quota} draft={f.d.limit} set={(limit) => f.set({ limit })} error={f.errors.limit} />
         <Option id="names"><Switch label={t('clients.countTheHostnamesItLooks')} description={!s.settings.stats.names ? t('clients.countingIsOffForEvery') : old?.names && !f.d.names ? t('clients.savingDeletesTheOnesAlready') : undefined} checked={f.d.names} onChange={(e) => f.set({ names: e.currentTarget.checked })} /></Option>
@@ -149,16 +152,16 @@ export function Clients() {
       <AutoApprove />
       <UnknownDevices />
       <DataTable rows={s.clients} id={(c) => c.id} name={(c) => c.name} onOpen={(c) => editor.open('client', c.id)} onBulkDelete={(c) => void remove(c)} empty={t('clients.noClientsYetAddOne')}
-        bulk={[{ label: t('common.switchOn'), onClick: (c) => void turn(c, true) }, { label: t('clients.switchOff'), onClick: (c) => void turn(c, false) }]}
+        bulk={[{ label: t('common.switchOn'), onClick: (c) => void turn(c, true) }, { label: t('clients.switchOff'), onClick: (c) => void turn(c, false) }, { label: t('groups.chooseVpns'), onClick: (c) => editor.open('clientbulk', c.map((x) => x.id).join()) }]}
         actions={[{ label: t('clients.howToConnect'), onClick: (c) => connect({ id: c.id }) }, { label: t('common.statistics'), onClick: (c) => editor.open('clientstats', c.id) }, { label: t('common.delete'), color: 'red', onClick: (c) => void remove([c]) }]}
         columns={[
           { key: 'name', title: t('common.name'), card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={[accessText(c), !c.ip && c.at.length ? t('clients.nowAt', { x: c.at.join(', ') }) : ''].filter(Boolean).join(' · ')}>{c.name}</Two> },
           { key: 'on', title: t('clients.access'), card: 'badge', filter: 'select', value: (c) => ({ '': t('common.on'), off: t('common.off'), ended: t('common.ended'), hours: t('common.outsideItsHours'), data: t('common.dataLimitReached') })[c.access.why], render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled && c.access.why !== 'ended'} aria-label={t('clients.allow', { name: c.name })} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
+          { key: 'vpn', title: t('groups.vpns'), card: 'line', filter: 'select', value: (c) => viaText(s, c.via), render: (c) => <Path s={s} c={c} /> },
           { key: 'match', title: t('clients.knownBy'), card: 'line', filter: 'text', value: (c) => [c.ip, c.mac].filter(Boolean).join(' ') || t('clients.proxyOnly'), render: (c) => (c.ip || c.mac ? <Two sub={c.ip && c.mac}>{c.ip || c.mac}</Two> : <Badge variant="light" color="gray" size="sm" tt="none">{t('clients.proxyOnly')}</Badge>) },
           { key: 'user', title: t('clients.proxyUsername'), value: (c) => c.user, render: (c) => <Two sub={c.open ? t('clients.open', { open: c.open }) : undefined}>{c.user}</Two> },
           { key: 'ports', title: t('kind.port.many'), card: 'line', value: (c) => usesOf(s, 'client', c.id).length, render: (c) => <UsedBy uses={usesOf(s, 'client', c.id)} /> },
           { key: 'last', title: t('common.lastActive'), card: 'line', value: (c) => c.last, render: (c) => ago(c.last) },
-          { key: 'vpn', title: t('clients.vpnUsed'), card: 'line', filter: 'select', value: (c) => s.profiles.find((p) => p.id === c.vpn)?.name ?? t('common.noneToday') },
           { key: 'data', title: t('clients.traffic'), card: 'line', value: (c) => c.up + c.down, render: (c) => <div style={{ whiteSpace: 'nowrap' }}><Two sub={t('common.up', { up: size(c.up) })}>{t('common.down', { down: size(c.down) })}</Two><QuotaBar limit={c.limit} quota={c.quota} /></div> },
         ]} />
       <Card withBorder>
