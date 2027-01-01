@@ -1,4 +1,4 @@
-import { ActionIcon, Code, CopyButton, Group, Stack, Text } from '@mantine/core';
+import { ActionIcon, Button, Code, CopyButton, Group, Stack, Text } from '@mantine/core';
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { t } from '../i18n';
@@ -12,6 +12,13 @@ export const Copy = ({ value, label }: { value: string; label?: string }) => (
     <Code style={{ overflowWrap: 'anywhere', userSelect: 'all' }}>{value}</Code>
     <CopyButton value={value}>{({ copied, copy }) => <ActionIcon variant="subtle" size="sm" onClick={copy} aria-label={copied ? t('parts.copied') : t('parts.copy', { x: label ?? value })} title={copied ? t('parts.copied') : t('parts.copy2')}>{copied ? <IconCheck size={14} /> : <IconCopy size={14} />}</ActionIcon>}</CopyButton>
   </Group>
+);
+/** One or more lines for a terminal. Long ones scroll, so that what is copied is also what is read. */
+export const CopyBlock = ({ value }: { value: string }) => (
+  <Stack gap={4}>
+    <Code block tabIndex={0}>{value}</Code>
+    <CopyButton value={value}>{({ copied, copy }) => <Button variant="light" size="xs" style={{ alignSelf: 'flex-start' }} leftSection={copied ? <IconCheck size={14} /> : <IconCopy size={14} />} onClick={copy}>{copied ? t('parts.copied') : t('parts.copy2')}</Button>}</CopyButton>
+  </Stack>
 );
 /** A value with a quieter line below it. */
 export const Two = ({ children, sub }: { children: ReactNode; sub?: ReactNode }) => <Stack gap={0}><Text inherit component="div">{children}</Text>{sub && <Text size="xs" c="dimmed" component="div">{sub}</Text>}</Stack>;

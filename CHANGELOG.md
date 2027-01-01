@@ -7,6 +7,8 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ### New
 - **Map**: a page that shows which client goes through which VPN, with the state of each path in colour.
+- **How to connect** has commands to copy for Windows and Linux, with the addresses filled in.
+- **How to connect** has a tab for Proxmox containers. Enter the container's number, and it shows the commands that change its gateway and DNS server and keep its VLAN, bridge and MAC address. A container with more than one network interface is left alone.
 - The bottom of the sidebar shows the public address of your home connection and of each connected VPN. The gateway gets the home address from your router (NAT-PMP) without sending anything outside the VPN, or else from **Settings > Network**.
 
 ## v2026.12.31.1646

@@ -66,3 +66,8 @@ test('help opens over an editor and closes alone', async ({ page: p }) => {
 test('every picture in the help loads', async ({ page: p }) => {
   for (const a of ['dashboard', 'vpns', 'clients']) { await go(p, `/help/${a}`); await expect(main(p).locator('img').first()).toBeVisible(); expect(await main(p).locator('img').first().evaluate(async i => { await i.decode(); return i.naturalWidth; })).toBeGreaterThan(300); }
 });
+test('the connect window shows commands for a Proxmox container once its number is there', async ({ page: p }) => {
+  await p.goto('/clients'); await p.getByText('Media server', { exact: true }).first().click(); await p.getByRole('button', { name: 'How to connect' }).click();
+  await p.getByRole('tab', { name: 'Proxmox container' }).click(); const code = p.locator('pre'); await expect(code).toHaveCount(0);
+  await p.getByLabel('Container number').fill('105'); await expect(code.first()).toContainText('pct set 105'); await expect(code.first()).toContainText('ip=192.168.70.51/24,gw=192.168.70.60');
+});

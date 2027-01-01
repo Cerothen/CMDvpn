@@ -4,7 +4,7 @@ A device uses the VPN when this gateway is its way to the internet. The page sho
 
 ## Show the steps
 
-After you add a client, they are shown by themselves. To see them again, choose **How to connect** in the client's menu. There are steps for Windows, iPhone, Android and TVs.
+After you add a client, they are shown by themselves. To see them again, choose **How to connect** in the client's menu. There are steps for Windows, Linux, iPhone, Android, TVs and Proxmox containers, and commands to copy for Windows, Linux and Proxmox.
 
 ## The whole device
 
@@ -17,15 +17,43 @@ Phones and many TVs can't turn IPv6 off. If your home network has IPv6, turn it 
 
 > **Warning:** A device that has another way out, such as a second gateway, IPv6 or another DNS server at home, can't be protected by this gateway. To close that off, block the device's own internet access in your router.
 
+## Commands for Windows and Linux
+
+**How to connect** fills in your addresses. If the client has no IP address of its own, it asks for one first. The commands change the connection in use: a fixed address, this gateway as the gateway and DNS server, and IPv6 off.
+
+- **Windows:** paste them into Terminal or PowerShell, opened as administrator.
+- **Linux:** they use NetworkManager. Without it, enter the same addresses where your distribution keeps them.
+
+To go back to automatic addresses on Windows, with the name of your connection:
+
+```
+netsh interface ipv4 set address "Ethernet" dhcp
+netsh interface ipv4 set dnsservers "Ethernet" dhcp
+Enable-NetAdapterBinding -Name "Ethernet" -ComponentID ms_tcpip6
+```
+
+On Linux:
+
+```
+sudo nmcli connection modify "NAME" ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns "" ipv4.ignore-auto-dns no ipv6.method auto
+sudo nmcli connection up "NAME"
+```
+
 ## A Proxmox container
 
-On the Proxmox host, with your own numbers and addresses:
+Choose **How to connect**, then **Proxmox container**, and enter the number of the container. Run the commands on the Proxmox host.
+
+- `pct set` replaces the whole network interface, so the command first reads the one the container has. The bridge, VLAN tag, MAC address and firewall setting stay. Only the addresses change, and the IPv6 ones are removed.
+- With more than one network interface, nothing is changed. Each one can be a way around the VPN, so look at them yourself: `pct config CTID | grep '^net[0-9]'`
+- The second command turns IPv6 off inside the container and restarts it. Otherwise the container can still get an IPv6 address from your router.
+
+To do it by hand, keep every value the interface already has, such as `hwaddr=` and `tag=`, and leave out every `ip6` setting:
 
 ```
-pct set CTID -net0 "name=eth0,bridge=vmbr0,ip=CLIENT_IP/24,gw=GATEWAY_IP" -nameserver GATEWAY_IP
+pct set CTID -net0 "name=eth0,bridge=vmbr0,hwaddr=MAC,tag=VLAN,ip=CLIENT_IP/24,gw=GATEWAY_IP" -nameserver GATEWAY_IP
 ```
 
-Keep the `hwaddr=` and `tag=` values it already has, and leave out every `ip6` setting. The container must be on the same network and VLAN as the gateway. To open its web page from another VLAN, add that VLAN under [Network](network.md#network).
+The container must be on the same network and VLAN as the gateway. To open its web page from another VLAN, add that VLAN under [Network](network.md#network).
 
 ## One app only
 

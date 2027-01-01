@@ -28,5 +28,6 @@ Look here before writing one, and open a source file only to change it. A test f
 | Label left, value right, in a card | `Line` `<Line label={t('…')}>value</Line>` |
 | Two lines in one cell, the second small | `Two` `<Two sub="…">text</Two>` |
 | A value to copy | `Copy` `<Copy value label? />` |
+| Terminal commands to copy, over several lines | `CopyBlock` `<CopyBlock value />` |
 
 **Straight from Mantine:** buttons, text fields, `Select`, `Switch`, `Checkbox`, `SegmentedControl`, `Card`, `Fieldset`, `Stack`, `Group`, `SimpleGrid`, `Alert`, `Badge`, `Tabs`, `Menu`. **Not in pages:** `Modal`, `Drawer`, `Table`, `MultiSelect`, `TagsInput`; ESLint refuses them there.

@@ -1,8 +1,9 @@
-import { Alert, Button, Group, List, Modal, Stack, Tabs, Text } from '@mantine/core';
+import { Alert, Button, Group, List, Modal, SegmentedControl, SimpleGrid, Stack, Tabs, Text, TextInput } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Copy, Line } from '../kit/parts';
-import { useStatus, type Client, type Login } from './api';
+import { Copy, CopyBlock, Line } from '../kit/parts';
+import { useStatus, type Client, type Login, type Status } from './api';
+import { container, containerIpv6, containerOk, interfaces, linux, windows, type Target } from './connectCommands';
 import { t } from '../i18n';
 
 interface Ask { /** Blank: any device. */ id?: string; /** Only right after it was made: the one time its password is known. */ login?: Login; /** It was approved because it uses the gateway already. */ already?: boolean }
@@ -36,6 +37,8 @@ function steps(c: Client | undefined): { id: string; label: string; list: string
       t('connect.enterTheDnsServerAs'),
       ...macStep(mac, t('connect.onWiFiTurnOff'), t('connect.leaveRandomHardwareAddressesAs'))],
     note: [t('connect.ifWiFiAndA')] },
+    { id: 'linux', label: 'Linux', list: [],
+    note: [t('connect.withoutNetworkManager'), t('connect.ifWiFiAndA')] },
     { id: 'iphone', label: 'iPhone', list: [
       t('connect.openSettingsWiFiAnd'),
       ...macStep(mac, t('connect.setPrivateWiFiAddress'), t('connect.setPrivateWiFiAddress2')),
@@ -59,6 +62,47 @@ function steps(c: Client | undefined): { id: string; label: string; list: string
       t('connect.appleTvSettingsNetworkYour')],
     note: [t('connect.someSuchAsRokuHave'), t('connect.mostTvsCantTurnIpv6', { x: V6() })] },
   ];
+}
+
+const IPV4 = /^((25[0-5]|2[0-4]\d|1?\d?\d)(\.(?!$)|$)){4}$/;
+/** Why a device can't have this address, or '' if it can. */
+function ipProblem(ip: string, lan: NonNullable<Status['lan']>, clients: Client[], c?: Client) {
+  const size = 2 ** (32 - Number(lan.own.split('/')[1]));
+  if (!IPV4.test(ip) || !inNet(ip, lan.own) || num(ip) % size === 0 || num(ip) % size === size - 1) return t('connect.enterAFreeAddressIn', { own: lan.own });
+  if (ip === lan.ip || ip === lan.router) return t('connect.thatIsTheAddressOf');
+  const other = clients.find((x) => x.ip === ip && x.id !== c?.id);
+  return other ? t('connect.alreadyUsesThatAddress', { name: other.name }) : '';
+}
+/** Asks for what the commands need and the client doesn't say. They are shown once it is there. */
+function Commands({ kind, c, ip, setIp }: { kind: 'windows' | 'linux' | 'proxmox'; c?: Client; ip: string; setIp: (ip: string) => void }) {
+  const s = useStatus(), lan = s.lan!, [id, setId] = useState(''), bits = Number(lan.own.split('/')[1]), mac = c?.mac ?? '';
+  const wrong = c?.ip ? '' : ipProblem(ip, lan, s.clients, c), box = kind === 'proxmox', badId = !containerOk(id);
+  const to: Target = { ip, bits, mask: maskOf(bits), gw: lan.ip };
+  return (
+    <Stack gap="sm">
+      {(box || !c?.ip) && (
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          {box && <TextInput label={t('connect.containerNumber')} placeholder="105" inputMode="numeric" value={id} onChange={(e) => setId(e.currentTarget.value.trim())} error={id && badId ? t('connect.enterTheNumberOfThe') : undefined} />}
+          {!c?.ip && <TextInput label={t('connect.addressForTheDevice')} placeholder={lan.ip.replace(/\d+$/, '50')} value={ip} onChange={(e) => setIp(e.currentTarget.value.trim())} description={t('connect.aFreeOneInThat', { own: lan.own })} inputWrapperOrder={['label', 'input', 'description', 'error']} error={ip && wrong ? wrong : undefined} />}
+        </SimpleGrid>
+      )}
+      {wrong || (box && badId) ? <Text size="sm" c="dimmed">{box ? t('connect.fillThisInToSeeContainer') : t('connect.fillThisInToSee')}</Text>
+        : kind === 'windows' ? <><Text size="sm">{t('connect.openTerminalAsAdministrator')}</Text><CopyBlock value={windows(to)} /></>
+        : kind === 'linux' ? <><Text size="sm">{t('connect.runThisOnTheDevice')}</Text><CopyBlock value={linux(to)} /></>
+        : (
+          <>
+            <Text size="sm">{t('connect.runThisOnTheProxmox')}</Text>
+            <CopyBlock value={container(id, to)} />
+            <Text size="sm">{t('connect.itKeepsTheVlanTag')}{mac && ` ${t('connect.itMustShowHwaddr', { mac: mac.toUpperCase() })}`}</Text>
+            <Alert color="orange">{t('connect.ifItHasMoreThan')}<CopyBlock value={interfaces(id)} /></Alert>
+            <Text size="sm">{t('connect.thenTurnIpv6OffInside')}</Text>
+            <CopyBlock value={containerIpv6(id)} />
+          </>
+        )}
+      {kind === 'windows' && macStep(mac, t('connect.onWiFiTurnOff'), t('connect.leaveRandomHardwareAddressesAs')).map((x) => <Text key={x} size="sm">{x}</Text>)}
+      {kind === 'linux' && mac && <Text size="sm">{t('connect.onWiFiLinuxMayShow', { mac })}</Text>}
+    </Stack>
+  );
 }
 
 function ProxySteps({ c, login }: { c?: Client; login?: Login }) {
@@ -87,6 +131,7 @@ function ProxySteps({ c, login }: { c?: Client; login?: Login }) {
 function Steps({ c, login, already }: { c?: Client; login?: Login; already?: boolean }) {
   const s = useStatus(), lan = s.lan, bits = Number(lan?.own.split('/')[1]);
   const only = !!c && !c.ip && !c.mac, far = !!c?.ip && !!lan && !inNet(c.ip, lan.own);
+  const [ip, setIp] = useState(c?.ip || (lan && c?.at.find((x) => inNet(x, lan.own))) || ''), [how, setHow] = useState('commands');
   const closed = c?.access.why ? CLOSED()[c.access.why] : '';
   return (
     <Stack gap="sm">
@@ -97,7 +142,7 @@ function Steps({ c, login, already }: { c?: Client; login?: Login; already?: boo
         <>
           <Text size="sm">{already ? t('connect.thisDeviceAlreadyUsesThe') : t('connect.toSendEverythingThroughThe')}</Text>
           <Tabs defaultValue="windows" keepMounted={false}>
-            <Tabs.List>{steps(c).map((d) => <Tabs.Tab key={d.id} value={d.id}>{d.label}</Tabs.Tab>)}<Tabs.Tab value="proxy">{t('connect.proxy')}</Tabs.Tab></Tabs.List>
+            <Tabs.List style={{ overflowX: 'auto', overflowY: 'hidden', flexWrap: 'nowrap' }}>{steps(c).map((d) => <Tabs.Tab key={d.id} value={d.id} style={{ flexShrink: 0 }}>{d.label}</Tabs.Tab>)}<Tabs.Tab value="proxmox" style={{ flexShrink: 0 }}>{t('connect.proxmox')}</Tabs.Tab><Tabs.Tab value="proxy" style={{ flexShrink: 0 }}>{t('connect.proxy')}</Tabs.Tab></Tabs.List>
             {steps(c).map((d) => (
               <Tabs.Panel key={d.id} value={d.id} pt="sm">
                 <Stack gap="sm">
@@ -108,11 +153,13 @@ function Steps({ c, login, already }: { c?: Client; login?: Login; already?: boo
                     <Line label={t('common.gateway')}><Copy value={lan.ip} label={t('common.theGatewayAddress')} /></Line>
                     <Line label={t('common.dnsServer')}><Copy value={lan.ip} label={t('common.theDnsAddress')} /></Line>
                   </Stack>
-                  <List type="ordered" size="sm" spacing="xs">{d.list.map((x, i) => <List.Item key={x}>{x}{i === 0 && d.brands && <List size="sm" listStyleType="disc" withPadding mt={4}>{d.brands.map((b) => <List.Item key={b}>{b}</List.Item>)}</List>}</List.Item>)}</List>
+                  {d.id === 'windows' && <SegmentedControl value={how} onChange={setHow} data={[{ value: 'commands', label: t('connect.withCommands') }, { value: 'settings', label: t('connect.inTheSettings') }]} />}
+                  {d.id === 'linux' || (d.id === 'windows' && how === 'commands') ? <Commands kind={d.id} c={c} ip={ip} setIp={setIp} /> : <List type="ordered" size="sm" spacing="xs">{d.list.map((x, i) => <List.Item key={x}>{x}{i === 0 && d.brands && <List size="sm" listStyleType="disc" withPadding mt={4}>{d.brands.map((b) => <List.Item key={b}>{b}</List.Item>)}</List>}</List.Item>)}</List>}
                   {d.note.map((x) => <Text key={x} size="sm" c="dimmed">{x}</Text>)}
                 </Stack>
               </Tabs.Panel>
             ))}
+            <Tabs.Panel value="proxmox" pt="sm"><Commands kind="proxmox" c={c} ip={ip} setIp={setIp} /></Tabs.Panel>
             <Tabs.Panel value="proxy" pt="sm"><ProxySteps c={c} login={login} /></Tabs.Panel>
           </Tabs>
           {login && s.settings.socks.enabled && <Text size="sm">{t('connect.theLoginForTheProxy')}</Text>}
