@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Tests real gateways with real firewalls and tunnels, against a made-up internet. Needs Linux with Docker, root and WireGuard in the kernel.
-# Usage: bash test/real/run.sh [SCENARIO...]     without names, all of them side by side
+# Usage: bash test/real/run.sh [SCENARIO...]     without names, all of them a few side by side (JOBS=7, or 3 more than there are processors)
 #        PACKAGE=deb bash test/real/run.sh       installs that package on its own distribution instead: deb, rpm, arch or apk
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-all=(wireguard openvpn failover dns secure restart devices speed providers ping spare groups isolated together alerts update auto alarm docker) PACKAGE=${PACKAGE:-}
+# The longest ones first. Too many at once starve each other, and then what they wait for comes too late.
+all=(isolated auto devices groups together secure openvpn failover alerts providers spare restart docker dns wireguard speed ping update alarm) PACKAGE=${PACKAGE:-}
 if [ -n "$PACKAGE" ]; then all=(package); fi
 run=("${@:-${all[@]}}") image=cmdvpn-real-test logs=$(mktemp -d) id=$$
 export GATEWAY_IP=192.168.50.60 ROUTER_IP=192.168.50.1 SUBNET=192.168.50.0/24 HOST_INTERFACE=none WEB_PASSWORD=real-test-password
@@ -25,8 +26,8 @@ fi
 gateway() { # a Proxmox-like container with systemd, or the Docker version as compose.yaml runs it
   if [ "$1" = docker ]; then compose up -d; else docker run -d --privileged --cgroupns=private --network none --restart=always --tmpfs /run --tmpfs /tmp --label run=$id -e GATEWAY="$1" $gimage; fi
 }
-pids=()
-for s in "${run[@]}"; do (
+pids=() max=${JOBS:-$(($(nproc) + 3))}
+for s in "${run[@]}"; do while [ "$(jobs -pr | wc -l)" -ge "$max" ]; do sleep 1; done; (
   gateway "$s" >"$logs/$s" 2>&1
   docker run --rm --privileged --pid=host --network none --tmpfs /tmp --label run=$id $image node /ci/world.js "$s" >>"$logs/$s" 2>&1 || { if [ "$s" = docker ]; then compose ps -a >>"$logs/$s" 2>&1; compose logs -n 60 >>"$logs/$s" 2>&1; docker inspect -f '{{json .State}} {{.RestartCount}}' $(compose ps -aq) >>"$logs/$s" 2>&1; echo "FAILED: docker" >>"$logs/$s"; fi; exit 1; }
 ) & pids+=($!); done
