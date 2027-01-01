@@ -109,14 +109,14 @@ function fly(d, proto, dport) { // one packet from the simulated client
   if (r === 'caught') { caught++; return 'blocked'; }
   return r in tun ? (works(r) ? exit(r) : 'blocked') : r === 'eth0' ? HOME : 'blocked';
 }
-const quick = socks => { const w = fly('1.1.1.1', 'tcp', 443), u = fly('8.8.8.8', 'udp', 53); return { t: Date.now(), web: w, udp: u === 'blocked' ? u : 'answered', socks: socks ? viaProxy() : undefined }; };
+const quick = (socks, http) => { const w = fly('1.1.1.1', 'tcp', 443), u = fly('8.8.8.8', 'udp', 53); return { t: Date.now(), web: w, udp: u === 'blocked' ? u : 'answered', socks: socks ? viaProxy() : undefined, http: http ? viaProxy() : undefined }; };
 const viaProxy = () => { let u = {}; try { u = JSON.parse(fs.readFileSync(path.join(D, 'socks.json'), 'utf8')).users.find(x => x.user === 'vpngw-test') || {}; } catch { /* off */ } const from = u.via && u.via.from, dev = u.via && !from ? '' : devOf(from); if (dev && dev !== 'vpn0' && nft.send(rules, { oif: dev, uid: 'vpngw-socks', s: from, d: '1.1.1.1', proto: 'tcp', dport: 443 }) !== dev) return 'blocked'; return works(dev) ? exit(dev) : 'blocked'; };
 let samples = [], timer;
-exports.tester = async ({ cmd, socks }) => {
+exports.tester = async ({ cmd, socks, http }) => {
   if (cmd === 'hello') return { linked: !flag('no-link'), isolated: !flag('not-isolated') };
-  if (cmd === 'start') { samples = []; timer = setInterval(() => samples.push(quick(socks)), 5); }
+  if (cmd === 'start') { samples = []; timer = setInterval(() => samples.push(quick(socks, http)), 5); }
   if (cmd === 'stop') { clearInterval(timer); return { samples }; }
-  if (cmd === 'probe') { const q = quick(socks); return { ...q, dns: q.udp, resolver: q.udp === 'answered' ? q.web : '', v6: 'blocked' }; }
+  if (cmd === 'probe') { const q = quick(socks, http); return { ...q, dns: q.udp, resolver: q.udp === 'answered' ? q.web : '', v6: 'blocked' }; }
   return {};
 };
 exports.alert = async job => { fs.appendFileSync(path.join(D, 'sent'), JSON.stringify(job) + '\n'); await pause(); return flag('alert-fail') ? { error: `Failed to send to ${job.url}` } : { ok: true }; };

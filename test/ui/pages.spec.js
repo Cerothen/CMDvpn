@@ -70,7 +70,7 @@ test('the language can be changed, and stays', async ({ page: p }) => {
 });
 test('Ctrl+K finds a setting and a field of a client', async ({ page: p }) => {
   const find = async words => { await p.keyboard.press('Control+k'); await top(p).getByRole('textbox').or(top(p).getByRole('combobox')).first().fill(words); await p.waitForTimeout(300); await p.keyboard.press('Enter'); };
-  await find('proxy port'); await expect(p).toHaveURL(/settings\/proxy/); await expect(main(p).getByRole('textbox', { name: 'Port' })).toBeFocused();
+  await find('SOCKS5 port'); await expect(p).toHaveURL(/settings\/proxy/); await expect(main(p).getByRole('textbox', { name: 'SOCKS5 port' })).toBeFocused();
   await find('MAC address'); await p.waitForTimeout(300); await p.keyboard.type('Media'); await p.waitForTimeout(300); await p.keyboard.press('Enter');
   await expect(top(p).getByRole('textbox', { name: 'MAC address' })).toBeFocused();
 });

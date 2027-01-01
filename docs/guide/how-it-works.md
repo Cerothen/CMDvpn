@@ -48,7 +48,7 @@ Each job has its own service and user, with only the rights it needs. The web pa
 | vpngw-lockdown | root | Blocks everything at boot |
 | vpngw-net | vpngw-net | Tunnel, routes and firewall. No network port of its own |
 | vpngw-web | vpngw-web | Web page |
-| vpngw-socks | vpngw-socks | SOCKS5 proxy |
+| vpngw-socks | vpngw-socks | SOCKS5 and HTTP proxy |
 | vpngw-ovpn | vpngw-ovpn | Runs OpenVPN |
 | vpngw-test | vpngw-test | Simulated client for the leak tests |
 | vpngw-testlink | root | Connects the simulated client to the gateway, then exits |
@@ -68,7 +68,7 @@ The key is in a folder of its own, `/etc/vpngw-key/secrets.key`, so a copy of th
 
 ## Limits
 
-- IPv4 only. The proxy handles TCP, not UDP.
+- IPv4 only. The proxies handle TCP, not UDP.
 - A client uses one VPN at a time. Two VPNs on the same server can't be connected at once.
 - A device with another way out can't be protected: a second gateway, IPv6 or another DNS server at home. See [Connecting a device](connecting-a-device.md#the-whole-device).
 - Port forwarding only works if your VPN provider offers it.

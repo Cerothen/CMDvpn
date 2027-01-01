@@ -1,4 +1,5 @@
-import { Alert, Button, Card, Group, NumberInput, PasswordInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Card, Fieldset, Group, NumberInput, PasswordInput, SegmentedControl, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, refresh, useStatus, type Oidc, type Settings, type Status } from '../app/api';
@@ -76,21 +77,49 @@ export function Dns() {
   );
 }
 
+const portProblem = (v: Num) => (Number.isInteger(Number(v)) && Number(v) >= 1024 && Number(v) <= 65535 ? '' : t('settings.chooseAPortFrom1024'));
+const sitesOf = (v: string) => v.split(/[\s,;]+/).filter(Boolean);
 export function Proxy() {
-  const s = useStatus();
-  const f = useForm<{ enabled: boolean; port: number | string }>({ enabled: s.settings.socks.enabled, port: s.settings.socks.port }, { port: (d) => (Number(d.port) >= 1024 && Number(d.port) <= 65535 ? '' : t('settings.chooseAPortFrom1024')) });
+  const s = useStatus(), { socks, http, pac } = s.settings, at = (port: number) => `${s.lan?.ip ?? ''}:${port}`;
+  const f = useForm<{ socksOn: boolean; port: Num; httpOn: boolean; httpPort: Num; pacOn: boolean; pacMode: 'only' | 'except'; pacSites: string }>(
+    { socksOn: socks.enabled, port: socks.port, httpOn: http.enabled, httpPort: http.port, pacOn: pac.enabled, pacMode: pac.mode, pacSites: pac.sites.join('\n') }, {
+      port: (d) => portProblem(d.port),
+      httpPort: (d) => portProblem(d.httpPort) || (Number(d.port) === Number(d.httpPort) ? t('settings.theTwoProxiesNeed') : ''),
+      pacSites: (d) => (d.pacOn && d.pacMode === 'only' && !sitesOf(d.pacSites).length ? t('settings.enterAtLeastOneWebsite') : ''),
+    });
   useUnsaved(f.dirty);
+  const narrow = useMediaQuery('(max-width: 36em)');
+  const save = (d: typeof f.d) => saveSettings(() => ({ socks: { enabled: d.socksOn, port: Number(d.port) }, http: { enabled: d.httpOn, port: Number(d.httpPort) }, pac: { enabled: d.pacOn, mode: d.pacMode, sites: sitesOf(d.pacSites) } }));
   return (
     <Card withBorder>
       <Stack gap="sm" maw={716}>
         <Text size="sm" c="dimmed">{t('settings.forAppsThatShouldUse')}</Text>
-        <Option id="proxyOn"><Switch label={t('settings.proxyOn')} checked={f.d.enabled} onChange={(e) => f.set({ enabled: e.currentTarget.checked })} /></Option>
-        <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <Option id="proxyPort"><NumberInput {...info(t('common.port'), t('about.proxyPort'))} min={1024} max={65535} allowDecimal={false} value={f.d.port} error={f.errors.port} onChange={(port) => f.set({ port })} onBlur={f.text('port').onBlur} /></Option>
-        </SimpleGrid>
-        {s.settings.socks.enabled && s.lan && <Group gap="xs"><Text size="sm" c="dimmed">{t('settings.addressNow')}</Text><Copy value={`${s.lan.ip}:${s.settings.socks.port}`} label={t('common.theProxyAddress')} /></Group>}
+        <Fieldset legend={t('common.socks5Proxy')}>
+          <Stack gap="sm">
+            <Option id="socksOn"><Switch label={t('settings.socks5On')} checked={f.d.socksOn} onChange={(e) => f.set({ socksOn: e.currentTarget.checked })} /></Option>
+            <Option id="proxyPort"><NumberInput maw={340} {...info(t('settings.socks5Port'), t('about.proxyPort'))} min={1024} max={65535} allowDecimal={false} value={f.d.port} error={f.errors.port} onChange={(port) => f.set({ port })} onBlur={f.text('port').onBlur} /></Option>
+            {socks.enabled && s.lan && <Group gap="xs"><Text size="sm" c="dimmed">{t('settings.addressNow')}</Text><Copy value={at(socks.port)} label={t('common.theProxyAddress')} /></Group>}
+          </Stack>
+        </Fieldset>
+        <Fieldset legend={t('common.httpProxy')}>
+          <Stack gap="sm">
+            <Option id="httpOn"><Switch {...info(t('settings.httpOn'), t('about.httpProxy'))} checked={f.d.httpOn} onChange={(e) => f.set({ httpOn: e.currentTarget.checked })} /></Option>
+            <Option id="httpPort"><NumberInput maw={340} {...info(t('settings.httpPort'), t('about.proxyPort'))} min={1024} max={65535} allowDecimal={false} value={f.d.httpPort} error={f.errors.httpPort} onChange={(httpPort) => f.set({ httpPort })} onBlur={f.text('httpPort').onBlur} /></Option>
+            {http.enabled && s.lan && <Group gap="xs"><Text size="sm" c="dimmed">{t('settings.addressNow')}</Text><Copy value={at(http.port)} label={t('common.theProxyAddress')} /></Group>}
+          </Stack>
+        </Fieldset>
+        <Fieldset legend={t('common.automaticSetup')}>
+          <Stack gap="sm">
+            <Option id="pacOn"><Switch {...info(t('settings.pacOn'), t('about.pac'))} description={f.d.httpOn ? undefined : t('settings.pacNeedsHttp')} checked={f.d.pacOn} onChange={(e) => f.set({ pacOn: e.currentTarget.checked })} /></Option>
+            {f.d.pacOn && <>
+              <SegmentedControl aria-label={t('settings.whichWebsites')} style={{ alignSelf: 'flex-start' }} orientation={narrow ? 'vertical' : 'horizontal'} value={f.d.pacMode} onChange={(v) => f.set({ pacMode: v as 'only' | 'except' })} data={[{ value: 'only', label: t('settings.onlyTheseWebsites') }, { value: 'except', label: t('settings.allExceptThese') }]} />
+              <Option id="pacSites"><Textarea {...info(t('settings.websites'), t('about.pacSites'))} description={t('settings.oneOnEachLine')} placeholder="example.com" autosize minRows={3} maxRows={12} spellCheck={false} {...f.text('pacSites')} /></Option>
+            </>}
+            {http.enabled && pac.enabled && s.lan && <Group gap="xs"><Text size="sm" c="dimmed">{t('connect.setupAddress')}</Text><Copy value={`http://${at(http.port)}/proxy.pac`} label={t('connect.theSetupAddress')} /></Group>}
+          </Stack>
+        </Fieldset>
       </Stack>
-      <SaveBar f={f} save={(d) => saveSettings(() => ({ socks: { enabled: d.enabled, port: Number(d.port) } }))} />
+      <SaveBar f={f} save={save} />
     </Card>
   );
 }

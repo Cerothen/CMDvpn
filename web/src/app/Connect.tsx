@@ -105,44 +105,61 @@ function Commands({ kind, c, ip, setIp }: { kind: 'windows' | 'linux' | 'proxmox
   );
 }
 
+type ProxyKind = 'auto' | 'http' | 'socks';
+/** The proxies that this client, or any if there is none, can use now. */
+function proxiesOf({ socks, http, pac }: Status['settings'], c?: Client): ProxyKind[] {
+  const may = (way: 'http' | 'socks') => !c || c.ways.includes(way), web = http.enabled && may('http');
+  return [...(web && pac.enabled ? ['auto' as const] : []), ...(web ? ['http' as const] : []), ...(socks.enabled && may('socks') ? ['socks' as const] : [])];
+}
 function ProxySteps({ c, login }: { c?: Client; login?: Login }) {
-  const s = useStatus(), on = s.settings.socks.enabled;
-  if (!on) return <Alert color="orange">{t('connect.theSocks5ProxyIsSwitched')}</Alert>;
+  const s = useStatus(), { socks, http, pac } = s.settings, kinds = proxiesOf(s.settings, c), [pick, setPick] = useState<ProxyKind>('auto');
+  if (!kinds.length) return <Alert color="orange">{c && !c.ways.some((w) => w === 'socks' || w === 'http') ? t('connect.noProxyForThisClient') : t('connect.theProxyIsSwitchedOff')}</Alert>;
+  const now = kinds.includes(pick) ? pick : kinds[0], port = now === 'socks' ? socks.port : http.port;
+  const label = { auto: t('common.automaticSetup'), http: t('connect.http'), socks: t('connect.socks5') };
+  const todo = {
+    auto: [t('connect.autoWindows'), t('connect.autoIphone'), t('connect.autoAndroid'), t('connect.autoFirefox')],
+    http: [t('connect.openTheProxySettingsOf'), t('connect.chooseHttpAndEnterThe'), t('connect.signInWhenItAsks')],
+    socks: [t('connect.openTheProxySettingsOf'), t('connect.chooseSocks5AndEnterThe'), t('connect.ifTheAppOffersTo')],
+  }[now];
   return (
     <Stack gap="sm">
+      {kinds.length > 1 && <SegmentedControl aria-label={t('common.type')} value={now} onChange={(v) => setPick(v as ProxyKind)} data={kinds.map((value) => ({ value, label: label[value] }))} />}
+      {now === 'auto' && <Text size="sm">{pac.mode === 'only' ? t('connect.onlyTheseUseTheVpn', { x: pac.sites.slice(0, 5).join(', '), n: pac.sites.length }) : pac.sites.length ? t('connect.allButTheseUseTheVpn', { x: pac.sites.slice(0, 5).join(', '), n: pac.sites.length }) : t('connect.everyWebsiteUsesTheVpn')}</Text>}
       <Stack gap={6}>
-        <Line label={t('common.type')}>{t('connect.socks5')}</Line>
-        <Line label={t('common.server')}>{s.lan ? <Copy value={s.lan.ip} label={t('common.theProxyAddress')} /> : t('common.notKnownYet')}</Line>
-        <Line label={t('common.port')}><Copy value={String(s.settings.socks.port)} label={t('connect.thePort')} /></Line>
+        {now === 'auto' ? <Line label={t('connect.setupAddress')}>{s.lan ? <Copy value={`http://${s.lan.ip}:${port}/proxy.pac`} label={t('connect.theSetupAddress')} /> : t('common.notKnownYet')}</Line> : (
+          <>
+            <Line label={t('common.type')}>{now === 'http' ? t('connect.http') : t('connect.socks5')}</Line>
+            <Line label={t('common.server')}>{s.lan ? <Copy value={s.lan.ip} label={t('common.theProxyAddress')} /> : t('common.notKnownYet')}</Line>
+            <Line label={t('common.port')}><Copy value={String(port)} label={t('connect.thePort')} /></Line>
+          </>
+        )}
         {(login || c) && <Line label={t('common.username')}><Copy value={login?.user ?? c!.user} label={t('common.theUsername')} /></Line>}
         <Line label={t('common.password')}>{login ? <Copy value={login.pass} label={t('common.thePassword')} /> : t('connect.shownOnlyWhenItIs')}</Line>
       </Stack>
       {login ? <Text size="sm">{t('common.copyThePasswordNowIt')}</Text> : <Text size="sm">{c ? t('connect.ifYouNoLongerHave') : t('connect.eachClientHasItsOwn')}</Text>}
-      <List type="ordered" size="sm" spacing="xs">
-        <List.Item>{t('connect.openTheProxySettingsOf')}</List.Item>
-        <List.Item>{t('connect.chooseSocks5AndEnterThe')}</List.Item>
-        <List.Item>{t('connect.ifTheAppOffersTo')}</List.Item>
-      </List>
-      <Text size="sm" c="dimmed">{[t('connect.onlyThatAppUsesThe'), c?.ip ? t('connect.thisLoginOnlyWorksFrom', { ip: c.ip }) : ''].join(' ')}</Text>
+      {now === 'auto' && <Text size="sm">{t('connect.enterTheSetupAddress')}</Text>}
+      <List type={now === 'auto' ? 'unordered' : 'ordered'} size="sm" spacing="xs">{todo.map((x) => <List.Item key={x}>{x}</List.Item>)}</List>
+      <Text size="sm" c="dimmed">{[{ auto: t('connect.appsMayIgnoreIt'), http: t('connect.onlyAppsWithThisProxy'), socks: t('connect.onlyThatAppUsesThe') }[now], c?.ip ? t('connect.thisLoginOnlyWorksFrom', { ip: c.ip }) : '', now === 'auto' && pac.mode === 'only' ? t('connect.onlyIfOnTheList') : ''].filter(Boolean).join(' ')}</Text>
     </Stack>
   );
 }
 
 function Steps({ c, login, already }: { c?: Client; login?: Login; already?: boolean }) {
   const s = useStatus(), lan = s.lan, bits = Number(lan?.own.split('/')[1]);
-  const only = !!c && !c.ip && !c.mac, far = !!c?.ip && !!lan && !inNet(c.ip, lan.own);
+  const off = !!c && !c.ways.includes('gateway'), only = !!c && !c.ip && !c.mac, far = !off && !!c?.ip && !!lan && !inNet(c.ip, lan.own);
   const [ip, setIp] = useState(c?.ip || (lan && c?.at.find((x) => inNet(x, lan.own))) || ''), [how, setHow] = useState('commands');
+  const proxy = !c || c.ways.some((w) => w === 'socks' || w === 'http');
   const closed = c?.access.why ? CLOSED()[c.access.why] : '';
   return (
     <Stack gap="sm">
       {closed && <Alert color="orange">{closed}</Alert>}
       {far && <Alert color="orange">{t('connect.isntOnTheGatewaysOwn', { ip: c.ip, own: lan.own, ip2: lan.ip })}</Alert>}
-      {only && <Text size="sm">{t('connect.thisClientHasNoIp')}</Text>}
-      {only || far ? <ProxySteps c={c} login={login} /> : !lan ? <Text size="sm">{t('connect.theGatewaysAddressIsntKnown')}</Text> : (
+      {off ? <Text size="sm">{t('connect.theGatewayIsOffFor')}</Text> : only && <Text size="sm">{t('connect.thisClientHasNoIp')}</Text>}
+      {off || only || far ? <ProxySteps c={c} login={login} /> : !lan ? <Text size="sm">{t('connect.theGatewaysAddressIsntKnown')}</Text> : (
         <>
-          <Text size="sm">{already ? t('connect.thisDeviceAlreadyUsesThe') : t('connect.toSendEverythingThroughThe')}</Text>
+          <Text size="sm">{already ? t('connect.thisDeviceAlreadyUsesThe') : `${t('connect.toSendEverythingThroughThe')}${proxy ? ` ${t('connect.forOneAppOnly')}` : ''}`}</Text>
           <Tabs defaultValue="windows" keepMounted={false}>
-            <Tabs.List style={{ overflowX: 'auto', overflowY: 'hidden', flexWrap: 'nowrap' }}>{steps(c).map((d) => <Tabs.Tab key={d.id} value={d.id} style={{ flexShrink: 0 }}>{d.label}</Tabs.Tab>)}<Tabs.Tab value="proxmox" style={{ flexShrink: 0 }}>{t('connect.proxmox')}</Tabs.Tab><Tabs.Tab value="proxy" style={{ flexShrink: 0 }}>{t('connect.proxy')}</Tabs.Tab></Tabs.List>
+            <Tabs.List style={{ overflowX: 'auto', overflowY: 'hidden', flexWrap: 'nowrap' }}>{steps(c).map((d) => <Tabs.Tab key={d.id} value={d.id} style={{ flexShrink: 0 }}>{d.label}</Tabs.Tab>)}<Tabs.Tab value="proxmox" style={{ flexShrink: 0 }}>{t('connect.proxmox')}</Tabs.Tab>{proxy && <Tabs.Tab value="proxy" style={{ flexShrink: 0 }}>{t('connect.proxy')}</Tabs.Tab>}</Tabs.List>
             {steps(c).map((d) => (
               <Tabs.Panel key={d.id} value={d.id} pt="sm">
                 <Stack gap="sm">
@@ -162,7 +179,7 @@ function Steps({ c, login, already }: { c?: Client; login?: Login; already?: boo
             <Tabs.Panel value="proxmox" pt="sm"><Commands kind="proxmox" c={c} ip={ip} setIp={setIp} /></Tabs.Panel>
             <Tabs.Panel value="proxy" pt="sm"><ProxySteps c={c} login={login} /></Tabs.Panel>
           </Tabs>
-          {login && s.settings.socks.enabled && <Text size="sm">{t('connect.theLoginForTheProxy')}</Text>}
+          {login && proxiesOf(s.settings, c).length > 0 && <Text size="sm">{t('connect.theLoginForTheProxy')}</Text>}
         </>
       )}
       {!c && <Text size="sm">{t('connect.theDeviceAlsoHasTo')}</Text>}

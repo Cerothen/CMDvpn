@@ -109,7 +109,9 @@
     "youHaveUnsavedChangesThey": "Es gibt nicht gespeicherte Änderungen. Sie gehen verloren.",
     "discardChanges2": "Änderungen verwerfen",
     "connectingToTheGateway": "Verbindung zum Gateway wird hergestellt",
-    "back": "Zurück"
+    "back": "Zurück",
+    "httpProxy": "HTTP-Proxy",
+    "automaticSetup": "Automatische Einrichtung"
   },
   "activity": {
     "nothingHasHappenedSinceThe": "Seit dem Start des Gateways ist nichts passiert."
@@ -293,7 +295,7 @@
     "matchedOnlyWhenTheIp": "Wird nur erkannt, wenn IP-Adresse und MAC-Adresse beide stimmen. Die Proxy-Anmeldung funktioniert nur von dieser IP-Adresse aus.",
     "matchedByIpAddressThe": "Wird an der IP-Adresse erkannt. Die Proxy-Anmeldung funktioniert nur von dieser Adresse aus.",
     "matchedByMacAddressWhatever": "Wird an der MAC-Adresse erkannt, egal mit welcher IP. Die Proxy-Anmeldung funktioniert von jedem lokalen Gerät aus.",
-    "withBothLeftBlankThis": "Sind beide leer, kann dieser Client nur den SOCKS5-Proxy nutzen, von jedem lokalen Gerät aus. Er kann weiterhin diese Seite und SSH öffnen.",
+    "withBothLeftBlankThis": "Bleibt beides leer, kann dieser Client nur einen Proxy nutzen, von jedem lokalen Gerät aus. Er kann weiterhin diese Seite und SSH öffnen.",
     "giveTheClientAName": "Geben Sie dem Client einen Namen.",
     "enterAnIpAddressSuch": "Geben Sie eine IP-Adresse wie 192.168.1.50 ein.",
     "enterAMacAddressSuch": "Geben Sie eine MAC-Adresse wie aa:bb:cc:dd:ee:ff ein.",
@@ -513,8 +515,7 @@
     "dnsServersForFindingThe": "DNS-Server, um den VPN-Server zu finden",
     "upTo3SeparatedBy": "Bis zu 3, durch Kommas getrennt.",
     "chooseAPortFrom1024": "Wählen Sie einen Port von 1024 bis 65535.",
-    "forAppsThatShouldUse": "Für Apps, die das VPN nutzen sollen, wenn der Rest des Geräts es nicht tut. Jeder Client meldet sich mit eigenem Benutzernamen und Passwort an.",
-    "proxyOn": "Proxy ein",
+    "forAppsThatShouldUse": "Für Apps und Websites, die das VPN nutzen sollen, wenn der Rest des Geräts es nicht tut. Jeder Client meldet sich mit eigenem Benutzernamen und Passwort an, und in seinem Fenster steht, was davon er nutzen darf.",
     "addressNow": "Adresse jetzt",
     "daysToKeepHostnames": "Aufbewahrung der Hostnamen in Tagen",
     "daysToKeepStatistics": "Aufbewahrung der Statistik in Tagen",
@@ -571,7 +572,19 @@
     "n10OrMoreCharacters": "10 oder mehr Zeichen.",
     "newPasswordAgain": "Neues Passwort wiederholen",
     "passwordChangedSignInWith": "Passwort geändert. Melden Sie sich mit dem neuen an",
-    "proxyPort": "Port des Proxys"
+    "socks5On": "SOCKS5-Proxy ein",
+    "socks5Port": "SOCKS5-Port",
+    "httpOn": "HTTP-Proxy ein",
+    "httpPort": "HTTP-Port",
+    "pacOn": "Automatische Einrichtung ein",
+    "pacNeedsHttp": "Funktioniert nur, solange der HTTP-Proxy eingeschaltet ist.",
+    "whichWebsites": "Welche Websites das VPN nutzen",
+    "onlyTheseWebsites": "Nur diese nutzen das VPN",
+    "allExceptThese": "Alle außer diesen",
+    "websites": "Websites",
+    "oneOnEachLine": "Eine pro Zeile.",
+    "enterAtLeastOneWebsite": "Geben Sie mindestens eine Website ein.",
+    "theTwoProxiesNeed": "Die beiden Proxys brauchen verschiedene Ports."
   },
   "statistics": {
     "today": "Heute",
@@ -918,7 +931,6 @@
     "appleTvSettingsNetworkYour": "Apple TV: Einstellungen > Netzwerk > Ihr Netzwerk > IP konfigurieren und DNS konfigurieren > Manuell.",
     "someSuchAsRokuHave": "Manche, wie Roku, haben keine solchen Einstellungen. Wenn Ihr Router einem Gerät ein eigenes Gateway und einen eigenen DNS-Server geben kann, tragen Sie sie dort ein.",
     "mostTvsCantTurnIpv6": "Die meisten Fernseher können IPv6 nicht selbst ausschalten. {{x}}",
-    "theSocks5ProxyIsSwitched": "Der SOCKS5-Proxy ist ausgeschaltet. Schalten Sie ihn unter Einstellungen > SOCKS5-Proxy ein.",
     "socks5": "SOCKS5",
     "thePort": "den Port",
     "shownOnlyWhenItIs": "Wird nur beim Erstellen angezeigt",
@@ -927,13 +939,13 @@
     "openTheProxySettingsOf": "Öffnen Sie die Proxy-Einstellungen der App selbst, nicht die des ganzen Geräts.",
     "chooseSocks5AndEnterThe": "Wählen Sie SOCKS5 und geben Sie die Werte oben ein.",
     "ifTheAppOffersTo": "Wenn die App anbietet, Namen über den Proxy abzufragen, schalten Sie das ein. Sonst können ihre DNS-Abfragen über Ihren Anschluss zu Hause hinausgehen.",
-    "onlyThatAppUsesThe": "Nur diese App nutzt das VPN, und nur für TCP. Chrome, Edge und Firefox können sich mit ihren eigenen Einstellungen nicht bei einem SOCKS5-Proxy anmelden.",
+    "onlyThatAppUsesThe": "Nur diese App nutzt das VPN, und nur für TCP. Chrome, Edge und Firefox können sich mit ihren eigenen Einstellungen nicht an einem SOCKS5-Proxy anmelden. Nutzen Sie für sie den HTTP-Proxy.",
     "thisLoginOnlyWorksFrom": "Diese Anmeldedaten funktionieren nur von {{ip}} aus.",
     "isntOnTheGatewaysOwn": "{{ip}} ist nicht im eigenen Netzwerk des Gateways, {{own}}, also kann das Gerät es nicht direkt als Gateway nutzen. Nehmen Sie es in dieses Netzwerk, oder lassen Sie den Router seines Netzwerks den Datenverkehr an {{ip2}} senden. Der Proxy funktioniert von dort, wo es ist.",
     "thisClientHasNoIp": "Dieser Client hat keine IP- oder MAC-Adresse, also kann er nur den Proxy nutzen. Um alles auf einem Gerät durch das VPN zu senden, tragen Sie eine davon beim Client ein.",
     "theGatewaysAddressIsntKnown": "Die Adresse des Gateways ist noch nicht bekannt. Versuchen Sie es gleich noch einmal.",
     "thisDeviceAlreadyUsesThe": "Dieses Gerät nutzt das Gateway bereits. Prüfen Sie, ob auch sein DNS-Server und die anderen Einstellungen stimmen.",
-    "toSendEverythingThroughThe": "Um alles durch das VPN zu senden, stellen Sie das auf dem Gerät ein. Für nur eine App siehe Proxy.",
+    "toSendEverythingThroughThe": "Um alles durch das VPN zu senden, stellen Sie das auf dem Gerät ein.",
     "proxy": "Proxy",
     "theIpAddress": "die IP-Adresse",
     "aFreeOneInThat": "Eine freie in {{own}}, die Ihr Router nicht vergibt",
@@ -964,7 +976,27 @@
     "onWiFiLinuxMayShow": "Das Gerät muss weiter {{mac}} zeigen. Im WLAN nutzt NetworkManager vielleicht eine zufällige: Tragen Sie dann diese als geklonte MAC-Adresse der Verbindung ein.",
     "proxmox": "Proxmox-Container",
     "withCommands": "Mit Befehlen",
-    "inTheSettings": "In den Einstellungen"
+    "inTheSettings": "In den Einstellungen",
+    "http": "HTTP",
+    "theProxyIsSwitchedOff": "Die Proxys, die dieser Client nutzen darf, sind ausgeschaltet. Schalten Sie einen unter Einstellungen > Proxys ein.",
+    "noProxyForThisClient": "Dieser Client darf keinen Proxy nutzen. Schalten Sie einen im Client ein.",
+    "theGatewayIsOffFor": "Die Nutzung als Gateway ist für diesen Client ausgeschaltet, also kann er nur einen Proxy nutzen.",
+    "forOneAppOnly": "Nur für eine App oder einige Websites siehe Proxy.",
+    "onlyTheseUseTheVpn": "Nur die {{n}} Websites auf der Liste unter Einstellungen > Proxys nutzen das VPN: {{x}}",
+    "allButTheseUseTheVpn": "Jede Website nutzt das VPN, außer den {{n}} auf der Liste unter Einstellungen > Proxys: {{x}}",
+    "everyWebsiteUsesTheVpn": "Jede Website nutzt das VPN. Unter Einstellungen > Proxys können Sie einige ausnehmen.",
+    "setupAddress": "Einrichtungsadresse",
+    "theSetupAddress": "die Einrichtungsadresse",
+    "enterTheSetupAddress": "Geben Sie die Einrichtungsadresse auf dem Gerät ein, und Benutzername und Passwort, wenn ein Browser danach fragt.",
+    "autoWindows": "Windows: Einstellungen > Netzwerk und Internet > Proxy, und dort das Setupskript einrichten.",
+    "autoIphone": "iPhone und iPad: Einstellungen > WLAN > das (i) neben Ihrem Netzwerk > Proxy konfigurieren > Automatisch.",
+    "autoAndroid": "Android: Bearbeiten Sie Ihr WLAN, öffnen Sie die erweiterten Optionen und stellen Sie Proxy auf automatisch (Proxy Auto-Config).",
+    "autoFirefox": "Nur Firefox: Einstellungen > Verbindungs-Einstellungen > Automatische Proxy-Konfigurations-Adresse.",
+    "chooseHttpAndEnterThe": "Wählen Sie HTTP und geben Sie die Werte von oben ein. Wird HTTPS extra abgefragt, geben Sie dort dieselben Werte ein.",
+    "signInWhenItAsks": "Gibt es kein Feld für Benutzername und Passwort, wie in den meisten Browsern, geben Sie sie ein, wenn danach gefragt wird.",
+    "appsMayIgnoreIt": "Browser halten sich daran. Andere Apps ignorieren es vielleicht und nutzen weiter Ihre Verbindung zu Hause, und auf einem Telefon gilt es nur für dieses WLAN.",
+    "onlyAppsWithThisProxy": "Nur Apps, die diesen Proxy nutzen, gehen durch das VPN, und nur ihre TCP-Verbindungen. Alles andere nutzt weiter Ihre Verbindung zu Hause.",
+    "onlyIfOnTheList": "Eine Website, die Ihre IP-Adresse zeigt, zeigt nur dann die des VPN, wenn sie auch auf der Liste steht."
   },
   "login": {
     "signInCmdvpn": "Anmelden · CMDvpn",
@@ -975,8 +1007,7 @@
     "passwordSignInIsTurned": "Die Anmeldung mit Passwort ist ausgeschaltet. Wenn Single Sign-on nicht funktioniert, führen Sie vpngw-password-on im Container aus."
   },
   "proxyLogin": {
-    "proxyLogin": "Proxy-Anmeldedaten",
-    "theAddress": "die Adresse"
+    "proxyLogin": "Proxy-Anmeldedaten"
   },
   "shell": {
     "account": "Konto",
@@ -1082,12 +1113,12 @@
     "clientLimit": "Am Limit wird der Client bis zum nächsten Zeitraum gesperrt, und offene Verbindungen werden getrennt. Empfangene und gesendete Daten zählen zusammen, über das Gateway und den Proxy.",
     "vpnLimit": "Am Limit verwendet das Gateway dieses VPN bis zum nächsten Zeitraum nicht mehr, und Clients wechseln zum nächsten. Wenn jedes VPN am Limit ist, sind Clients gesperrt. Empfangene und gesendete Daten zählen zusammen, auch die der Geschwindigkeitstests. Setzen Sie es etwas unter das Limit Ihres Anbieters, denn Anbieter zählen vielleicht mehr.",
     "limitStart": "Ein Tag, an dem um Mitternacht ein Zeitraum beginnt, zum Beispiel der Ihrer Rechnung. Alle anderen richten sich danach. Er kann in der Vergangenheit oder Zukunft liegen.",
-    "proxyUser": "Womit sich dieser Client beim SOCKS5-Proxy anmeldet. Leer lassen, damit einer erstellt wird.",
+    "proxyUser": "Damit meldet sich dieser Client an den Proxys an. Lassen Sie es leer, um einen erstellen zu lassen.",
     "lanNets": "Weitere Netzwerke zu Hause, die dieses Gateway nutzen dürfen, zum Beispiel ein anderes VLAN. Datenverkehr dorthin bleibt zu Hause und geht nicht durch das VPN.",
     "homeIp": "Die öffentliche Adresse Ihres Internetanschlusses. Die Lecktests vergleichen damit, um DNS-Abfragen von zu Hause zu erkennen. Ein Hostname wird vor jedem Test über das VPN abgefragt. Er muss direkt zu Ihnen nach Hause führen, nicht zu einem Proxy wie dem von Cloudflare, und was ihn aktuell hält, darf das VPN nicht nutzen.",
     "vpnDns": "Fragt Namen für Ihre Clients ab, immer über das VPN. Wenn leer, wird der Ihres VPN-Anbieters verwendet. Antwortet er nicht mehr, wird ein Reserveserver verwendet, bis er wieder funktioniert.",
     "bootDns": "Wird nur verwendet, um vor dem Verbinden die Adresse des VPN-Servers zu finden. Das ist das Einzige, was außerhalb des VPN abgefragt wird.",
-    "proxyPort": "Wo Apps den Proxy auf diesem Gateway erreichen. Von 1024 bis 65535.",
+    "proxyPort": "Wo Apps diesen Proxy auf dem Gateway erreichen. Von 1024 bis 65535.",
     "forwardPort": "Der Port, den Ihr VPN-Anbieter für Sie geöffnet hat. Nicht jeder Anbieter bietet das an.",
     "forwardTo": "Der Port, an dem die App auf dem Client lauscht. Leer lassen, wenn er gleich ist.",
     "alertKind": "Wenn Ihrer nicht aufgeführt ist, wählen Sie Benutzerdefiniert. Dort geben Sie eine Apprise-URL ein, damit sind über hundert Dienste möglich.",
@@ -1126,7 +1157,11 @@
     "use": "Für jeden Client, der nicht an eine eigene Gruppe oder ein eigenes VPN gebunden ist. Mit einer Gruppe werden nur deren VPNs verwendet.",
     "maxVpns": "Nützlich, wenn Ihr Anbieter nur eine bestimmte Zahl von Verbindungen erlaubt. Der Standard kommt zuerst, dann die verwendeten Gruppen in der Reihenfolge ihrer Liste. Reserven fallen zuerst weg. Clients, die kein VPN bekommen, sind gesperrt. Ein Test braucht für einen Moment eine weitere.",
     "vpnOn": "Solange ausgeschaltet, wird es nicht verbunden, getestet oder verwendet. Es behält seinen Platz und seine Gruppen.",
-    "vpnGroups": "Ein VPN kann in beliebig vielen Gruppen sein. Es kommt jeweils ans Ende. Die Reihenfolge ändern Sie in der Gruppe."
+    "vpnGroups": "Ein VPN kann in beliebig vielen Gruppen sein. Es kommt jeweils ans Ende. Die Reihenfolge ändern Sie in der Gruppe.",
+    "ways": "Das Ausschalten trennt die offenen Verbindungen dieses Wegs. Weitergeleitete Ports brauchen das Gateway.",
+    "httpProxy": "Mehr Apps kennen diese Art als SOCKS5, und Chrome, Edge und Firefox können sich daran anmelden. Er überträgt Websites und andere TCP-Verbindungen, kein UDP.",
+    "pac": "Gibt Geräten eine einzige Adresse zum Eintragen. Was sie davon laden, sagt, welche Websites über den HTTP-Proxy gehen. Die Liste kann jeder in Ihren lokalen Netzwerken lesen.",
+    "pacSites": "Eine Website schließt alles darunter ein: example.com gilt auch für www.example.com. Geräte zu Hause werden immer direkt erreicht."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -1198,7 +1233,7 @@
     "backup": "Sicherungen",
     "network": "Netzwerk",
     "dns": "DNS",
-    "proxy": "SOCKS5-Proxy",
+    "proxy": "Proxys",
     "ports": "Portweiterleitung",
     "statistics": "Statistik",
     "sso": "Single Sign-on",
@@ -1880,7 +1915,19 @@
     "laneTheGroupName": "die Gruppe \"{{name}}\"",
     "laneOnlyName": "nur \"{{name}}\"",
     "laneCouldNotPrepareDevError": "{{dev}} konnte nicht vorbereitet werden: {{error}}",
-    "laneSimulatedClient": "Der simulierte Client konnte das VPN verwenden"
+    "laneSimulatedClient": "Der simulierte Client konnte das VPN verwenden",
+    "httpProxy": "HTTP-Proxy",
+    "automaticProxySetup": "Automatische Proxy-Einrichtung",
+    "proxies": "Proxys",
+    "theHttpProxyGetsTheVpn": "Der HTTP-Proxy erhält die VPN-Adresse",
+    "chooseFromTheWaysTo": "Wählen Sie aus den Verbindungswegen in der Liste",
+    "chooseAtLeastOneWay": "Wählen Sie mindestens einen Verbindungsweg, oder schalten Sie den Client aus",
+    "theTwoProxiesNeedDifferent": "Die beiden Proxys brauchen verschiedene Ports",
+    "isNotAWebsiteSuch": "\"{{site}}\" ist keine Website wie example.com",
+    "enterAtLeastOneWebsite": "Geben Sie mindestens eine Website ein",
+    "httpGotOutWhileThe": "http kam nach außen, während das VPN ausgefallen war ({{address}})",
+    "httpUsedYourHomeAddress": "http nutzte Ihre Adresse zu Hause {{address}}",
+    "httpUsedAnAddressThat": "http nutzte eine Adresse, die keine bekannte VPN-Adresse ist: {{address}}"
   },
   "kind": {
     "vpn": {
@@ -2038,5 +2085,12 @@
     "putAllInGroups": "Alle in Gruppen aufnehmen",
     "notInTheGroupOf": "Es ist nicht in der Gruppe, die der Standard verwendet",
     "theGroupDecides": "Die Gruppe bestimmt die Reihenfolge: {{order}}."
+  },
+  "ways": {
+    "waysToConnect": "Verbindungswege",
+    "gateway": "Dies als Gateway nutzen",
+    "needsAnAddress": "Braucht oben eine IP- oder MAC-Adresse.",
+    "offForEveryone": "Für alle Clients ausgeschaltet, unter Einstellungen > Proxys.",
+    "chooseAtLeastOne": "Wählen Sie mindestens einen Verbindungsweg, oder schalten Sie den Client aus."
   }
 }

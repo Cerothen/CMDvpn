@@ -55,9 +55,18 @@ pct set CTID -net0 "name=eth0,bridge=vmbr0,hwaddr=MAC,tag=VLAN,ip=CLIENT_IP/24,g
 
 The container must be on the same network and VLAN as the gateway. To open its web page from another VLAN, add that VLAN under [Network](network.md#network).
 
-## One app only
+## One app or some websites
 
-Enter the [SOCKS5 proxy](network.md#socks5-proxy) in the settings of that app, with the client's proxy username and password. The password is only shown when it is made. If you no longer have it, make a new one in the client's window.
+Use a [proxy](network.md#proxies), with the client's proxy username and password. The password is only shown when it is made. If you no longer have it, make a new one in the client's window.
+
+- **One app:** enter the HTTP or SOCKS5 proxy in the settings of that app. For a browser, use HTTP.
+- **Some websites:** switch on [automatic setup](network.md#automatic-setup), and enter its address on the device. The **Proxy** tab under **How to connect** says where.
+
+To try the HTTP proxy from a terminal:
+
+\`\`\`
+curl -x http://USERNAME:PASSWORD@GATEWAY_IP:3128 https://1.1.1.1/cdn-cgi/trace
+\`\`\`
 
 ## Check it
 

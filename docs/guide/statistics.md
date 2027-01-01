@@ -16,7 +16,7 @@ Open a client for its data on each day and when it used which VPN.
 
 ## Hostnames
 
-The names clients looked up. They come from the DNS lookups clients send through or to this gateway, and from the proxy. Repeats within 10 seconds count once. Only names are counted, never pages or contents.
+The names clients looked up. They come from the DNS lookups clients send through or to this gateway, and from the proxies. Repeats within 10 seconds count once. Only names are counted, never pages or contents.
 
 Browsers and apps that encrypt their DNS lookups (DoH or DoT) are missing, and so are names a device still remembers.
 

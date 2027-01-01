@@ -10,7 +10,7 @@ The devices that may use the VPN. Nothing gets through until it is a client.
 2. Enter its IP address or its MAC address.
 3. Press **Save**. The steps for the device are shown next. See [Connecting a device](connecting-a-device.md).
 
-A client is known by its IP address or its MAC address. Only one is needed. If you enter both, the device must match both. A MAC address only works for devices on the gateway's own network, not behind another router. With neither, it can only use the [SOCKS5 proxy](network.md#socks5-proxy), from any local device that has the login.
+A client is known by its IP address or its MAC address. Only one is needed. If you enter both, the device must match both. A MAC address only works for devices on the gateway's own network, not behind another router. With neither, it can only use a [proxy](network.md#proxies), from any local device that has the login.
 
 > **Warning:** A client with an IP or MAC address can't open this page or SSH, even while switched off. That can't be done for proxy-only clients, because they have no fixed address.
 
@@ -19,6 +19,15 @@ A client is known by its IP address or its MAC address. Only one is needed. If y
 You can also point a device at the gateway first. It is blocked, and shows up under **Waiting for approval**. Give it a name, choose for how long it gets access, and press **Approve**. Ignore any you don't know.
 
 With **Approve new devices automatically**, any device that uses the gateway becomes a client by itself, known by its MAC address. Devices this page was opened from are left out, because they would lose access to it. To keep a device out, switch it off. A deleted one is approved again when it comes back. A device that hides behind a new, random MAC address looks like a new one, so don't use this together with devices you want to keep out.
+
+## Ways to connect
+
+In the client's window you choose how it may connect. All are on for a new client.
+
+- **Use this as its gateway**: everything on the device goes through the VPN. [Forwarded ports](port-forwarding.md) need this too.
+- **SOCKS5 proxy** and **HTTP proxy**: only the apps or websites you set up for it. See [Proxies](network.md#proxies).
+
+Switching one off cuts the connections that use it, and leaves the others alone. The settings on the device don't change by themselves: one that still has this gateway set, but may not use it, has no internet.
 
 ## Choose the VPNs of a client
 

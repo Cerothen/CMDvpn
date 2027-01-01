@@ -126,7 +126,7 @@ of its own on your network. It runs on x86-64 and 64-bit ARM.
 - Keep the settings in `compose.yaml` as they are. The kill switch depends on them, and the gateway won't start if it can't be sure of it.
 - Docker warns that IPv4 forwarding is disabled. That is intended: the gateway turns it on itself once its firewall is up.
 - The Docker host can't reach the gateway's address, and so can't use it. Other devices can. That is how macvlan networks work.
-- The gateway doesn't work with `network_mode: service:cmdvpn`. Other containers can use the SOCKS5 proxy if they are on a network that reaches it.
+- The gateway doesn't work with `network_mode: service:cmdvpn`. Other containers can use the SOCKS5 or HTTP proxy if they are on a network that reaches it.
 - To run a certain version, add `VERSION=2026.12.27.1430` to `.env`, or `VERSION=pre` for the newest pre-release.
 
 ## After installing

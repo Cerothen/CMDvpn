@@ -36,7 +36,7 @@ This gateway sends the devices you choose through a VPN, and blocks them when no
 - [System](system.md)
 - [Updates](updates.md)
 - [Backups](backups.md)
-- [Network, DNS and proxy](network.md)
+- [Network, DNS and proxies](network.md)
 - [Sign-in](sign-in.md)
 - [Personal settings](personal-settings.md)
 - [Commands](commands.md)

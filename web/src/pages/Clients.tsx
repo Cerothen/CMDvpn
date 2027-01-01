@@ -2,7 +2,7 @@ import { Badge, Button, Card, Group, NativeSelect, PasswordInput, SimpleGrid, St
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { AccessFields, accessText, LONGER } from './Access';
-import { api, ApiError, refresh, useStatus, type Client, type Login, type Unknown } from '../app/api';
+import { api, ApiError, refresh, useStatus, type Client, type Login, type Unknown, type Way } from '../app/api';
 import { ago, agoMid, size } from '../app/format';
 import { useConnect } from '../app/Connect';
 import { useShowLogin } from '../app/ProxyLogin';
@@ -15,6 +15,7 @@ import { Copy, Line, Two } from '../kit/parts';
 import { Path, ViaPick, viaError, viaText } from './Groups';
 import { limitError, LimitFields, QuotaBar, toDraft, toLimit } from './Limits';
 import { saveSettings } from './Settings';
+import { WayFields } from './Ways';
 import { t } from '../i18n';
 import { Option } from '../kit/Option';
 import { usesOf } from '../app/items';
@@ -51,9 +52,10 @@ function matchText(ip: string, mac: string) {
 
 function ClientEditor({ id, onClose, onSaved }: EditorProps) {
   const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), connect = useConnect(), confirm = useConfirm(), remove = useRemove();
-  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit), via: old?.via ?? '' }, {
+  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, ways: old?.ways ?? (['gateway', 'socks', 'http'] as Way[]), until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit), via: old?.via ?? '' }, {
     via: (d) => viaError(d.via),
     limit: (d) => limitError(d.limit),
+    ways: (d) => (d.ways.length ? '' : t('ways.chooseAtLeastOne')),
     name: (d) => (d.name.trim() ? '' : t('clients.giveTheClientAName')),
     ip: (d) => (!d.ip.trim() || IP.test(d.ip.trim()) ? '' : t('clients.enterAnIpAddressSuch')),
     mac: (d) => (!d.mac.trim() || MAC.test(d.mac.trim()) ? '' : t('clients.enterAMacAddressSuch')),
@@ -88,6 +90,7 @@ function ClientEditor({ id, onClose, onSaved }: EditorProps) {
             : <PasswordInput label={t('clients.proxyPassword')} autoComplete="new-password" placeholder={t('clients.madeForYou')} {...f.text('pass')} />}</Option>
         </SimpleGrid>
         <ViaPick value={f.d.via} error={f.errors.via} onChange={(via) => f.set({ via })} />
+        <WayFields ways={f.d.ways} set={(ways) => f.set({ ways })} error={f.errors.ways} known={!!(f.d.ip.trim() || f.d.mac.trim())} />
         <AccessFields until={f.d.until} hours={f.d.hours} set={f.set} errors={f.errors} zone={s.settings.timezone} />
         <LimitFields kind="client" id={id} name={old?.name ?? ''} limit={old?.limit} quota={old?.quota} draft={f.d.limit} set={(limit) => f.set({ limit })} error={f.errors.limit} />
         <Option id="names"><Switch label={t('clients.countTheHostnamesItLooks')} description={!s.settings.stats.names ? t('clients.countingIsOffForEvery') : old?.names && !f.d.names ? t('clients.savingDeletesTheOnesAlready') : undefined} checked={f.d.names} onChange={(e) => f.set({ names: e.currentTarget.checked })} /></Option>
@@ -171,6 +174,7 @@ export function Clients() {
           <Line label={t('common.gateway')}>{s.lan ? <Copy value={s.lan.ip} label={t('common.theGatewayAddress')} /> : t('common.notKnownYet')}</Line>
           <Line label={t('common.dnsServer')}>{s.lan ? <Copy value={s.lan.ip} label={t('common.theDnsAddress')} /> : t('common.notKnownYet')}</Line>
           <Line label={t('common.socks5Proxy')}>{s.lan && s.settings.socks.enabled ? <Copy value={`${s.lan.ip}:${s.settings.socks.port}`} label={t('common.theProxyAddress')} /> : t('common.off')}</Line>
+          <Line label={t('common.httpProxy')}>{s.lan && s.settings.http.enabled ? <Copy value={`${s.lan.ip}:${s.settings.http.port}`} label={t('common.theProxyAddress')} /> : t('common.off')}</Line>
         </Stack>
         <Button variant="light" mt="sm" style={{ alignSelf: 'flex-start' }} onClick={() => connect({})}>{t('clients.showTheSteps')}</Button>
       </Card>

@@ -1,6 +1,6 @@
 'use strict';
-const test = require('node:test'), A = require('node:assert'), net = require('net'), fs = require('fs'), path = require('path'), https = require('https'), crypto = require('crypto');
-const L = require('../app/lib'), { createSocks, hashLogin, runner } = require('../app/socks'), ovpn = require('../app/ovpn'), oidc = require('../app/oidc'), nft = require('./nft'), U = require('./util'), { vault } = require('../app/vault');
+const test = require('node:test'), A = require('node:assert'), net = require('net'), fs = require('fs'), path = require('path'), http = require('http'), https = require('https'), crypto = require('crypto');
+const L = require('../app/lib'), { createCore, createSocks, hashLogin, runner } = require('../app/socks'), { createHttp } = require('../app/http'), { pacFile, siteOf } = require('../app/pac'), ovpn = require('../app/ovpn'), oidc = require('../app/oidc'), nft = require('./nft'), U = require('./util'), { vault } = require('../app/vault');
 const wait = ms => new Promise(r => setTimeout(r, ms)), listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)));
 const OV = `client\ndev tun\nproto udp\nremote us.example.com 1194\nauth-user-pass\ncipher AES-256-GCM\nup /tmp/evil.sh\nplugin /tmp/x.so\nscript-security 3\n<ca>\nCERT\n</ca>\n<connection>\nremote evil 1\n</connection>\n`;
 
@@ -14,7 +14,7 @@ test('VPN files: commands, plugins and file paths are dropped', () => {
 
 const M = n => `02:00:00:00:00:${n}`;
 const base = { ip: '192.168.70.60', nets: ['192.168.70.0/24'], socksPort: 1080, vpnDns: '10.2.0.1', endpoints: [{ ip: '203.0.113.9', port: 51820, proto: 'udp' }],
-  clients: { ips: ['192.168.70.51'], macs: [M(52)], pairs: [['192.168.70.53', M(53)]], ownIps: ['192.168.70.51', '192.168.70.53', '192.168.70.54'], ownMacs: [M(52), M(53)] } };
+  clients: { ips: ['192.168.70.51'], macs: [M(52)], pairs: [['192.168.70.53', M(53)]], bound: [['192.168.70.53', M(53)]], ownIps: ['192.168.70.51', '192.168.70.53', '192.168.70.54'], ownMacs: [M(52), M(53)] } };
 const from = (n, x = {}) => ({ iif: 'eth0', s: `192.168.70.${n}`, mac: M(n), d: '1.1.1.1', proto: 'tcp', dport: 443, ...x });
 test('Kill switch: no packet from anyone leaves the LAN port for the internet', () => {
   for (const test of [false, true]) for (const forwards of [[], [{ proto: 'tcp', port: 5000, ip: '192.168.70.51', toPort: 5000 }]]) for (const webOut of [null, { ip: '192.168.70.9', port: 443 }, { ip: '', port: 443 }]) for (const alertTo of [[], ['192.168.70.9', '192.168.70.8']]) {
@@ -102,9 +102,54 @@ test('SOCKS5: per-client logins, IP binding, private targets refused, removal cu
   const a = await socksReq(p, ep, 'ann', 'secret-a', { keep: true }), b = await socksReq(p, ep, 'bob', 'secret-b', { keep: true }); s.setUsers([login('bob', 'secret-b')]); await wait(60); A.ok(a.destroyed); A.ok(!b.destroyed); b.destroy();
   const safe = createSocks({ open: true }, { lookup: async () => '127.0.0.1' }), q = await listen(safe); A.equal((await socksReq(q, ep))[3], 2); safe.close();
 });
+// One raw request to the HTTP proxy. Returns all that comes back.
+const httpReq = (port, text, { user, pass, more = '', then, keep } = {}) => new Promise((ok, no) => {
+  const s = net.connect(port, '127.0.0.1'); let b = ''; s.on('error', no); s.on('data', d => { b += d; if (keep && /\r\n\r\n/.test(b)) { keep = false; if (then) s.write(then); ok(s); } }); s.on('close', () => ok(b));
+  s.write(`${text}\r\n${user ? `Proxy-Authorization: Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}\r\n` : ''}${more}\r\n`);
+});
+test('HTTP proxy: logins, CONNECT, plain requests without traces of the proxy, and a switch per client', async t => {
+  const got = [], site = http.createServer((q, r) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', () => { got.push({ from: q.socket.remoteAddress.replace('::ffff:', ''), m: q.method, u: q.url, h: q.headers, b }); if (q.url === '/cut') { r.writeHead(200, { 'Content-Length': 99 }); r.write('half'); return setTimeout(() => r.destroy(), 20); } r.setHeader('Set-Cookie', ['a=1', 'b=2']); if (q.url !== '/in') { r.setHeader('Connection', 'X-Hop'); r.setHeader('X-Hop', '1'); } r.end(`you sent ${b}`); }); });
+  const sp = await listen(site), seen = [], here = { allowed: a => a === '127.0.0.1', lookup: async h => { if (h === 'none.test') throw new Error(); return h === 'home.test' ? '192.168.70.1' : '127.0.0.1'; }, seen: (...a) => seen.push(a) };
+  const ann = login('ann', 'secret-a'), bob = login('bob', 'secret-b', { http: false }), core = createCore({ users: [ann, bob, login('cat', 'secret-c', { ip: '192.168.70.7' })] }, here), s = createHttp(core), p = await listen(s), A1 = { user: 'ann', pass: 'secret-a' }, end = 'Connection: close\r\n';
+  t.after(() => { site.close(); s.close(); site.closeAllConnections(); s.closeAllConnections(); });
+  for (const line of [`CONNECT a.test:${sp} HTTP/1.1`, `GET http://a.test:${sp}/ HTTP/1.1\r\nHost: a.test`]) for (const u of [{}, { user: 'ann', pass: 'wrong' }, { user: 'bob', pass: 'secret-b' }, { user: 'cat', pass: 'secret-c' }]) A.match(await httpReq(p, line, { ...u, more: end }), /^HTTP\/1.1 407 .*Proxy-Authenticate: Basic/s);
+  A.equal(got.length, 0);
+  const tun = await httpReq(p, `CONNECT a.test:${sp} HTTP/1.1`, { ...A1, more: `\r\nGET /in HTTP/1.1\r\nHost: a.test\r\n${end}` }); A.match(tun, /^HTTP\/1.1 200 .*HTTP\/1.1 200 OK.*you sent/s); A.equal(got.pop().u, '/in');
+  const plain = await httpReq(p, `GET http://a.test:${sp}/x%20y/../z?q=1#f HTTP/1.1\r\nHost: wrong.test`, { ...A1, more: `Proxy-Connection: keep-alive\r\nX-Mine: 1\r\nX-Secret: 1\r\nConnection: close, x-secret\r\n` }), q = got.pop();
+  A.match(plain, /200 OK.*Set-Cookie: a=1\r\nSet-Cookie: b=2.*you sent/s); A.doesNotMatch(plain, /X-Hop/); A.equal(q.u, '/x%20y/../z?q=1'); A.deepEqual(q.h, { host: `a.test:${sp}`, 'x-mine': '1', connection: 'close' }, 'the website learns nothing of the proxy or its password');
+  A.match(await httpReq(p, `POST http://a.test:${sp}/ HTTP/1.1\r\nHost: a.test`, { ...A1, more: `${end}Content-Length: 5\r\n\r\nhello` }), /you sent hello/); A.match(await httpReq(p, `POST http://a.test:${sp}/ HTTP/1.1\r\nHost: a.test`, { ...A1, more: `${end}Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n` }), /you sent abc/); got.length = 0;
+  A.doesNotMatch(await httpReq(p, `GET http://a.test:${sp}/cut HTTP/1.1\r\nHost: a.test`, A1), /502/, 'an answer that breaks off ends the connection, so it is not taken for complete'); got.length = 0;
+  for (const [host, code] of [['home.test', 403], ['192.168.70.1', 403], ['none.test', 502]]) { A.match(await httpReq(p, `CONNECT ${host}:443 HTTP/1.1`, A1), new RegExp(`^HTTP/1.1 ${code}`)); A.match(await httpReq(p, `GET http://${host}/ HTTP/1.1\r\nHost: x`, { ...A1, more: end }), new RegExp(`^HTTP/1.1 ${code}`)); }
+  for (const x of ['CONNECT a.test HTTP/1.1', 'CONNECT a.test:0 HTTP/1.1', 'GET https://a.test/ HTTP/1.1\r\nHost: x', 'GET /status HTTP/1.1\r\nHost: x']) A.match(await httpReq(p, x, { ...A1, more: end }), /^HTTP\/1.1 400/);
+  A.match(await httpReq(p, 'GET /proxy.pac HTTP/1.1\r\nHost: x', { more: end }), /^HTTP\/1.1 404/); s.setPac({ mode: 'only', sites: ['example.com'] }); A.match(await httpReq(p, 'GET /proxy.pac HTTP/1.1\r\nHost: x', { more: end }), /200 OK.*x-ns-proxy-autoconfig.*function FindProxyForURL.*PROXY 127\.0\.0\.1:\d+".*$/s, 'without a login');
+  A.equal(got.length, 0); const c = core.stats().find(x => x.user === 'ann'); A.ok(c.up > 300 && c.down > 300, `${c.up} ${c.down}`); A.equal(c.active, 0); A.ok(seen.some(x => x[1] === 'ann' && x[2] === 'a.test')); A.ok(!seen.some(x => x[2] === '192.168.70.1'));
+  core.setUsers([{ ...ann, via: { from: '', dns: '' } }]); for (const x of ['CONNECT a.test:443 HTTP/1.1', 'GET http://a.test/ HTTP/1.1\r\nHost: x']) A.match(await httpReq(p, x, { ...A1, more: end }), /^HTTP\/1.1 503/, 'none of its VPNs is available');
+  core.setUsers([{ ...ann, via: { from: '127.0.0.9', dns: '127.0.0.1' } }]); A.match(await httpReq(p, `GET http://a.test:${sp}/ HTTP/1.1\r\nHost: x`, { ...A1, more: end }), /200 OK/); A.equal(got.pop().from, '127.0.0.9', 'leaves from the address of its own tunnel'); core.setUsers([ann]);
+  const held = await httpReq(p, `CONNECT a.test:${sp} HTTP/1.1`, { ...A1, keep: true }); core.setUsers([ann]); await wait(30); A.ok(!held.destroyed); core.setUsers([{ ...ann, http: false }]); await wait(60); A.ok(held.destroyed, 'switching the HTTP proxy off for a client cuts it');
+});
+test('HTTP proxy: the setup file sends only what it should around the VPN', () => {
+  const run = (o, host) => new Function(`${pacFile(o, '192.168.70.60:3128')}; return FindProxyForURL('http://${host}/', '${host}')`)(), P = 'PROXY 192.168.70.60:3128', sites = ['example.com', '203.0.113.7'];
+  for (const [host, only, except] of [['example.com', P, 'DIRECT'], ['WWW.Example.com.', P, 'DIRECT'], ['203.0.113.7', P, 'DIRECT'], ['notexample.com', 'DIRECT', P], ['example.com.evil.net', 'DIRECT', P], ['10.evil.net', 'DIRECT', P], ['192.168.evil.net', 'DIRECT', P], ['2606:4700::1111', 'DIRECT', P], ['printer', 'DIRECT', 'DIRECT'], ['nas.local', 'DIRECT', 'DIRECT'], ['192.168.70.1', 'DIRECT', 'DIRECT'], ['172.32.0.1', 'DIRECT', P]]) { A.equal(run({ mode: 'only', sites }, host), only, `only ${host}`); A.equal(run({ mode: 'except', sites }, host), except, `except ${host}`); }
+  for (const [x, y] of [['https://www.Example.com:8443/a?b', 'www.example.com'], ['*.example.com', 'example.com'], ['.example.com', 'example.com'], ['1.2.3.4', '1.2.3.4'], ['printer', ''], ['a b.com', ''], ['"];evil()', ''], ['', '']]) A.equal(siteOf(x), y, x);
+});
+test('HTTP proxy: each client has a switch for each way to connect', async t => {
+  const { d, c } = await boot(t); await c.call('login', { password: 'demo-password' }); await add(c, 'nl'); await c.on(); const read = () => JSON.parse(fs.readFileSync(path.join(d, 'socks.json'), 'utf8'));
+  const rules = () => { const x = fs.readFileSync(path.join(d, 'calls'), 'utf8'); return nft.load(x.slice(x.lastIndexOf('table inet vpngw {}'))); }, pc = { ip: '192.168.70.53', mac: M(53), user: 'pc', name: 'pc' };
+  const made = await c.call('addClient', pc), edit = b => c.call('editClient', { id: made.id, ...pc, ...b }), state = mac => [nft.send(rules(), from(53, { oif: 'vpn0', state: 'established' })), ...[1080, 3128].map(dport => nft.run(rules(), 'input', from(53, { dport, ...(mac ? { mac } : {}) })))], mine = () => read().users.find(u => u.user === 'pc');
+  let s = await c.call('status'); A.deepEqual(s.clients[0].ways, ['gateway', 'socks', 'http'], 'every way, unless someone says otherwise'); A.deepEqual(s.settings.http, { enabled: true, port: 3128 }); A.deepEqual(state(), ['vpn0', 'accept', 'accept']); A.deepEqual([read().port, read().http], [1080, { port: 3128, pac: null }]); A.ok(!('socks' in mine()) && !('http' in mine()));
+  A.equal((await c.call('forward', { proto: 'tcp', port: 6881, client: made.id })).code, 200); A.match(JSON.stringify(rules()), /dport 6881/);
+  A.equal((await edit({ ways: ['http'] })).code, 200); A.deepEqual(state(), ['blocked', 'accept', 'accept']); A.equal(mine().socks, false); A.ok(!('http' in mine())); A.doesNotMatch(JSON.stringify(rules()), /dport 6881/); A.deepEqual(state(M(99)).slice(1), ['drop', 'drop'], 'nobody else can borrow its address for the proxies');
+  A.equal((await edit({ name: 'pc2' })).code, 200); A.deepEqual((await c.call('status')).clients[0].ways, ['http'], 'left out means unchanged'); const file = JSON.parse((await c.call('export', { password: 'demo-password' })).text);
+  A.equal((await edit({ ways: ['gateway'] })).code, 200); A.equal(mine(), undefined, 'no login for either proxy'); A.equal(state()[0], 'vpn0'); for (const ways of [[], ['x'], 'http']) A.equal((await edit({ ways })).field, 'ways');
+  A.equal((await c.call('import', { data: file })).code, 200); s = await c.on(); A.deepEqual(s.clients[0].ways, ['http'], 'part of an export');
+  const set = b => c.call('settings', { ...s.settings, ...b }); for (const [field, b] of [['httpPort', { http: { enabled: true, port: 1080 } }], ['httpPort', { http: { enabled: true, port: 80 } }], ['pacSites', { pac: { enabled: true, mode: 'only', sites: [] } }], ['pacSites', { pac: { enabled: true, mode: 'only', sites: ['not a site'] } }], ['pacMode', { pac: { enabled: true, mode: 'x', sites: [] } }]]) A.equal((await set(b)).field, field);
+  A.equal((await set({ socks: { enabled: false, port: 1080 }, pac: { enabled: true, mode: 'only', sites: ['https://Example.com/a', 'example.com'] } })).code, 200); A.deepEqual([read().port, read().http.pac], [0, { mode: 'only', sites: ['example.com'] }]); A.deepEqual(state(), ['blocked', 'drop', 'accept']);
+  A.equal((await c.call('test', { which: ['none'] })).code, 200); A.equal((await set({ http: { enabled: false, port: 3128 }, socks: { enabled: false, port: 1080 } })).code, 200); A.ok(!fs.existsSync(path.join(d, 'socks.json'))); noLeaks(d);
+});
 test('SOCKS5 service: follows its settings file', async () => {
-  const d = U.temp(), f = path.join(d, 's.json'), port = 21000 + Math.floor(Math.random() * 9000), stop = runner(f, path.join(d, 'st.json')), up = () => new Promise(r => { const s = net.connect(port, '127.0.0.1', () => { s.destroy(); r(true); }); s.on('error', () => r(false)); });
-  A.equal(await up(), false); fs.writeFileSync(f, JSON.stringify({ port, host: '127.0.0.1', dns: '1.1.1.1', users: [] })); await wait(1300); A.equal(await up(), true); fs.rmSync(f); await wait(1300); A.equal(await up(), false); await stop();
+  const d = U.temp(), f = path.join(d, 's.json'), port = 21000 + Math.floor(Math.random() * 9000), stop = runner(f, path.join(d, 'st.json')), up = (at = port) => new Promise(r => { const s = net.connect(at, '127.0.0.1', () => { s.destroy(); r(true); }); s.on('error', () => r(false)); });
+  A.equal(await up(), false); fs.writeFileSync(f, JSON.stringify({ port, host: '127.0.0.1', dns: '1.1.1.1', users: [] })); await wait(1300); A.equal(await up(), true);
+  const held = net.createServer().listen(port + 1, '127.0.0.1'); fs.writeFileSync(f, JSON.stringify({ port, http: { port: port + 1 }, host: '127.0.0.1', dns: '1.1.1.1', users: [] })); await wait(1300); A.equal(await up(), true, 'one port that is taken does not stop the other proxy'); held.close(); await wait(2300); A.match(await httpReq(port + 1, 'GET / HTTP/1.1\r\nHost: x', { more: 'Connection: close\r\n' }), /^HTTP\/1.1 400/); fs.rmSync(f); await wait(1300); A.equal(await up(), false); await stop();
 });
 test('OpenVPN runner: starts, reports DNS, reports bad passwords, stops', async () => {
   const d = U.temp(), conf = path.join(d, 'o.conf'), st = path.join(d, 'o.json'), fake = path.join(d, 'fake.js'), read = () => JSON.parse(fs.readFileSync(st, 'utf8'));

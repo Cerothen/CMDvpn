@@ -14,7 +14,7 @@ const TOOLS = [
   ['apprise', 'python3', 'Alerts', 'alerts'],
   ['tcpdump', 'tcpdump', 'Hostname counts in the statistics', 'names'],
 ];
-const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'SOCKS5 proxy', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client', 'vpngw-names': 'Hostname counter', 'vpngw-alert': 'Alerts' };
+const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'Proxies', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client', 'vpngw-names': 'Hostname counter', 'vpngw-alert': 'Alerts' };
 
 // The commands below are for a Proxmox container. This turns them into the ones for a machine where CMDvpn was installed from a package.
 function ownWay(c, kind) {

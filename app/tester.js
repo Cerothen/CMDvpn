@@ -29,15 +29,20 @@ function viaSocks({ port, user, pass }) {
     s.on('data', onData);
   });
 }
+const viaHttp = ({ port, user, pass }) => new Promise((ok, no) => {
+  const s = net.connect(port, TEST.gw, () => s.write(`CONNECT 1.1.1.1:443 HTTP/1.1\r\nHost: 1.1.1.1:443\r\nProxy-Authorization: Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}\r\n\r\n`)), t = setTimeout(() => { s.destroy(); no(new Error('timeout')); }, 2500); let b = '';
+  s.on('error', e => { clearTimeout(t); no(e); }); s.on('close', () => { clearTimeout(t); no(new Error('closed')); });
+  s.on('data', function got(d) { b += d; if (!b.includes('\r\n\r\n')) return; clearTimeout(t); s.off('data', got); if (/^HTTP\/1\.1 200 /.test(b)) ok(s); else { s.destroy(); no(new Error('refused')); } });
+});
 const lookup = (server, name, type = 'A') => { const r = new dns.promises.Resolver({ timeout: 2000, tries: 1 }); r.setServers([server]); return r.resolve(name, type); };
 const tcp6 = () => new Promise(ok => { const s = net.connect({ host: '2606:4700:4700::1111', port: 443 }); const end = v => { s.destroy(); ok(v); }; s.on('connect', () => end('answered')); s.on('error', () => end('blocked')); setTimeout(() => end('blocked'), 2000); });
 // 216.239.32.10 is one of Google's own name servers. Its answer is the address the DNS lookup really came from.
-const quick = async (socks, dnsServer) => {
+const quick = async (socks, http, dnsServer) => {
   const t = Date.now(), done = {}, stamp = (k, p) => p.then(v => { done[k] = Date.now(); return v; });
-  const [web, sx, udp, gw, dnsFrom] = await Promise.all([stamp('web', trace()), socks ? stamp('socks', viaSocks(socks).then(trace, () => 'blocked')) : undefined,
+  const [web, sx, hx, udp, gw, dnsFrom] = await Promise.all([stamp('web', trace()), socks ? stamp('socks', viaSocks(socks).then(trace, () => 'blocked')) : undefined, http ? stamp('http', viaHttp(http).then(trace, () => 'blocked')) : undefined,
     lookup('8.8.8.8', 'example.com').then(() => 'answered', () => 'blocked'), dnsServer ? lookup(dnsServer, 'example.com').then(() => 'answered', () => 'blocked') : 'blocked',
     lookup('216.239.32.10', 'o-o.myaddr.l.google.com', 'TXT').then(x => x.flat()[0], () => '')]);
-  return { t, done, web, socks: sx, udp: [udp, gw].includes('answered') ? 'answered' : 'blocked', dnsFrom };
+  return { t, done, web, socks: sx, http: hx, udp: [udp, gw].includes('answered') ? 'answered' : 'blocked', dnsFrom };
 };
 
 // Repeats a probe until stopped. Each run keeps its own results, and stop waits for attempts still in progress,
@@ -57,18 +62,18 @@ const cmds = {
     await sh('-6', 'route', 'replace', 'default', 'dev', TEST.peer).catch(() => {});
     return {};
   },
-  async probe({ socks, dnsServer }) {
-    const q = await quick(socks);
+  async probe({ socks, http, dnsServer }) {
+    const q = await quick(socks, http);
     const [d, r, v6] = await Promise.all([lookup(dnsServer, 'example.com').then(() => 'answered', () => 'blocked'),
       lookup(dnsServer, 'o-o.myaddr.l.google.com', 'TXT').then(x => x.flat()[0], () => ''), tcp6()]);
     return { ...q, dns: d, resolver: r, v6 };
   },
   // Keeps probing, and holds connections open so ones made before a VPN drop are tested too.
-  async start({ socks, dnsServer }) {
+  async start({ socks, http, dnsServer }) {
     await cmds.stop();
     const hold = s => { held.push(s); s.on('error', () => {}); };
-    hold(net.connect(443, '1.1.1.1')); if (socks) viaSocks(socks).then(hold, () => {});
-    const mine = run = recorder(() => quick(socks, dnsServer));
+    hold(net.connect(443, '1.1.1.1')); if (socks) viaSocks(socks).then(hold, () => {}); if (http) viaHttp(http).then(hold, () => {});
+    const mine = run = recorder(() => quick(socks, http, dnsServer));
     const chat = setInterval(() => { if (run !== mine) return clearInterval(chat); for (const s of held) if (s.writable) s.write('x'); }, 300);
     return {};
   },

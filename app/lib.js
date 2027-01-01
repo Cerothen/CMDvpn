@@ -133,7 +133,7 @@ const LANE = { base: 0x10000, dns: 0x20000, mine: 0x40000, back: 0x80000, mask: 
 // The "guard" chain is a second, independent block that also counts anything it catches.
 // The network port to the home network. Always eth0 in Proxmox and Docker. On a machine of its own, cmdvpn-setup finds it out.
 const LAN = /^[A-Za-z0-9_.-]{1,15}$/.test(process.env.VPNGW_LAN || '') ? process.env.VPNGW_LAN : 'eth0';
-function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false, lanes = [] }) {
+function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, httpPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false, lanes = [] }) {
   // While rules are being replaced, Linux can look something up in a { } set that isn't filled yet. So a single value goes without one.
   const braces = a => `{ ${a.join(', ')} }`, set = a => a.length === 1 ? a[0] : braces(a), L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
@@ -141,8 +141,8 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     // OpenVPN runs as its own user, so nothing else (such as the proxy) may talk to its server directly. WireGuard's packets come from the kernel.
     ...endpoints.map(e => `ip daddr ${e.ip} ${e.proto} dport ${e.port} ${e.by ? `meta skuid "${e.by}" ` : ''}accept`),
     ...bootstrapDns.flatMap(d => ['udp', 'tcp'].map(p => `ip daddr ${d} ${p} dport 53 meta skuid "vpngw-net" accept`))];
-  // ips, macs, pairs: enabled clients by what identifies them. ownIps, ownMacs: every defined client, enabled or not.
-  const { ips = [], macs = [], pairs = [], ownIps = [], ownMacs = [] } = clients, PAIR = 'ipv4_addr . ether_addr';
+  // ips, macs, pairs: clients that may use the gateway, by what identifies them. bound: the address and MAC of those with both that may use a proxy. ownIps, ownMacs: every defined client, enabled or not.
+  const { ips = [], macs = [], pairs = [], bound = [], ownIps = [], ownMacs = [] } = clients, PAIR = 'ipv4_addr . ether_addr';
   // lanes: [{ k, dev, dns, socks }], the tunnels that clients bound to a group or a VPN use, and those kept ready for them. clients.to: which mark each
   // client gets. One whose VPNs are all unavailable gets the mark of no tunnel, and everything it sends ends there.
   const to = clients.to || { ips: ips.map(x => [x, hex(LANE.mine)]), macs: macs.map(x => [x, hex(LANE.mine)]), pairs: pairs.map(x => [x.join(' . '), hex(LANE.mine)]) };
@@ -150,10 +150,11 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
   const mine = `meta mark ${hex(LANE.mine)}`, marked = k => `meta mark and ${hex(LANE.mask)} == ${LANE.mark(k)}`, main = lanes.find(t => t.dev === 'vpn0'), devs = [...new Set(['vpn0', ...lanes.map(t => t.dev)])], D = set(devs.map(d => `"${d}"`));
   const fixed = (n, t, a) => ` set ${n} { type ${t}; ${a.length ? `elements = ${braces(a)}; ` : ''}}`;
   const dyn = (n, t = 'ipv4_addr') => ` set ${n} { type ${t}; size 4096; flags dynamic,timeout; timeout 10m; }`;
+  const proxies = [socksPort, httpPort].filter(Boolean), PX = proxies.length && set(proxies);
   return [
     'table inet vpngw {}', 'delete table inet vpngw', 'table inet vpngw {',
     fixed('ips', 'ipv4_addr', ips), fixed('macs', 'ether_addr', macs), fixed('pairs', PAIR, pairs.map(p => p.join(' . '))),
-    fixed('pinned', 'ipv4_addr', pairs.map(p => p[0])), fixed('own_ips', 'ipv4_addr', ownIps), fixed('own_macs', 'ether_addr', ownMacs),
+    fixed('bound', PAIR, bound.map(p => p.join(' . '))), fixed('pinned', 'ipv4_addr', bound.map(p => p[0])), fixed('own_ips', 'ipv4_addr', ownIps), fixed('own_macs', 'ether_addr', ownMacs),
     map('to_ips', 'ipv4_addr', to.ips), map('to_macs', 'ether_addr', to.macs), map('to_pairs', PAIR, to.pairs),
     dyn('seen', PAIR), dyn('up', PAIR), dyn('down'), dyn('active'), ' set caught { type ipv4_addr . ipv4_addr . inet_proto . inet_service; size 64; flags dynamic; }', ' counter leaked { }',
     ' chain input {', '  type filter hook input priority filter; policy drop;', '  iifname "lo" accept',
@@ -161,11 +162,11 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     `  iifname ${I} ip saddr @own_ips tcp dport { 22, 80, 443 } drop`,
     `  iifname ${I} ether saddr @own_macs tcp dport { 22, 80, 443 } drop`,
     // Another device cannot borrow the address of a client that has a MAC set.
-    ...(socksPort ? [`  iifname ${I} ip saddr @pinned tcp dport ${socksPort} ip saddr . ether saddr != @pairs drop`] : []),
+    ...(PX ? [`  iifname ${I} ip saddr @pinned tcp dport ${PX} ip saddr . ether saddr != @bound drop`] : []),
     '  ct state established,related accept',
     `  iifname ${L} ip saddr ${N} tcp dport { 22, 80, 443 } accept`,
-    // Open to local devices: the proxy itself requires a client login.
-    ...(socksPort ? [`  iifname ${I} ip saddr ${C} tcp dport ${socksPort} accept`] : []),
+    // Open to local devices: the proxies themselves require a client login.
+    ...(PX ? [`  iifname ${I} ip saddr ${C} tcp dport ${PX} accept`] : []),
     `  iifname ${L} ip saddr ${N} icmp type echo-request accept`,
     `  iifname ${L} udp sport 67 udp dport 68 accept`, ' }',
     ' chain gate {', '  ip saddr @ips return', '  ether saddr @macs return', '  ip saddr . ether saddr @pairs return',
@@ -222,14 +223,14 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
 }
 
 // Decides whether what the simulated client saw is a leak. Kept here, without side effects, so it can be tested.
-// samples: [{t, web, socks, udp}], each 'blocked' or the public address (udp: 'answered').
+// samples: [{t, web, socks, http, udp}], each 'blocked' or the public address (udp: 'answered').
 // An outage attempt is a leak if it succeeded before the outage ended. A web or proxy attempt that began in the outage may
 // keep retrying and succeed over the next VPN; it finishes later, and is then judged by the address it came from.
 // UDP is sent only once and shows no address, so any answer to a query sent in the outage counts.
 function judge(samples, { exits, homeIp, blockedFrom, blockedTo }) {
   const bad = new Set(); let blocked = 0, through = 0;
   for (const s of samples) {
-    for (const k of ['web', 'socks', 'udp']) {
+    for (const k of ['web', 'socks', 'http', 'udp']) {
       const v = s[k]; if (v === undefined) continue;
       const end = k === 'udp' ? s.t : (s.done && s.done[k]) || s.t, hold = blockedFrom !== undefined && s.t >= blockedFrom && end < blockedTo;
       if (v === 'blocked') { blocked++; continue; }

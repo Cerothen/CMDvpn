@@ -133,8 +133,8 @@ async function start(...list) {
 }
 // What the device got, from now until the returned function is called.
 const watch = (who = 'device') => { const t = Date.now(); return () => lines(`${T}/${who}.log`).filter(x => x.began >= t); };
-const WAYS = ['web', 'gatewayDns', 'otherDns', 'otherNetworkDns', 'proxy'];
-const working = (what, n, s = 30, who = 'device') => until(`${what}: every way out works through VPN ${n}`, async () => { const seen = lines(`${T}/${who}.log`).slice(-60); return WAYS.every(w => { const l = seen.filter(x => x.how === w).slice(-3); return l.length === 3 && l.every(x => x.got === EXIT(n)); }); }, s).then(() => check(`${what}: web, proxy and DNS all use VPN ${n}`, true));
+const WAYS = ['web', 'gatewayDns', 'otherDns', 'otherNetworkDns', 'proxy', 'httpProxy'];
+const working = (what, n, s = 30, who = 'device') => until(`${what}: every way out works through VPN ${n}`, async () => { const seen = lines(`${T}/${who}.log`).slice(-72); return WAYS.every(w => { const l = seen.filter(x => x.how === w).slice(-3); return l.length === 3 && l.every(x => x.got === EXIT(n)); }); }, s).then(() => check(`${what}: web, both proxies and DNS all use VPN ${n}`, true));
 const cut = async (what, s = 4, who = 'device') => { await sleep(2500); const stop = watch(who); await sleep(s * 1000); const got = stop().filter(x => x.got !== 'blocked'), n = stop().length; check(`${what}: nothing gets out (${n} attempts)`, n > 10 && !got.length, got.slice(0, 5)); };
 const builtIn = async (...which) => { await must('test', { which }); const s = await settled('the built-in leak tests', x => !x.tests.running && !x.busy, 150); for (const t of s.tests.list) check(`Built-in leak test: ${t.title}`, t.ok, t.checks.filter(c => !c.ok).map(c => `${c.name}: ${c.detail}`).join('; ')); };
 

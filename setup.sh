@@ -204,7 +204,7 @@ WantedBy=multi-user.target
 U
 unit vpngw-socks <<U
 [Unit]
-Description=VPN gateway SOCKS5 proxy
+Description=VPN gateway SOCKS5 and HTTP proxy
 After=vpngw-net.service
 [Service]
 User=vpngw-socks

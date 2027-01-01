@@ -53,7 +53,7 @@ It keeps checking that nothing leaks, and you run all of it from one web page.
 - **Many VPNs, any way you like.** WireGuard and OpenVPN mixed, with automatic failover, a hot spare, and the best one or your own order.
 - **A VPN for each device.** Bind a device to one VPN or to a group with failover of its own. If none of them works, it is blocked.
 - **You decide who gets in.** Approve new devices, for good, for a few hours or on a schedule, and set data limits.
-- **Whole devices or single apps.** Use it as a device's gateway, or as a SOCKS5 proxy with a login for each client.
+- **Whole devices or single apps.** Use it as a device's gateway, or as a SOCKS5 or HTTP proxy with a login for each client. Browsers can use the VPN for chosen websites only.
 - **It tells you.** Alerts through ntfy, Discord, Telegram, email, Home Assistant and many more.
 - **Statistics that stay home.** Data, speed, uptime and looked-up hostnames, kept only on the gateway for as long as you choose.
 - **Easy to live with.** Updates that undo themselves if they fail, settings you can roll back, single sign-on, four languages, and help on every page.

@@ -23,7 +23,7 @@ export const PAGE_HELP: Record<string, string> = {
   'system/backup': 'backups.md',
   'settings/network': 'network.md',
   'settings/dns': 'network.md#dns',
-  'settings/proxy': 'network.md#socks5-proxy',
+  'settings/proxy': 'network.md#proxies',
   'settings/ports': 'port-forwarding.md',
   'settings/statistics': 'statistics.md#what-is-kept',
   'settings/sso': 'sign-in.md#single-sign-on',

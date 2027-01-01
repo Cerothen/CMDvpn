@@ -6,6 +6,9 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 ## Unreleased
 
 ### New
+- **HTTP proxy** beside the SOCKS5 proxy, with the same login for each client. Chrome, Edge and Firefox can sign in to it. It is on after an update, on port 3128: **Settings > Proxies**.
+- **Automatic setup** for the HTTP proxy: one address to enter on a device, and only the websites you list, or all but those, go through the VPN.
+- A switch for each client and each way to connect: as its gateway, by the SOCKS5 proxy and by the HTTP proxy. Clients you have keep both ways they had, and can use the HTTP proxy too.
 - **VPN groups**, under **VPNs > Groups**: a choice of VPNs with failover of its own, in your order or the best one by speed, ping or both. Bind clients to a group or to a single VPN. If none of its VPNs is available, a client is blocked. Several VPNs can be connected at once, and the default can use a group too.
 - The leak tests check that the clients of each group only use its own VPNs, also while one fails. The leak watch looks after it too.
 - **VPNs > Switching** can limit how many VPNs are connected at once. Without it there is no limit.
