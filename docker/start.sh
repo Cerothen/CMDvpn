@@ -10,7 +10,7 @@ fail() { echo "CMDvpn can't start: $1" >&2; exit 1; }
 
 # service NAME USER CAPABILITIES COMMAND...
 service() {
-  local name=$1 user=$2 caps=${3:+,+$3}; shift 3
+  local name=$1 user=$2 caps=${3:+,+${3//,/,+}}; shift 3
   while :; do
     setpriv --reuid "$user" --regid "$user" --init-groups --bounding-set="-all$caps" --inh-caps="-all$caps" --ambient-caps="-all$caps" --no-new-privs "$@" || true
     echo "$name stopped. Starting it again" >&2; sleep 3
