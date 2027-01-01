@@ -55,6 +55,7 @@ Each job has its own service and user, with only the rights it needs. The web pa
 | vpngw-testlink | root | Connects the simulated client to the gateway, then exits |
 | vpngw-names | vpngw-names | Counts the hostnames clients look up. Only listens |
 | vpngw-alert | vpngw-alert | Sends alerts. Only reaches the VPN and the servers at home you entered |
+| vpngw-speed | vpngw-speed | Starts Ookla's Speedtest tool, if you installed it. Only reaches the tunnel under test |
 | vpngw-updater | root | Looks for or installs an update when the web page asks, then exits |
 
 In Docker and on Alpine a small script runs them instead of systemd.

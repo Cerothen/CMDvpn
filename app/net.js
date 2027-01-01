@@ -28,6 +28,7 @@ let cfg = { lanNets: [], dns: '', bootstrapDns: [], homeIp: '', profiles: [], lo
   // Speed tests: mode is off, daily or hours (every so many). A blank time of day means the quietest hour. slower: percent. delay: minutes.
   // order: best (by speed tests and drops) or mine (the list). spare: keep the next VPN connected.
   // source: the main speed test provider, for the VPNs that have no providers of their own. speedSources: the ones added by hand, beside those in speed.js.
+  // ookla: someone accepted Ookla's terms for its Speedtest tool.
   // providers, of a VPN: the speed test providers to try for it, in this order.
   // by: what the best is judged by, speed, ping or both. use: the group that the default uses, or blank for every VPN. maxVpns: most connections at once, 0 for any number.
   order: 'best', by: 'speed', use: '', groups: [], maxVpns: 0, spare: false, speed: {}, speedSources: [], alerts: [], leakEvery: 24, leakWatch: 5, timezone: '', // hours, minutes
@@ -52,7 +53,7 @@ const link = (p, l) => Object.assign(p, { login: l.id, user: l.user, pass: l.pas
 for (const p of cfg.profiles) if (p.login) { const l = cfg.logins.find(x => x.id === p.login); if (l) link(p, l); else delete p.login; }
 { // choices that are not in the file yet
   const c = cfg;
-  c.speed = { mode: 'daily', at: '', every: 6, slower: 30, delay: 30, source: speedSites.MAIN, ...c.speed };
+  c.speed = { mode: 'daily', at: '', every: 6, slower: 30, delay: 30, source: speedSites.MAIN, ookla: false, ...c.speed };
   c.failback = { mode: 'stable', after: 30, every: 5, at: '', wait: 2, to: 'any', manual: false, ...c.failback };
   c.stats = { names: true, keepNames: 7, keep: 365, ...c.stats };
   c.updates = { ...updating.START, ...c.updates };
@@ -239,7 +240,7 @@ let asking = []; // DNS servers that may be asked for VPN servers' names, only w
 // Everything it needs is known here, so it can run at any moment, also while a VPN is connecting or a leak test runs.
 const applyFirewall = () => inTurn(async () => {
   await collect(); fold(); rulesNow = ''; const open = accessKey();
-  await run('nft', ['-f', '-'], L.firewall({ lan: LAN, ip: info.ip, nets: info.nets, endpoints: [...(live ? live.endpoints : []), ...(probe ? probe.endpoints : []), ...(spare ? spare.endpoints : []), ...[...closing].flatMap(t => t.endpoints), ...lanes.endpoints()], lanes: lanes.rules(), probe: !!probe, spare: !!spare, vpnDns: live ? live.dns : '',
+  await run('nft', ['-f', '-'], L.firewall({ lan: LAN, ip: info.ip, nets: info.nets, endpoints: [...(live ? live.endpoints : []), ...(probe ? probe.endpoints : []), ...(spare ? spare.endpoints : []), ...[...closing].flatMap(t => t.endpoints), ...lanes.endpoints()], lanes: lanes.rules(), probe: !!probe, spare: !!spare, ookla, vpnDns: live ? live.dns : '',
     socksPort: cfg.socks.enabled ? cfg.socks.port : 0, httpPort: cfg.http.enabled ? cfg.http.port : 0, clients: identities(), iso: isoFirewall(), forwards: portList(), webOut: cfg.webOut && (!cfg.webOut.ip || inLan(cfg.webOut.ip)) ? cfg.webOut : null, alertTo: [...new Set(cfg.alerts.map(alertHome).filter(ip => ip && inLan(ip)))], askRouter: askable(), test: testing, bootstrapDns: asking }));
   accessNow = open;
 });
@@ -568,14 +569,27 @@ class Untestable extends Error {}
 async function measure(p, sources) { // returns what the first provider that works measured, and which ones failed before it
   const on = st.current, ok = undisturbed(on); ok();
   const res = viaVpn(), lookup = async h => { const ip = net.isIPv4(h) ? h : (await res.resolve4(h).catch(() => [])).find(L.isPublic); ok(); if (!ip) throw new Error('Could not look up the speed test site'); return ip; };
-  const run1 = async dev => {
-    const failed = []; for (const source of sources) try { return { ...await sys.speed(dev, source, lookup), source, failed }; } catch (e) { if (e instanceof Stopped) throw e; ok(); failed.push({ source, error: e.message }); }
+  const run1 = async (dev, { dns }) => {
+    const failed = []; for (const source of sources) try { const test = () => sys.speed(dev, source, lookup); return { ...await (source.kind === 'ookla' ? onlyThrough(dev, dns, test) : test()), source, failed }; } catch (e) { if (e instanceof Stopped) throw e; ok(); failed.push({ source, error: e.message }); }
     throw Object.assign(new Error(failed.at(-1).error), { failed });
   };
   if (p.id === on) { // clients share this tunnel, so count what they moved too: a busy VPN is not a slow one
-    const r = await run1('vpn0'); ok(); return { ...r, bps: Math.max(r.bps, r.all) };
+    const r = await run1('vpn0', live); ok(); return { ...r, bps: Math.max(r.bps, r.all) };
   }
   const shared = lanes.tunnels.has(p.id), r = await beside(p, run1); return shared ? { ...r, bps: Math.max(r.bps, r.all) } : r;
+}
+// Ookla's tool can't be told reliably which way to go. So its user gets a way of its own, into the tunnel under test, and the firewall closes all others.
+let ookla = null; // { dev, dns } while it may run
+async function onlyThrough(dev, dns, fn) {
+  if (!cfg.speed.ookla) throw new Error('Accept Ookla\'s terms first. Open Ookla Speedtest under Speed test providers');
+  const me = { dev, dns }, uid = sys.uid('vpngw-speed'), rule = ['rule', 'del', 'pref', '5093'];
+  try {
+    await lock(async () => {
+      if (!sys.iface(dev)) throw new Stopped('Interrupted'); ookla = me; await quiet('ip', rule); await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', '5163']);
+      await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5163']); await applyFirewall();
+    });
+    return await fn();
+  } finally { await lock(async () => { if (ookla !== me) return; ookla = null; await applyFirewall(); await quiet('ip', rule); await quiet('ip', ['route', 'flush', 'table', '5163']); }); }
 }
 const sameServer = (endpoints, tunnel) => endpoints.some(e => tunnel.endpoints.some(x => x.ip === e.ip));
 async function endpointsOf(c, ok) { // looked up through the VPN in use
@@ -1228,7 +1242,7 @@ function checkSettings(b, sources = allSources(), groups = cfg.groups) {
   const whole = (field, v, lo, hi, what) => { if (v === '' || !Number.isInteger(Number(v)) || v < lo || v > hi) throw bad(field, `${what} must be a whole number from ${lo} to ${hi}`); return Number(v); };
   const one = (field, v, list) => { if (!list.includes(v)) throw bad(field, 'Choose one of the options'); return v; }, time = (field, v) => { if (v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw bad(field, 'Enter a time such as 04:30'); return v || ''; };
   const sp = { ...cfg.speed, ...b.speed }, fb = { ...cfg.failback, ...b.failback }, keepIt = { ...cfg.stats, ...b.stats }, up = { ...cfg.updates, ...b.updates };
-  const speed = { mode: one('mode', sp.mode, ['off', 'daily', 'hours']), at: time('at', sp.at), every: whole('every', sp.every, 1, 168, 'Hours between speed tests'), slower: whole('slower', sp.slower, 10, 90, 'The speed difference'), delay: whole('delay', sp.delay, 0, 1440, 'The delay'), source: one('source', sp.source, sources.map(x => x.id)) };
+  const speed = { mode: one('mode', sp.mode, ['off', 'daily', 'hours']), at: time('at', sp.at), every: whole('every', sp.every, 1, 168, 'Hours between speed tests'), slower: whole('slower', sp.slower, 10, 90, 'The speed difference'), delay: whole('delay', sp.delay, 0, 1440, 'The delay'), source: one('source', sp.source, sources.map(x => x.id)), ookla: sp.ookla === true };
   const failback = { mode: one('mode', fb.mode, ['off', 'stable', 'daily']), after: whole('after', fb.after, 0, 1440, 'The minutes it must work'), every: whole('every', fb.every, 1, 240, 'Minutes between tries'), at: time('at', fb.at), wait: whole('wait', fb.wait, 0, 24, 'Hours to wait for a quiet moment'), to: one('to', fb.to, ['any', 'first']), manual: !!fb.manual };
   const keeping = { names: !!keepIt.names, keepNames: whole('keepNames', keepIt.keepNames, 1, 400, 'Days to keep hostnames'), keep: whole('keep', keepIt.keep, 7, 1825, 'Days to keep statistics') };
   const pg = { ...cfg.ping, ...b.ping }, ping = { every: whole('pingEvery', pg.every, 0, 1440, 'Minutes between pings'), others: whole('pingOthers', pg.others, 0, 168, 'Hours between pings of the other VPNs') };
@@ -1344,6 +1358,7 @@ const api = {
     const up = tunnelsUp().some(t => t.id === p.id);
     try { return await through(p, async t => { const server = q.server || t.dns, r = await sys.probe(t.dev, { dns: { server, name: q.name, type: q.type } }); return { ...r, vpn: p.name, name: q.name, type: q.type, server }; }); } catch (e) { throw e instanceof Stopped ? new Error('The VPN in use changed meanwhile. Try again') : e; } finally { if (!up) reaching = ''; }
   },
+  async ooklaInfo() { return { version: (await sys.ookla({ cmd: 'version' }).catch(() => ({}))).version || '', docker: !!process.env.VPNGW_DOCKER, apt: fs.existsSync('/usr/bin/apt-get') }; },
   async saveSource(b) {
     const n = speedSites.clean(b), old = b.id ? sourceById(b.id) : null; if (speedSites.BUILTIN.includes(old)) throw new Error('Built-in providers can\'t be changed');
     if (allSources().some(x => x !== old && x.name.toLowerCase() === n.name.toLowerCase())) throw bad('name', 'Another provider has that name');
@@ -1538,7 +1553,7 @@ const api = {
   },
   async system() { // tools, container and services, with what to do about each problem
     const facts = await sys.facts({ wireguard: [live, ...lanes.tunnels.values()].some(t => t && t.type === 'wireguard') });
-    return { at: Date.now(), checks: checks.judge(facts, { types: [...new Set(cfg.profiles.filter(isOn).map(p => parsed(p).type))], tests: tests.running, names: cfg.stats.names, iperf3: cfg.profiles.filter(isOn).some(p => sourcesOf(p).some(x => x.kind === 'iperf3')) || mainSource().kind === 'iperf3', alerts: cfg.alerts.length > 0 }) };
+    return { at: Date.now(), checks: checks.judge(facts, { types: [...new Set(cfg.profiles.filter(isOn).map(p => parsed(p).type))], tests: tests.running, names: cfg.stats.names, iperf3: cfg.profiles.filter(isOn).some(p => sourcesOf(p).some(x => x.kind === 'iperf3')) || mainSource().kind === 'iperf3', ookla: cfg.profiles.filter(isOn).some(p => sourcesOf(p).some(x => x.kind === 'ookla')), alerts: cfg.alerts.length > 0 }) };
   },
   async webAccess(b) { // where the web service may connect for OIDC sign-in
     if (!b.on) cfg.webOut = null;

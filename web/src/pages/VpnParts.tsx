@@ -45,7 +45,7 @@ export function DropFiles({ many, onFiles, children }: { many: boolean; onFiles:
 }
 
 /** The speed test providers that a VPN can be linked to. */
-export const providerChoices = (s: Status): Choice[] => s.speed.sources.map((x) => ({ value: x.id, label: x.name, fixed: x.builtIn }));
+export const providerChoices = (s: Status): Choice[] => s.speed.sources.map((x) => ({ value: x.id, label: x.name, fixed: x.builtIn && x.kind !== 'ookla' }));
 
 /** The saved login a VPN uses, or its own. */
 export function LoginPick({ own, value, error, onChange }: { /** Whether a VPN can have a login that isn't saved. */ own?: boolean; value: string; error?: string; onChange: (login: string) => void }) {

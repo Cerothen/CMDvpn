@@ -294,7 +294,7 @@ test('Ping and DNS lookups: through the chosen tunnel, in use, spare or beside, 
 });
 test('Speed test providers: checked, and only sent to public addresses', () => {
   const S = require('../app/speed'), no = (b, field) => A.throws(() => S.clean({ name: 'x', ...b }), e => e.field === field, JSON.stringify(b));
-  for (const x of S.BUILTIN) { const { id, whole, ...rest } = x; A.deepEqual(S.clean(rest), rest); }
+  for (const x of S.BUILTIN) { if (x.kind === 'ookla') { no(x, 'kind'); continue; } const { id, whole, ...rest } = x; A.deepEqual(S.clean(rest), rest); }
   for (const url of ['ftp://files.example.net/a', 'file:///etc/passwd', 'files.example.net/a', 'http://192.168.1.5/a', 'http://127.1/a', 'http://[::1]/a', 'http://localhost/a', 'https://me:secret@files.example.net/a', '']) no({ kind: 'download', url }, 'url');
   for (const host of ['', '-R', 'a b.com', '10.0.0.1', 'nas', 'x.com;id']) no({ kind: 'iperf3', host }, 'host');
   no({ kind: 'iperf3', host: 'files.example.net', port: 0 }, 'port'); no({ kind: 'iperf3', host: 'files.example.net', port: 5201, portTo: 5200 }, 'portTo'); no({ kind: 'iperf3', host: 'files.example.net', secs: 31 }, 'secs'); no({ kind: 'download', url: 'https://files.example.net/a', size: 5000 }, 'size'); no({ kind: 'ping' }, 'kind');
@@ -335,6 +335,16 @@ test('Speed test providers of each VPN: in order, until one works, and compared 
   const file = JSON.parse((await c.call('export', { password: 'demo-password' })).text); await c.call('removeSource', { id: moved }); A.equal((await of())[0], H);
   const bad = JSON.parse(JSON.stringify(file)); bad.gateway.speedSources = []; A.equal((await c.call('import', { data: bad })).code, 400); A.equal((await c.call('import', { data: file })).code, 200); await c.on(); A.equal((await of())[0], `${moved},${H}`); noLeaks(d);
 });
+test('Speed tests with Ookla Speedtest: after its terms were accepted, and only in the tunnel under test', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', { ...SET, order: 'best' }); await add(c, 'nl', 'ch'); let s = await c.on(); const [nl, ch] = s.profiles.map(p => p.id);
+  const run = async (b, n) => { const had = JSON.parse((await c.call('history')).text).speeds.length; await c.call('speedNow', b); for (let i = 0; i < 200; i++) { const l = JSON.parse((await c.call('history')).text).speeds; if (l.length >= had + n) { await c.until(x => !x.speed.running, 'speed test'); return l.slice(0, n); } await wait(20); } throw new Error('no result'); }, calls = () => fs.readFileSync(path.join(d, 'calls'), 'utf8');
+  A.match((await run({ id: ch, source: 'ookla' }, 1))[0].error, /Accept Ookla's terms/); A.ok(!calls().includes('Ookla')); const ooklaRow = async () => JSON.parse((await c.call('system')).text).checks.find(x => x.name === 'speedtest'); A.equal(await ooklaRow(), undefined, 'nobody has to want it');
+  await c.call('settings', { ...SET, order: 'best', speed: { ...SET.speed, ookla: true } }); A.equal((await c.call('settings', { ...SET, order: 'best' })).code, 200); A.equal((await c.call('status')).settings.speed.ookla, true, 'other settings leave it alone');
+  await c.call('editProfiles', { ids: [nl, ch], providers: { how: 'set', ids: ['ookla', 'cloudflare'] } }); A.equal((await ooklaRow()).status, 'bad'); let l = await run({ id: ch }, 2); A.deepEqual(l.map(x => [x.source, x.mbps || 0]), [['cloudflare', 94], ['ookla', 0]], 'not installed, so the next one is tried'); A.match(l[1].error, /not installed/);
+  flag('ookla'); A.equal((await c.call('ooklaInfo')).version, 'Speedtest by Ookla 1.2.0.84'); A.equal((await ooklaRow()).status, 'ok'); fs.writeFileSync(path.join(d, 'calls'), '');
+  l = await run({ id: ch }, 1); A.deepEqual([l[0].source, l[0].mbps], ['ookla', 94]); await run({ id: nl }, 1); await wait(60); A.deepEqual(calls().match(/Ookla Speedtest, which can use .*/g).map(x => x.split(' ').at(-1)), ['vpn1', 'vpn0']);
+  A.match(calls(), /ip route replace default dev vpn1 table 5163\nip rule add pref 5093 uidrange 990-990 lookup 5163/); A.match(calls(), /meta skuid "vpngw-speed" udp dport 53 dnat ip to /); A.match(calls().split('table inet vpngw {').at(-1), /^ {2}meta skuid "vpngw-speed" drop$/m, 'closed again'); A.equal(calls().split('rule add pref 5093').length, 3); noLeaks(d);
+});
 test('Speed tests of one VPN, with another provider, and results that only count for the main one', async t => {
   const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', { ...SET, order: 'best' }); await add(c, 'nl', 'ch', 'us'); let s = await c.on(); const [nl, ch, us] = s.profiles.map(p => p.id);
   const speeds = async () => JSON.parse((await c.call('history')).text).speeds, run = async (b, n) => { const had = (await speeds()).length; A.equal((await c.call('speedNow', b)).code, 200); await c.until(x => !x.speed.running, 'speed test'); const l = await speeds(); A.equal(l.length, had + n); return l.slice(0, n); };
@@ -356,7 +366,7 @@ test('Speed tests of one VPN, with another provider, and results that only count
   const file = JSON.parse((await c.call('export', { password: 'demo-password' })).text); A.equal(file.gateway.speedSources.length, 2);
   for (const id of [moved.id, home.id]) A.equal((await c.call('removeSource', { id })).code, 200); s = await c.call('status'); A.equal(s.settings.speed.source, 'cloudflare'); A.equal((await c.call('removeSource', { id: 'cloudflare' })).code, 400); A.equal((await c.call('saveSource', { id: 'cloudflare', name: 'x', kind: 'download', url: 'https://files.example.net/a' })).code, 400);
   const bad = JSON.parse(JSON.stringify(file)); bad.gateway.speedSources[0].host = '10.0.0.1'; A.equal((await c.call('import', { data: bad })).code, 400);
-  A.equal((await c.call('import', { data: file })).code, 200); s = await c.on(); A.equal(s.settings.speed.source, moved.id); A.equal(s.speed.sources.length, 7);
+  A.equal((await c.call('import', { data: file })).code, 200); s = await c.on(); A.equal(s.settings.speed.source, moved.id); A.equal(s.speed.sources.length, 8);
   delete file.gateway.speedSources; delete file.gateway.speed.source; A.equal((await c.call('import', { data: file })).code, 200, 'a file from before there were providers'); s = await c.on(); A.equal(s.settings.speed.source, 'cloudflare'); noLeaks(d);
 });
 test('Scheduled leak checks, history, health address and data totals', async t => {

@@ -1,7 +1,7 @@
 'use strict';
 // Where speed tests download from. No side effects: real.js runs the tests.
 // kind download: a file over HTTP(S), of which up to "size" MB are fetched. kind iperf3: a server that sends for "secs" seconds, on "port" or
-// any port up to "portTo", because one port only serves one visitor at a time.
+// any port up to "portTo", because one port only serves one visitor at a time. kind ookla: Ookla's own tool, which finds the nearest server itself. Only as a built-in one.
 const net = require('net'), L = require('./lib');
 const MAIN = 'cloudflare';
 // whole: the address itself says how much to send, so no part of a file is asked for.
@@ -11,6 +11,7 @@ const BUILTIN = [
   { id: 'hetzner-de', name: 'Hetzner, Germany', kind: 'download', url: 'https://fsn1-speed.hetzner.com/100MB.bin', size: 50 },
   { id: 'leaseweb-ca', name: 'Leaseweb, Montreal', kind: 'iperf3', host: 'speedtest.mtl2.ca.leaseweb.net', port: 5201, portTo: 5210, secs: 5 },
   { id: 'leaseweb-nl', name: 'Leaseweb, Amsterdam', kind: 'iperf3', host: 'speedtest.ams1.nl.leaseweb.net', port: 5201, portTo: 5210, secs: 5 },
+  { id: 'ookla', name: 'Ookla Speedtest', kind: 'ookla' }, // not part of CMDvpn: see ookla.py
 ];
 const bad = (field, m) => Object.assign(new Error(m), { field });
 // The test runs inside a VPN, where a server at home can't be reached.

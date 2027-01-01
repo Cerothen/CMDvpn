@@ -87,3 +87,10 @@ test('the connect window shows commands for a Proxmox container once its number 
   await p.getByRole('tab', { name: 'Proxmox container' }).click(); const code = p.locator('pre'); await expect(code).toHaveCount(0);
   await p.getByLabel('Container number').fill('105'); await expect(code.first()).toContainText('pct set 105'); await expect(code.first()).toContainText('ip=192.168.70.51/24,gw=192.168.70.60');
 });
+
+test('Ookla Speedtest asks for its terms, and can be linked to a VPN', async ({ page: p }) => {
+  await go(p, '/checks/providers'); await main(p).getByText('Ookla Speedtest', { exact: true }).first().click();
+  await expect(top(p)).toContainText('Not installed'); await expect(top(p)).toContainText('apt-get install speedtest'); await expect(top(p).getByRole('link', { name: 'License' })).toHaveAttribute('href', 'https://www.speedtest.net/about/eula');
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/ookla-${test.info().project.name}.png` });
+  await expect(top(p).getByRole('button', { name: 'Save' })).toBeDisabled(); await top(p).getByRole('checkbox', { name: /I have read/ }).check(); await expect(top(p).getByRole('button', { name: 'Save' })).toBeEnabled();
+});

@@ -5,7 +5,7 @@ Look here before writing one, and open a source file only to change it. A test f
 
 | Need | Use |
 | --- | --- |
-| List page of a kind, with New, open, delete, *Used by* | `ItemList` `<ItemList kind="login" text rows columns={[…]} uses={(x) => usesOf(s, 'login', x.id)} onRemove />`; `uses` left out if nothing links to it |
+| List page of a kind, with New, open, delete, *Used by* | `ItemList` `<ItemList kind="login" text rows columns={[…]} uses={(x) => usesOf(s, 'login', x.id)} onRemove />`; `uses` left out if nothing links to it, `builtIn` for rows that can't be deleted, `canOpen` if some of those have a window |
 | Any other table | `DataTable` `<DataTable rows id name columns onOpen actions onBulkDelete />`. A column: `key, title, value, render?, filter?: 'text' \| 'select', card?: 'title' \| 'badge' \| 'line'` |
 | Form state, checks and saving | `useForm` `const f = useForm(start, rules)`; `f.d`, `f.set({…})`, `f.text('name')`, `f.save(send)`. `useUnsaved` asks before leaving a page with changes |
 | Do something at the gateway and say how it went | `act` `await act(() => api('…'), t('common.deleted'))`; `saved` and `failed` only say it |

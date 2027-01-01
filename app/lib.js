@@ -161,7 +161,7 @@ function isoRules({ places, on, pool, forwards = [] }, { L, N, home, ways, D, vp
 // The "guard" chain is a second, independent block that also counts anything it catches.
 // The network port to the home network. Always eth0 in Proxmox and Docker. On a machine of its own, cmdvpn-setup finds it out.
 const LAN = /^[A-Za-z0-9_.-]{1,15}$/.test(process.env.VPNGW_LAN || '') ? process.env.VPNGW_LAN : 'eth0';
-function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, httpPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false, lanes = [], iso = null }) {
+function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, httpPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false, ookla = null, lanes = [], iso = null }) {
   // While rules are being replaced, Linux can look something up in a { } set that isn't filled yet. So a single value goes without one.
   const braces = a => `{ ${a.join(', ')} }`, set = a => a.length === 1 ? a[0] : braces(a), L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
@@ -214,6 +214,8 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
       `  iifname ${I} oifname "${d}" ${m} ip saddr ${C} ct status dnat update @up { ip saddr . ether saddr counter } accept`,
       `  iifname ${I} oifname "${d}" ${m} ip saddr ${C} ip daddr != ${N} update @up { ip saddr . ether saddr counter } accept`]), ' }',
     ' chain output {', '  type filter hook output priority filter; policy drop;',
+    // Ookla's Speedtest tool isn't ours, so it can't be trusted to keep to one tunnel. It gets nowhere at all, except into the tunnel under test.
+    ookla ? `  oifname != "${ookla.dev}" meta skuid "vpngw-speed" drop` : '  meta skuid "vpngw-speed" drop',
     '  oifname "lo" meta skuid "vpngw-socks" ct direction original drop', '  oifname "lo" accept',
     '  meta nfproto ipv6 drop',
     // The web service may only open connections to the OIDC provider, if there is one.
@@ -233,6 +235,7 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     ...(probe ? ['  oifname "vpn1" meta skuid "vpngw-net" accept'] : []),
     // vpn2 is the hot spare. It is just as closed until it is renamed to vpn0, which is when it takes over.
     ...(spare ? ['  oifname "vpn2" meta skuid "vpngw-net" accept'] : []),
+    ...(ookla ? [`  oifname "${ookla.dev}" meta skuid "vpngw-speed" accept`] : []),
     // Answers go to the home network only there, and to the test client only over its own link.
     `  oifname ${L} ip daddr ${N} ct direction reply accept`, ...(test ? [`  oifname "${TEST.dev}" ip daddr ${TEST.net} ct direction reply accept`] : []),
     `  oifname ${L} udp sport 68 udp dport 67 meta skuid 0 accept`, ...Z.output,
@@ -248,7 +251,9 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     ' chain prerouting {', '  type nat hook prerouting priority dstnat; policy accept;', ...Z.nat,
     ...[[mine, vpnDns], ...lanes.map(t => [marked(t.k), t.dns])].flatMap(([m, dns]) => dns ? ['udp', 'tcp'].map(p => `  iifname ${I} ${m} ip saddr ${C} ip daddr ${N} ${p} dport 53 dnat ip to ${dns}`) : []),
     ...forwards.map(f => `  iifname "${f.dev || 'vpn0'}" ${f.proto} dport ${f.port} dnat ip to ${f.ip}:${f.toPort}`), ' }',
-    ' chain postrouting {', '  type nat hook postrouting priority srcnat; policy accept;', `  oifname ${D} masquerade`, ' }', '}', ''].join('\n');
+    // The names it looks up go to the DNS server of that tunnel, whichever one the gateway itself uses.
+    ...(ookla ? [' chain speed_dns {', '  type nat hook output priority -100; policy accept;', ...['udp', 'tcp'].map(p => `  meta skuid "vpngw-speed" ${p} dport 53 dnat ip to ${ookla.dns}`), ' }'] : []),
+    ' chain postrouting {', '  type nat hook postrouting priority srcnat; policy accept;', `  oifname ${D} masquerade`, ...(ookla ? [`  oifname "${ookla.dev}" meta skuid "vpngw-speed" masquerade`] : []), ' }', '}', ''].join('\n');
 }
 
 // Decides whether what the simulated client saw is a leak. Kept here, without side effects, so it can be tested.

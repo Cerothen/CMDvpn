@@ -19,6 +19,24 @@ The **main** provider tests every VPN that isn't linked to others. After you cho
 
 The test always runs inside the VPN, so a server at home can't be used. iperf3 measures the download, from the server to you. If you change a provider's address or amount, its earlier results stop counting.
 
+## Ookla Speedtest
+
+You can also test with the official Speedtest tool from Ookla, the one behind speedtest.net. Link it to VPNs like any other provider. It finds the nearest server itself.
+
+Ookla doesn't allow others to pass its tool on, so it isn't part of the gateway. To set it up:
+
+1. Open **Ookla Speedtest** in the list of providers. It shows how to install the tool on your gateway.
+2. Install it, then choose **Look again**.
+3. Read Ookla's terms, tick the box to accept them, and save.
+
+> **Warning:** Ookla's [license](https://www.speedtest.net/about/eula) allows personal, non-commercial use on a personal computer of your own. It doesn't allow use on a router, a modem or another device that isn't a personal computer. Your gateway may count as one. Decide for yourself whether you may use it.
+
+- **Data:** it always tests the upload too and uses as much data as the VPN can carry. On a fast VPN that can be more than 1 GB for each test.
+- **Privacy:** Ookla receives the results and the public IP of the VPN, not your home address.
+- **No way around the VPN:** the tool runs as its own user. The firewall only lets that user into the tunnel under test, and only during the test. The names it looks up go to the DNS server of that VPN.
+
+If the tool isn't installed or the terms aren't accepted, the test says so and the next provider of the VPN is tried.
+
 ## Providers for a VPN
 
 A provider may be far from a VPN, or refuse it. Link one or more **Speed test providers** in the window of the VPN and put them in order. Each test tries them from top to bottom until one works. To change many VPNs at once, see [Edit several VPNs](vpns.md#edit-several-vpns).

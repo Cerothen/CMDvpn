@@ -490,7 +490,25 @@
     "upToMb": "Fino a {{size}} MB",
     "eachVpn": "ogni VPN",
     "whatItDownloads": "Che cosa scarica",
-    "theseVpnsLoseTheLink": "Queste VPN perdono il collegamento: {{names}}."
+    "theseVpnsLoseTheLink": "Queste VPN perdono il collegamento: {{names}}.",
+    "ooklaLoads": "Scarica e carica alla massima velocità tramite {{through}}, senza interrompere i client. Con una VPN veloce può superare 1 GB.",
+    "ooklaNearest": "Il server Ookla più vicino",
+    "ooklaEach": "Dipende dalla velocità",
+    "ooklaOpenIt": "Aprilo per configurarlo",
+    "ooklaAbout": "Esegue il test con Speedtest, lo strumento di Ookla, che trova da solo il server più vicino. Lo strumento non fa parte del gateway, perché Ookla non permette ad altri di distribuirlo. Lo installi tu.",
+    "ooklaTool": "Lo strumento di Ookla",
+    "installed": "Installato",
+    "notInstalled": "Non installato",
+    "ooklaApt": "Esegui questo sul gateway come root. Aggiunge al sistema la fonte di pacchetti di Ookla.",
+    "ooklaNoPackage": "Se non c'è un pacchetto per il tuo sistema, <a>scarica lo strumento da Ookla</a> e mettilo sul gateway come /usr/local/bin/speedtest.",
+    "ooklaDocker": "<a>Scarica lo strumento per Linux da Ookla</a> e metti il file speedtest accanto a compose.yaml. Aggiungi lì questa riga sotto volumes, poi esegui docker compose up -d.",
+    "ooklaOther": "<a>Scarica lo strumento per Linux da Ookla</a> e mettilo sul gateway come /usr/local/bin/speedtest.",
+    "lookAgain": "Controlla di nuovo",
+    "ooklaData": "Prova sempre anche il caricamento e usa tutti i dati che la VPN riesce a trasportare in quel tempo. Con una VPN veloce possono essere più di 1 GB per ogni test. Contano nei limiti di dati. Ookla riceve i risultati e l'IP pubblico della VPN.",
+    "ooklaLicense": "Controlla se puoi usarlo",
+    "ooklaLimits": "La licenza di Ookla permette l'uso personale e non commerciale su un tuo personal computer. Non permette l'uso su un router, un modem o un altro dispositivo che non sia un personal computer. Il tuo gateway potrebbe esserlo. Leggi la licenza e decidi tu.",
+    "ooklaAccept": "Ho letto i termini di Ookla e li accetto",
+    "ooklaLinks": "<a>Licenza</a>, <b>termini di utilizzo</b> e <c>informativa sulla privacy</c>. Il gateway avvia lo strumento solo finché questa casella è selezionata."
   },
   "settings": {
     "mustBeAWholeNumber": "{{what}}: inserisci un numero intero da {{lo}} a {{hi}}.",
@@ -1959,7 +1977,18 @@
     "isoBroken": "La rete isolata di \"{{name}}\" non funziona: {{why}}",
     "isoProxyPort": "Questa porta è inoltrata a un client isolato. Scegline un'altra, o modificala prima in Inoltro porte",
     "isoOnlyIsolated": "Dalla rete di casa i suoi dispositivi si raggiungono direttamente. Scegli un client isolato",
-    "isoOwnPort": "Il gateway usa già questa porta. Scegline un'altra, ad esempio 8443"
+    "isoOwnPort": "Il gateway usa già questa porta. Scegline un'altra, ad esempio 8443",
+    "acceptOoklasTermsFirstOpenOoklaSpeedtestUnderSpeedTestProvid": "Accetta prima i termini di Ookla. Apri Ookla Speedtest in Fornitori dei test di velocità",
+    "ooklaSpeedtestIsNotInstalledOpenItUnderSpeedTestProvidersToS": "Ookla Speedtest non è installato. Aprilo in Fornitori dei test di velocità per vedere come fare",
+    "ooklaSpeedtestFailed": "Ookla Speedtest non è riuscito: {{error}}",
+    "ooklaSpeedtestGaveNoResult": "Ookla Speedtest non ha dato alcun risultato",
+    "ooklaSpeedtestTookTooLong": "Ookla Speedtest ha impiegato troppo tempo",
+    "ooklaSpeedtestCouldNotBeStarted": "Impossibile avviare Ookla Speedtest",
+    "theServiceForOoklaSpeedtestIsNotRunningSeeSystem": "Il servizio per Ookla Speedtest non è in funzione. Vedi Sistema",
+    "ooklaSpeedtestRunner": "Avvio di Ookla Speedtest",
+    "speedTestsWithOoklaSpeedtest": "Test di velocità con Ookla Speedtest",
+    "neededForSpeedTestsWithOoklaSpeedtestOpenItUnderSpeedTestPro": "Serve per: test di velocità con Ookla Speedtest. Aprilo in Fornitori dei test di velocità per vedere come installarlo",
+    "userIsMissing": "Manca l'utente {{name}}"
   },
   "kind": {
     "vpn": {

@@ -226,6 +226,22 @@ const scenarios = {
     await must('speedNow', { id: ids[1], source: gone }); await settled('the failed test', x => !x.speed.running, 60); check('Speed: a server that is not there is an error, not a result', /did not answer/.test((await last()).error), await last());
     await must('editProfiles', { ids: [ids[1]], providers: { how: 'set', ids: [gone, file] } }); await must('speedNow', { id: ids[1] }); await settled('the test with two providers', x => !x.speed.running, 60);
     { const [r, was] = (await must('history')).speeds; check('Speed: the next provider of a VPN is tried when one fails', r.mbps > 0 && r.source === file && /did not answer/.test(was.error) && was.source === gone, [r, was]); await fromVpn('a file from the second provider', 2); }
+    // A stand-in for Ookla's tool, which may not be passed on. It also tries every way out that it can think of, and notes what it reached.
+    await inside('cat > /usr/local/bin/speedtest && chmod 755 /usr/local/bin/speedtest', `#!/bin/bash
+[ "$1" = --version ] && { echo 'Speedtest by Ookla 1.2.0 (stand-in)'; exit; }
+[[ "$*" == *--accept-license* ]] || exit 1
+out() { curl -s -o /dev/null -m 2 "$@" http://192.0.2.50/escape && echo "OUT $*"; }
+{ for d in eth0 vpn0 vpn1; do [ -d /sys/class/net/$d ] && { echo "TRIED $d"; out --interface $d; }; done; for r in 192.168.50.1 192.0.2.53; do node -e 'const r = new (require("dns").promises.Resolver)({ timeout: 1000, tries: 1 }); r.setServers([process.argv[1]]); r.resolve4("ookla-" + process.argv[2] + ".test").catch(() => {})' $r "$(basename $r | tr . -)"; done; } > $HOME/tried 2>&1
+n=$(curl -sL -o /dev/null -m 15 -r 0-20000000 -w '%{size_download}' http://files.test/200MB.bin)
+echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"bytes":'$n'}}'`);
+    await must('speedNow', { id: ids[1], source: 'ookla' }); await settled('Ookla without its terms', x => !x.speed.running, 60); check('Ookla: not started before its terms are accepted', /terms first/.test((await last()).error), await last());
+    { const s = (await must('status')).settings; await must('settings', { ...s, speed: { ...s.speed, ookla: true } }); } const names = () => lines(`${T}/net.log`).filter(x => x.kind === 'dns' && /^ookla-/.test(x.name));
+    const open = async () => (await inside(`runuser -u vpngw-speed -- curl -s -o /dev/null -m 2 http://192.0.2.50/escape && echo OUT; for d in eth0 vpn0; do runuser -u vpngw-speed -- curl -s -o /dev/null -m 2 --interface $d http://192.0.2.50/escape && echo OUT $d; done; true`)).trim();
+    for (const [i, what, dev] of [[0, 'Ookla, in use', 'vpn0'], [1, 'Ookla, beside', 'vpn1']]) {
+      const was = names().length; await run(what, { id: ids[i], source: 'ookla' }, i + 1); const tried = await inside('cat /run/vpngw-speed/tried'), asked = names().slice(was);
+      check(`Speed: ${what}: no way out but the tunnel under test`, /TRIED eth0/.test(tried) && tried.includes(`TRIED ${dev}`) && tried.split('\n').filter(l => l.startsWith('OUT')).every(l => l.includes(dev)), tried);
+      check(`Speed: ${what}: its DNS lookups arrive from that VPN`, asked.length > 0 && asked.every(x => x.src === EXIT(i + 1)), asked); const o = await open(); check(`Speed: ${what}: nowhere to go afterwards`, o === '', o);
+    }
     check('Speed: clients stayed on the first VPN', (await must('status')).publicIp === EXIT(1)); await working('After the tests', 1);
     await must('mainSource', { id: iperf }); check('System: iperf3 is there', (await must('system')).checks.find(x => x.name === 'iperf3').status === 'ok'); check('No iperf3 server runs on the gateway', !(await inside('ps -eo args')).split('\n').some(l => /^\S*iperf3 .*-s/.test(l)));
     for (const id of ids) { await must('speedNow', { id, source: iperf }); await sleep(id === ids[0] ? 1000 : 4000); await power(1, false); await settled('failover during iperf3', x => x.state === 'connected' && x.publicIp === EXIT(2) && !x.speed.running, 90); await power(1, true); await must('use', { id: ids[0] }); await on(1); }

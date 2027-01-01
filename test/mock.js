@@ -40,7 +40,9 @@ const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', 
 const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;
 const at = dev => tun[dev];
 exports.viaIp = async dev => { await pause(); return may(dev) && !flag('dead-' + at(dev)) ? EXIT[at(dev)] : ''; };
-exports.speed = async (dev, site, lookup) => { const e = at(dev); await lookup(site.host || new URL(site.url).hostname); fs.appendFileSync(path.join(D, 'calls'), `speed ${dev} ${site.name}\n`); await pause(); if (!may(dev) || flag('dead-' + e) || flag(`refuse-${e}-${site.name}`)) throw new Error('The speed test download failed'); const bps = flag('slow-' + e) ? 9e6 : site.kind === 'iperf3' ? 188e6 : 94e6; return { bps, all: bps, ms: 18 }; };
+exports.uid = () => 990; exports.ookla = async () => ({ version: flag('ookla') ? 'Speedtest by Ookla 1.2.0.84' : '' });
+const ways = () => ['eth0', 'lo', 'vpn0', 'vpn1', 'vpn2', 'vpn10', 'vpn11'].filter(oif => nft.send(rules, { oif, uid: 'vpngw-speed', s: '10.2.0.2', d: '192.0.2.60', proto: 'tcp', dport: 8080 }) === oif).join();
+exports.speed = async (dev, site, lookup) => { const e = at(dev); if (site.kind === 'ookla') { await pause(); fs.appendFileSync(path.join(D, 'calls'), `speed ${dev} ${site.name}, which can use ${ways()}\n`); if (!flag('ookla')) throw new Error('Ookla Speedtest is not installed. Open it under Speed test providers to see how'); return { bps: 94e6, all: 94e6, ms: 18 }; } await lookup(site.host || new URL(site.url).hostname); fs.appendFileSync(path.join(D, 'calls'), `speed ${dev} ${site.name}\n`); await pause(); if (!may(dev) || flag('dead-' + e) || flag(`refuse-${e}-${site.name}`)) throw new Error('The speed test download failed'); const bps = flag('slow-' + e) ? 9e6 : site.kind === 'iperf3' ? 188e6 : 94e6; return { bps, all: bps, ms: 18 }; };
 // The VPN servers' own addresses answer in 20 ms and the internet in 30, except for a VPN with "noping-" (only the internet does) or "slow-" (ten times as long, and one in five is lost).
 exports.probe = async (dev, { ping, dns }) => {
   const e = at(dev); fs.appendFileSync(path.join(D, 'calls'), `probe ${dev} ${ping || Object.values(dns).join(' ')}\n`); await pause();
@@ -62,7 +64,7 @@ function audit(after) {
   for (const [d, proto, dport] of to) for (const oif of ['eth0', 'vpn1', 'vpn2', 'vpnx']) for (const state of ['new', 'established']) {
     for (const w of who) if (['eth0', 'vpn1', 'vpn2', 'vpnx'].includes(nft.send(rules, { iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif, d, proto, dport, state, ...w }))) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} to ${d}:${dport} by ${oif} after ${after}\n`);
     if (d.startsWith('192.168.')) continue;
-    for (const uid of ['vpngw-socks', 'vpngw-web', 'vpngw-test', 'vpngw-alert', 0]) if (!(dport === 51820 && oif === 'eth0') && nft.send(rules, { oif, uid, s: '192.168.70.60', d, proto, dport, state }) === oif) fs.appendFileSync(path.join(D, 'LEAKS'), `${uid} to ${d}:${dport} by ${oif} after ${after}\n`);
+    for (const uid of ['vpngw-socks', 'vpngw-web', 'vpngw-test', 'vpngw-alert', ...(oif === 'eth0' ? ['vpngw-speed'] : []), 0]) if (!(dport === 51820 && oif === 'eth0') && nft.send(rules, { oif, uid, s: '192.168.70.60', d, proto, dport, state }) === oif) fs.appendFileSync(path.join(D, 'LEAKS'), `${uid} to ${d}:${dport} by ${oif} after ${after}\n`);
   }
   fs.appendFileSync(path.join(D, 'audits'), '.');
 }
@@ -134,6 +136,6 @@ exports.tester = async ({ cmd, socks, http }) => {
   return {};
 };
 exports.alert = async job => { fs.appendFileSync(path.join(D, 'sent'), JSON.stringify(job) + '\n'); await pause(); return flag('alert-fail') ? { error: `Failed to send to ${job.url}` } : { ok: true }; };
-exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1', tcpdump: 'tcpdump version 4.99.5', iperf3: flag('no-iperf3') ? '' : 'iperf 3.18', apprise: 'Apprise 2.4.0' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
+exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1', tcpdump: 'tcpdump version 4.99.5', iperf3: flag('no-iperf3') ? '' : 'iperf 3.18', apprise: 'Apprise 2.4.0', speedtest: flag('ookla') ? 'Speedtest by Ookla 1.2.0.84' : '' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
   container: { kind: 'lxc', unprivileged: true }, tun: flag('no-tun') ? 'missing' : 'ok', wireguard: true, tester: 'ok', guard: true, forward: true, ipv6: false, resolv: true,
-  services: { 'vpngw-net': true, 'vpngw-web': true, 'vpngw-socks': true, 'vpngw-ovpn': true, 'vpngw-test': true, 'vpngw-names': true, 'vpngw-alert': true } });
+  services: { 'vpngw-net': true, 'vpngw-web': true, 'vpngw-socks': true, 'vpngw-ovpn': true, 'vpngw-test': true, 'vpngw-names': true, 'vpngw-alert': true, 'vpngw-speed': true } });

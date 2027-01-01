@@ -27,6 +27,8 @@ services:
       - key:/etc/vpngw-key # encrypts the VPN keys and passwords in the settings. They can't be read without it
       # Docker makes /proc/sys read-only. This lets the gateway change its own network settings, and not the host's.
       - /proc/sys/net/ipv4:/run/sysctl
+      # For speed tests with Ookla Speedtest: put its tool, speedtest, beside this file. See the help of the gateway.
+      # - ./speedtest:/usr/local/bin/speedtest:ro
     devices:
       - /dev/net/tun
     # Forwarding must be off when the container starts, so ignore the warning Docker gives about it.

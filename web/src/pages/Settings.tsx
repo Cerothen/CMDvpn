@@ -18,9 +18,9 @@ const HOST = /^(?=.{4,253}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*\.
 const IP = /^(\d{1,3}\.){3}\d{1,3}$/;
 
 /** Each page sends only its own part. The rest is what the gateway has now. */
-export async function saveSettings(part: () => Partial<Settings>) {
+export async function saveSettings(part: (now: Settings) => Partial<Settings>) {
   const now = (await api<Status>('status')).settings;
-  const r = await api<{ reconnecting?: boolean }>('settings', { ...now, ...part() });
+  const r = await api<{ reconnecting?: boolean }>('settings', { ...now, ...part(now) });
   await refresh();
   saved(r.reconnecting ? t('common.savedTheVpnIsReconnecting') : t('common.saved'));
 }

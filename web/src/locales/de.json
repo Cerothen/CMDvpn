@@ -490,7 +490,25 @@
     "upToMb": "Bis zu {{size}} MB",
     "eachVpn": "jedes VPN",
     "whatItDownloads": "Was heruntergeladen wird",
-    "theseVpnsLoseTheLink": "Diese VPNs verlieren die Verknüpfung: {{names}}."
+    "theseVpnsLoseTheLink": "Diese VPNs verlieren die Verknüpfung: {{names}}.",
+    "ooklaLoads": "Lädt mit voller Geschwindigkeit über {{through}} herunter und hoch, ohne Clients zu unterbrechen. Bei einem schnellen VPN kann das mehr als 1 GB sein.",
+    "ooklaNearest": "Der nächste Ookla-Server",
+    "ooklaEach": "Je nach Geschwindigkeit",
+    "ooklaOpenIt": "Zum Einrichten öffnen",
+    "ooklaAbout": "Testet mit Ooklas eigenem Programm Speedtest, das den nächsten Server selbst findet. Das Programm ist nicht Teil des Gateways, weil Ookla die Weitergabe nicht erlaubt. Sie installieren es selbst.",
+    "ooklaTool": "Ooklas Programm",
+    "installed": "Installiert",
+    "notInstalled": "Nicht installiert",
+    "ooklaApt": "Führen Sie das auf dem Gateway als root aus. Es fügt dem System Ooklas Paketquelle hinzu.",
+    "ooklaNoPackage": "Gibt es für Ihr System kein Paket, <a>laden Sie das Programm bei Ookla herunter</a> und legen Sie es auf dem Gateway als /usr/local/bin/speedtest ab.",
+    "ooklaDocker": "<a>Laden Sie das Programm für Linux bei Ookla herunter</a> und legen Sie die Datei speedtest neben compose.yaml. Fügen Sie dort unter volumes diese Zeile hinzu und führen Sie dann docker compose up -d aus.",
+    "ooklaOther": "<a>Laden Sie das Programm für Linux bei Ookla herunter</a> und legen Sie es auf dem Gateway als /usr/local/bin/speedtest ab.",
+    "lookAgain": "Erneut suchen",
+    "ooklaData": "Es testet immer auch das Hochladen und verbraucht so viele Daten, wie das VPN in dieser Zeit übertragen kann. Bei einem schnellen VPN kann das mehr als 1 GB pro Test sein. Das zählt zu den Datenlimits. Ookla erhält die Ergebnisse und die öffentliche IP des VPNs.",
+    "ooklaLicense": "Prüfen Sie, ob Sie es verwenden dürfen",
+    "ooklaLimits": "Ooklas Lizenz erlaubt die private, nicht kommerzielle Nutzung auf einem eigenen Personal Computer. Die Nutzung auf einem Router, einem Modem oder einem anderen Gerät, das kein Personal Computer ist, erlaubt sie nicht. Ihr Gateway kann als solches gelten. Lesen Sie die Lizenz und entscheiden Sie selbst.",
+    "ooklaAccept": "Ich habe Ooklas Bedingungen gelesen und akzeptiere sie",
+    "ooklaLinks": "<a>Lizenz</a>, <b>Nutzungsbedingungen</b> und <c>Datenschutzerklärung</c>. Das Gateway startet das Programm nur, solange dies angekreuzt ist."
   },
   "settings": {
     "mustBeAWholeNumber": "{{what}}: Geben Sie eine ganze Zahl von {{lo}} bis {{hi}} ein.",
@@ -1959,7 +1977,18 @@
     "isoBroken": "Das isolierte Netzwerk von \"{{name}}\" funktioniert nicht: {{why}}",
     "isoProxyPort": "Dieser Port wird an einen isolierten Client weitergeleitet. Wählen Sie einen anderen oder ändern Sie ihn zuerst unter Portweiterleitung",
     "isoOnlyIsolated": "Geräte im Heimnetz sind von dort direkt erreichbar. Wählen Sie einen isolierten Client",
-    "isoOwnPort": "Das Gateway nutzt diesen Port selbst. Wählen Sie einen anderen, etwa 8443"
+    "isoOwnPort": "Das Gateway nutzt diesen Port selbst. Wählen Sie einen anderen, etwa 8443",
+    "acceptOoklasTermsFirstOpenOoklaSpeedtestUnderSpeedTestProvid": "Akzeptieren Sie zuerst Ooklas Bedingungen. Öffnen Sie Ookla Speedtest unter Testanbieter",
+    "ooklaSpeedtestIsNotInstalledOpenItUnderSpeedTestProvidersToS": "Ookla Speedtest ist nicht installiert. Öffnen Sie es unter Testanbieter, um zu sehen, wie es geht",
+    "ooklaSpeedtestFailed": "Ookla Speedtest ist fehlgeschlagen: {{error}}",
+    "ooklaSpeedtestGaveNoResult": "Ookla Speedtest hat kein Ergebnis geliefert",
+    "ooklaSpeedtestTookTooLong": "Ookla Speedtest hat zu lange gedauert",
+    "ooklaSpeedtestCouldNotBeStarted": "Ookla Speedtest konnte nicht gestartet werden",
+    "theServiceForOoklaSpeedtestIsNotRunningSeeSystem": "Der Dienst für Ookla Speedtest läuft nicht. Siehe System",
+    "ooklaSpeedtestRunner": "Startet Ookla Speedtest",
+    "speedTestsWithOoklaSpeedtest": "Geschwindigkeitstests mit Ookla Speedtest",
+    "neededForSpeedTestsWithOoklaSpeedtestOpenItUnderSpeedTestPro": "Benötigt für: Geschwindigkeitstests mit Ookla Speedtest. Öffnen Sie es unter Testanbieter, um zu sehen, wie man es installiert",
+    "userIsMissing": "Der Benutzer {{name}} fehlt"
   },
   "kind": {
     "vpn": {

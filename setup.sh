@@ -64,10 +64,10 @@ systemctl disable --now openvpn iperf3 >/dev/null 2>&1 || true
 # The Docker image uses the parts between >>> and <<< too. See docker/start.sh.
 # >>> users
 # One user per job. The controller joins the other groups so it can hand each service its own settings file.
-for u in net web socks ovpn test names alert; do
+for u in net web socks ovpn test names alert speed; do
   id "vpngw-$u" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "vpngw-$u"
 done
-usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names,vpngw-alert vpngw-net
+usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names,vpngw-alert,vpngw-speed vpngw-net
 # May read the key that the saved VPNs and sign-in secrets are encrypted with.
 getent group vpngw-key >/dev/null || groupadd --system vpngw-key
 usermod -aG vpngw-key vpngw-net
@@ -249,6 +249,25 @@ $SAFE
 [Install]
 WantedBy=multi-user.target
 U
+unit vpngw-speed <<U
+[Unit]
+Description=VPN gateway: runs Ookla Speedtest, if you installed it
+After=vpngw-net.service
+ConditionPathExists=/usr/bin/python3
+ConditionPathExists=/opt/vpngw/app/ookla.py
+[Service]
+User=vpngw-speed
+ExecStart=/usr/bin/python3 -I /opt/vpngw/app/ookla.py
+# Only the controller may ask it for a test. The firewall decides what it can reach, and when.
+RuntimeDirectory=vpngw-speed
+RuntimeDirectoryMode=0750
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+InaccessiblePaths=-/etc/vpngw -/etc/vpngw-web -/etc/vpngw-key
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
 unit vpngw-alert <<U
 [Unit]
 Description=VPN gateway: sends alerts with Apprise
@@ -426,7 +445,7 @@ chown vpngw-net /etc/resolv.conf
 
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/vpngw.conf
-systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-updater.path
+systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-speed vpngw-updater.path
 [ -z "$OURS" ] || [ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
 # A version that kept crashing uses up systemd's restarts. Without this the old one couldn't start again when an update is undone.
 systemctl reset-failed 'vpngw-*' 2>/dev/null || true
@@ -434,5 +453,5 @@ systemctl reset-failed 'vpngw-*' 2>/dev/null || true
 sync -f /etc 2>/dev/null || sync
 systemctl restart vpngw-lockdown
 systemctl restart vpngw-updater.path
-systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert
+systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-speed
 if [ -f /etc/vpngw-web/auth.json ]; then systemctl restart vpngw-web; fi

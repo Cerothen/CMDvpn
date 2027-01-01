@@ -20,6 +20,9 @@ Installed from the system's own packages, except for Apprise, which comes from P
 | [iperf3](https://github.com/esnet/iperf) | Speed tests | BSD-3-Clause |
 | [OpenSSL](https://www.openssl.org) | Certificates | Apache-2.0 |
 
+Not included: [Speedtest CLI](https://www.speedtest.net/apps/cli) by Ookla. The gateway can use it for speed tests, but doesn't contain, download or
+install it, because [its license](https://www.speedtest.net/about/eula) doesn't allow passing it on. Who wants it installs it and accepts Ookla's terms.
+
 ## In the web page
 
 | Software | Used for | License |
@@ -37,5 +40,5 @@ Installed from the system's own packages, except for Apprise, which comes from P
 
 Exact versions are in `web/package-lock.json`, `setup.sh` and `packaging/nfpm.yaml`.
 
-WireGuard is a registered trademark of Jason A. Donenfeld. OpenVPN is a trademark of OpenVPN Inc. CMDvpn isn't affiliated with them, or with any other
+WireGuard is a registered trademark of Jason A. Donenfeld. OpenVPN is a trademark of OpenVPN Inc. Ookla and Speedtest are trademarks of Ookla, LLC. CMDvpn isn't affiliated with them, or with any other
 project or company named here.
