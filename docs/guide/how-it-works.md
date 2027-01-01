@@ -25,6 +25,8 @@ Before it connects, the gateway looks up the name of the VPN server outside the 
 
 The home address in the sidebar is not looked up on the internet, because that would need a hole in the kill switch. The gateway asks your router for it, over your own network.
 
+If you let [devices outside your home](wireguard.md) connect, the gateway has to answer them over your home connection. Only WireGuard's own encrypted packets can use that way, and only as an answer. They have a route of their own that nothing else can take, so what the devices send still only leaves through a VPN.
+
 The [leak watch](leak-tests.md#leak-watch) looks after all this every few minutes and loads a damaged firewall again. The [leak tests](leak-tests.md) try to get past it with real traffic.
 
 ## Design choices
@@ -63,7 +65,7 @@ In Docker and on Alpine a small script runs them instead of systemd.
 
 ## Saved keys and passwords
 
-VPN files, VPN logins, the services that alerts go to and the single sign-on secret are encrypted in the settings. The web password and proxy passwords are only stored as hashes.
+VPN files, VPN logins, the services that alerts go to and the single sign-on secret are encrypted in the settings, and so is the gateway's own WireGuard key. The keys of devices aren't kept at all. The web password and proxy passwords are only stored as hashes.
 
 The key is in a folder of its own, `/etc/vpngw-key/secrets.key`, so a copy of the settings alone gives nothing away. If you copy settings by hand, copy the key too, or the saved VPNs, logins and alerts have to be added again.
 

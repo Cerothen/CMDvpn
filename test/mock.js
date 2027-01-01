@@ -4,6 +4,7 @@
 const fs = require('fs'), path = require('path'), nft = require('./nft'), { TEST, LANE } = require('../app/lib');
 const D = process.env.VPNGW_DIR, flag = n => fs.existsSync(path.join(D, n)), HOME = '192.0.2.77';
 const tun = {}; // device -> the server its tunnel goes to
+const PREFS = [5094, 5095, 5096, 5098, 5099, 5100, 5101, 5102, 5103, 5105, 5110, 5111, 5112, 5113, 5114, 5115, 5120, 32800], prefs = new Set(PREFS);
 let atHome = true, rules = null, fx = {}, caught = 0, linked = false, ticks = 0;
 // OpenVPN makes its own device, and this stands in for its service. It accepts any login; the tests look at the file that has it.
 // Groups have any number of them, which the controller lists.
@@ -36,6 +37,7 @@ exports.routerSays = async router => { // only if the firewall lets the question
 exports.setResolv = () => {}; exports.loosePath = exports.markPath = () => {}; exports.noDhcp = true;
 exports.ports = () => flag('one-port') ? ['eth0'] : ['eth0', 'eth1'];
 const links = new Map(), added = []; // what isolated clients need: VLANs, and routing rules
+exports.anyPath = (dev, on) => fs.appendFileSync(path.join(D, 'calls'), `source check ${on ? 'off' : 'back'} for ${dev}\n`);
 const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' }, pause = () => new Promise(r => setTimeout(r, 15));
 const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;
 const at = dev => tun[dev];
@@ -55,6 +57,7 @@ exports.probe = async (dev, { ping, dns }) => {
 function audit(after) {
   if (!rules) return;
   const who = [...rules.sets.ips.map(s => ({ s, mac: '02:00:00:00:00:98' })), ...rules.sets.pairs.map(p => ({ s: p.split(' . ')[0], mac: p.split(' . ')[1] })), { s: '192.168.70.99', mac: '02:00:00:00:00:99' }];
+  for (const s of rules.sets.wg_ips) who.push({ s, iif: 'wgin0' });
   const apart = (rules.sets.iso_on || []).map(x => { const [iif, s] = x.split(' . '); return { iif, s, mac: '02:00:00:00:00:97' }; }); who.push(...apart);
   for (const w of apart) for (const [oif, d] of [['eth0', '192.168.70.9'], ['eth0', '192.168.70.51'], ...apart.filter(o => o !== w).map(o => [o.iif, o.s])]) for (const p of [{ ...w, oif, d }, { iif: oif, s: d, mac: '02:00:00:00:00:51', oif: w.iif, d: w.s }]) for (const state of ['new', 'established']) if (nft.send(rules, { proto: 'tcp', dport: 8080, state, ...p }) === p.oif) fs.appendFileSync(path.join(D, 'LEAKS'), `${p.s} to ${p.d} by ${p.oif} after ${after}\n`);
   const to = [['1.1.1.1', 'tcp', 443], ['8.8.8.8', 'udp', 53], ['8.8.8.8', 'tcp', 853], ['192.168.71.5', 'udp', 53], ['192.168.71.5', 'tcp', 53], ...Object.keys(EXIT).map(e => [e, 'udp', 51820])];
@@ -88,6 +91,10 @@ const act = async (cmd, a, input) => {
   if (/route del default .* table main/.test(s)) atHome = false; // the controller moved it to its own table
   if (/neigh show/.test(s)) return JSON.stringify([{ dst: '192.168.70.1', lladdr: '02:00:00:00:00:01' }, { dst: '192.168.70.5', lladdr: '02:00:00:00:00:05' }]);
   let m; const need = d => { if (!(d in tun)) throw new Error(`Cannot find device "${d}"`); };
+  if (/link add wgin0 type wireguard/.test(s)) { if (flag('no-wireguard')) throw new Error('Unknown device type'); if ('wgin0' in tun) throw new Error('File exists'); tun.wgin0 = ''; return ''; }
+  if (/link del wgin0/.test(s)) { need('wgin0'); delete tun.wgin0; return ''; }
+  if (/syncconf wgin0/.test(s)) { need('wgin0'); fs.copyFileSync(a[2], path.join(D, 'wgin0.seen')); return ''; }
+  if (/show wgin0 latest-handshakes/.test(s)) return flag('shakes') ? fs.readFileSync(path.join(D, 'shakes'), 'utf8') : '';
   if ((m = /link add (vpn\w+)/.exec(s))) { if (m[1] in tun) throw new Error('File exists'); tun[m[1]] = ''; return ''; }
   if ((m = /link del (vpn\w+)/.exec(s))) { need(m[1]); delete tun[m[1]]; return ''; }
   if ((m = /setconf (vpn\w+)/.exec(s))) { need(m[1]); tun[m[1]] = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
@@ -101,8 +108,10 @@ const act = async (cmd, a, input) => {
   if (/^ip -j -d link show/.test(s)) return JSON.stringify([...exports.ports().map(ifname => ({ ifname })), ...links.values()]);
   if ((m = /^ip rule add pref (50[78]\d .*|511[01] iif (?!eth0|vtest).*)$/.exec(s))) { added.push(m[1]); return ''; }
   if ((m = /^ip rule del pref (50[78]\d .*|511[01] .*)$/.exec(s))) { added.splice(added.indexOf(m[1]), 1); return ''; }
+  if ((m = /^ip rule (add|del) pref (\d+)/.exec(s))) { if (m[1] === 'add') prefs.add(Number(m[2])); else prefs.delete(Number(m[2])); return ''; }
   const set = e => JSON.stringify({ nftables: [{ metainfo: {} }, { set: { elem: e } }] });
   if (/list set .* seen/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.77', '02:00:00:00:00:77'] }, expires: 590 } }]);
+  if (/list set .* wg_up/.test(s)) return set(rules ? rules.sets.wg_ips.map(ip => ({ elem: { val: ip, expires: 596, counter: { bytes: ++ticks * 1000 } } })) : []);
   if (/list set .* up/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.51', '02:00:00:00:00:51'] }, expires: 597, counter: { bytes: ++ticks * 1e6 } } }]);
   if (/list set .* down/.test(s)) return set([{ elem: { val: '192.168.70.51', expires: 598, counter: { bytes: ticks * 8e6 } } }]);
   if (/list table inet vpngw/.test(s)) { // the way nft shows its rules as JSON. "holed" stands for something else having removed them
@@ -110,7 +119,7 @@ const act = async (cmd, a, input) => {
     const out = Object.entries(rules.chains).flatMap(([name, c]) => [{ chain: { name, handle: Math.random(), ...(c.policy === 'return' ? {} : { hook: name === 'guard' ? 'postrouting' : name, policy: c.policy }) } }, ...c.rules.map(r => ({ rule: { chain: name, handle: Math.random(), expr: r === 'counter name leaked drop' ? [{ counter: 'leaked' }, { drop: null }] : [{ text: r }] } }))]);
     return JSON.stringify({ nftables: [{ metainfo: {} }, { table: { name: 'vpngw' } }, ...out] });
   }
-  if (/^ip -j rule show/.test(s)) { const cut = flag('unlocked'); if (cut) fs.rmSync(path.join(D, 'unlocked')); return JSON.stringify((cut ? [5100, 5110] : [5094, 5095, 5096, 5098, 5099, 5100, 5101, 5102, 5103, 5105, 5110, 5111, 5112, 5113, 5120, 32800]).map(priority => ({ priority })).concat(added.map(asJson))); }
+  if (/^ip -j rule show/.test(s)) { const cut = flag('unlocked'); if (cut) fs.rmSync(path.join(D, 'unlocked')); return JSON.stringify((cut ? [5100, 5110] : [...prefs]).map(priority => ({ priority })).concat(added.map(asJson))); }
   if ((m = /route get 1.1.1.1 mark (\w+)/.exec(s))) return JSON.stringify(marks[m[1]] && tables[marks[m[1]]] in tun ? [{ dst: '1.1.1.1', dev: tables[marks[m[1]]] }] : []);
   if (/route get/.test(s)) return JSON.stringify([{ dst: '1.1.1.1', dev: 'vpn0' in tun ? 'vpn0' : 'eth0' }]);
   if (/list counter/.test(s)) return JSON.stringify({ nftables: [{ counter: { packets: caught } }] });

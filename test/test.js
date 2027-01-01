@@ -463,6 +463,7 @@ test('Live updates: only for signed-in pages, only on change, and they end with 
 test('Names: read from tcpdump, repeats counted once, junk ignored', async () => {
   const { parseLine, createRing, runner: listen } = require('../app/names'), line = (q, port = 53) => `02:00:00:00:00:51 > 02:00:00:00:00:60, ethertype IPv4 (0x0800), length 75: 192.168.70.51.52914 > 192.168.70.60.${port}: ${q}`;
   A.deepEqual(parseLine(line('5018+ A? WWW.Example.com. (33)')), { mac: M(51), ip: '192.168.70.51', name: 'www.example.com' }); A.equal(parseLine(line('1+ [1au] AAAA? a.b.org. (44)')).name, 'a.b.org');
+  for (const x of ['ip: ', 'IP ']) A.deepEqual(parseLine(`${x}100.127.250.2.52914 > 100.127.250.1.53: 5018+ A? example.com. (29)`), { mac: '', ip: '100.127.250.2', name: 'example.com' });
   for (const bad of ['1+ PTR? 1.1.1.1.in-addr.arpa. (38)', '1+ A? localhost. (20)', '1+ A? <script>.com. (20)', '1+ A? . (20)', 'tcp junk']) A.equal(parseLine(line(bad)), null, bad);
   const d = U.temp(), f = path.join(d, 'n.json'), ring = createRing(f, { max: 3 }), read = x => JSON.parse(fs.readFileSync(x, 'utf8')).items.map(i => i[3]); ring.add('1', 'a', 'x.com'); ring.add('1', 'a', 'X.com.'); ring.add('1', 'b', 'x.com'); ring.flush(); A.deepEqual(read(f), ['x.com', 'x.com']);
   for (const n of ['b.com', 'c.com', 'd.com']) ring.add('1', 'a', n); ring.flush(); A.deepEqual(read(f), ['b.com', 'c.com', 'd.com']);
@@ -868,7 +869,10 @@ test('Isolated clients: made, moved and removed, with ports from home, and nothi
   // ports from home
   const f = { proto: 'tcp', port: 8443, toPort: 8080, side: 'home' }; await no('forward', { ...f, client: pc.id }, 'client'); for (const port of [22, 443, 1080, 3128, 53]) await no('forward', { ...f, port, client: cam.id }, 'port'); await no('forward', { ...f, client: cam.id, only: ['x'] }, 'only');
   await ok('forward', { ...f, client: cam.id, only: ['192.168.70.7'] }); await ok('forward', { ...f, side: '', client: cam.id }); await no('forward', { ...f, client: cam.id }, 'port'); A.match(calls(), /tcp dport 8443 ct mark set 0x200000 meta mark set 0x200000 dnat ip to 10\.213\.0\.42:8080/); A.match(calls(), /iifname "vpn0" tcp dport 8443 dnat ip to 10\.213\.0\.42:8080/); await no('settings', { ...SET, socks: { enabled: true, port: 8443 } }, 'port'); await no('settings', { ...SET, http: { enabled: true, port: 8443 } }, 'httpPort');
-  const s0 = (await c.call('status')).settings; await no('settings', { ...s0, isoNet: '192.168.64.0/18' }, 'isoNet'); await no('settings', { ...s0, lanNets: ['10.213.1.0/24'] }, 'isoNet');
+  // the port for devices by WireGuard, which are for the home network only
+  const wg = { enabled: true, port: 51820, away: false, host: '' }, now = async () => (await c.call('status')).settings; A.match((await c.call('deviceCode', { id: cam.id })).error, /isolated client/); await ok('settings', { ...await now(), wg }); await no('forward', { proto: 'udp', port: 51820, side: 'home', client: cam.id }, 'port'); await ok('forward', { proto: 'udp', port: 51999, side: 'home', client: cam.id }); await no('settings', { ...await now(), wg: { ...wg, port: 51999 } }, 'wgPort');
+  for (const [iif, s, oif, to] of [['wgin0', '100.127.250.2', 'iso10', '10.213.0.42'], ['iso10', '10.213.0.42', 'wgin0', '100.127.250.2']]) for (const state of ['new', 'established']) A.equal(nft.send(rules(), { iif, s, oif, d: to, state, proto: 'tcp', dport: 8080 }), 'blocked'); await ok('forward', { remove: 'home-udp-51999' }); await ok('settings', { ...await now(), wg: { ...wg, enabled: false } });
+  const s0 = await now(); await no('settings', { ...s0, isoNet: '192.168.64.0/18' }, 'isoNet'); await no('settings', { ...s0, lanNets: ['10.213.1.0/24'] }, 'isoNet');
   // off and on, and its name without its place
   await ok('editClient', { id: cam.id, name: 'Camera', enabled: true }); cam = await one('Camera'); A.deepEqual([cam.port, cam.vlan, cam.ip], ['eth1', 10, '10.213.0.42']); await ok('enableClient', { id: cam.id, on: false }); A.equal(out(), 'blocked'); A.equal(calls().split('link del iso10').length, 1, 'its network stays'); await ok('enableClient', { id: cam.id, on: true }); A.equal(out(), 'vpn0');
   // a settings file brings them back, and another network gives new addresses
@@ -972,6 +976,78 @@ test('Groups: more than 100 VPNs, added switched off, and kept in exports and ba
   const list = JSON.parse((await c.call('backups')).text).list; A.equal(list[0].vpns, 153); await ok('removeProfiles', { ids: s.profiles.slice(3).map(p => p.id) }); A.equal((await c.call('status')).groups[0].vpns.length, 1);
 });
 
+test('Devices by WireGuard: keys, files and addresses', () => {
+  const W = require('../app/wgin'), k = W.newKeys(), bad = (f, m) => Object.assign(new Error(m), { field: f });
+  A.equal(W.pubOf(k.key), k.pub); A.notEqual(W.newKeys().key, k.key);
+  A.equal(W.freeIp([]), '100.127.250.2'); A.equal(W.freeIp([{ wg: { ip: '100.127.250.2' } }, {}, { wg: { ip: '100.127.250.4' } }]), '100.127.250.3');
+  A.throws(() => W.freeIp(Array.from({ length: 253 }, (_, i) => ({ wg: { ip: `100.127.250.${i + 2}` } }))), /Too many/);
+  const conf = W.deviceConf({ key: k.key, ip: '100.127.250.2', server: k.pub, host: 'home.example.com', port: 51820 }), c = L.parseVpn(conf);
+  A.match(conf, /AllowedIPs = 0\.0\.0\.0\/0, ::\/0/); A.deepEqual([c.privateKey, c.dns, c.remotes[0].host, c.mtu], [k.key, ['100.127.250.1'], 'home.example.com', 1280]);
+  const mine = W.serverConf({ key: k.key, port: 51820 }, [{ ip: '100.127.250.2', pub: k.pub }]); A.match(mine, /AllowedIPs = 100\.127\.250\.2\/32/); A.doesNotMatch(mine, /Endpoint|Keepalive/); // it never writes first
+  A.deepEqual(W.check({ enabled: true, port: '51820', away: true, host: ' home.example.com ' }, bad), { enabled: true, port: 51820, away: true, host: 'home.example.com' });
+  for (const b of [{ port: 80 }, { port: 'x' }, { port: 51820, host: '192.168.1.5' }, { port: 51820, host: 'a b' }, { port: 51820, host: 'x.example.com\nPostUp = y' }]) A.throws(() => W.check(b, bad));
+  const p = { ip: '100.127.250.2', pub: k.pub, made: 1 }; A.deepEqual(W.checkPeer(p, []), { wg: p }); A.deepEqual(W.checkPeer(undefined, []), {});
+  for (const w of [{ ...p, ip: '100.127.250.1' }, { ...p, ip: '100.127.250.255' }, { ...p, ip: '192.168.1.5' }, { ...p, pub: 'x' }, { ...p, pub: `${k.pub}\nAllowedIPs = 0.0.0.0/0` }]) A.throws(() => W.checkPeer(w, []));
+  A.throws(() => W.checkPeer(p, [{ wg: p }])); A.deepEqual([...W.handshakes(`${k.pub}\t1700000000\nother\t0\n`)], [[k.pub, 17e11]]);
+});
+test('Devices by WireGuard: the tunnel follows the settings, and a failure stops nothing else', async () => {
+  const W = require('../app/wgin'), calls = [], logs = [], files = []; let there = false, broken = false;
+  const e = W.createEntrance({ file: 'f', iface: () => there, log: m => logs.push(m), put: (f, t) => files.push(t), rm: () => calls.push('rm'), opened: async () => calls.push('opened'), quiet: async () => '',
+    run: async (c, a) => { const s = [c, ...a].join(' '); calls.push(s); if (/link add/.test(s)) { if (broken) throw new Error('no WireGuard'); there = true; } if (/link del/.test(s)) there = false; } });
+  const k = W.newKeys(), wg = { enabled: true, port: 51820, key: k.key }, p = { ip: '100.127.250.2', pub: k.pub };
+  await e.set({ ...wg, enabled: false }, []); A.deepEqual(calls, []);
+  await e.set(wg, [p]); A.ok(there); A.match(files[0], /ListenPort = 51820/); A.ok(calls.includes('wg syncconf wgin0 f') && calls.includes('rm') && calls.includes('opened')); const n = calls.length;
+  await e.set(wg, [p]); A.equal(calls.length, n); await e.set(wg, []); A.doesNotMatch(files.at(-1), /Peer/); // no access any more
+  there = false; await e.set(wg, []); A.ok(there); await e.set({ ...wg, enabled: false }, []); A.ok(!there);
+  broken = true; await e.set(wg, [p]); await e.set(wg, [p]); A.equal(logs.length, 1); A.equal(e.error(), 'no WireGuard'); broken = false; await e.set(wg, [p]); A.ok(there); A.equal(e.error(), '');
+});
+test('Devices by WireGuard: only into the VPN, only with their own address, and answers outside the home open nothing else', () => {
+  const ips = ['100.127.250.2'], load = wg => nft.load(L.firewall({ ...base, wg: wg && { port: 51820, ips, ...wg } })), dev = x => ({ iif: 'wgin0', s: ips[0], d: '1.1.1.1', proto: 'tcp', dport: 443, ...x });
+  for (const away of [false, true]) {
+    const fw = load({ away }); A.equal(nft.send(fw, dev({ oif: 'vpn0' })), 'vpn0'); A.equal(nft.send(fw, dev({ oif: 'vpn0', s: '100.127.250.3' })), 'blocked', 'no access'); A.equal(nft.send(fw, dev({ oif: 'vpn0', s: '100.127.250.3', state: 'established' })), 'blocked', 'no access any more');
+    A.equal(nft.send(fw, dev({ iif: 'eth0', oif: 'vpn0', mac: M(99) })), 'blocked', 'the same address on the local network is nobody');
+    for (const state of ['new', 'established']) for (const mark of [0, 0x5162]) for (const [oif, d] of [['eth0', '1.1.1.1'], ['eth0', '192.168.70.51'], ['vpn0', '192.168.70.51'], ['vpn1', '1.1.1.1'], ['wgin0', '100.127.250.3']]) for (const sport of [5000, 51820]) A.equal(nft.send(fw, dev({ oif, d, state, mark, proto: 'udp', sport })), 'blocked', `${oif} ${d}`);
+    for (const dport of [22, 80, 443, 1080]) A.equal(nft.run(fw, 'input', dev({ d: '192.168.70.60', dport })), 'drop'); // neither the page nor the proxies
+    const knock = s => nft.run(fw, 'input', { iif: 'eth0', s, d: '192.168.70.60', proto: 'udp', dport: 51820 }); A.equal(knock('192.168.70.5'), 'accept'); A.equal(knock('198.51.100.7'), away ? 'accept' : 'drop'); A.equal(nft.run(fw, 'input', { iif: 'eth0', s: '198.51.100.7', d: '192.168.70.60', proto: 'udp', dport: 51820, state: 'established' }), away ? 'accept' : 'drop', 'nor if it is connected already');
+    const own = x => nft.send(fw, { oif: 'eth0', s: '192.168.70.60', d: '198.51.100.7', proto: 'udp', sport: 51820, dport: 4000, mark: 0x5162, dir: 'reply', state: 'established', ...x });
+    A.equal(own(), away ? 'eth0' : 'blocked'); for (const x of [{ mark: 0 }, { dir: 'original' }, { sport: 51821 }, { proto: 'tcp' }, { oif: 'vpn0' }]) A.equal(own(x), 'blocked', JSON.stringify(x));
+  }
+  // In a VPN group: only into the tunnel that its group uses now, and nowhere without one.
+  const lanes = [{ k: 10, dev: 'vpn10', dns: '10.2.1.1' }, { k: 11, dev: 'vpn11', dns: '10.2.2.1' }], group = k => nft.load(L.firewall({ ...base, lanes, wg: { port: 51820, away: true, ips, to: [[ips[0], L.LANE.mark(k)]] } }));
+  for (const [k, own] of [[10, 'vpn10'], [11, 'vpn11'], [0, '']]) for (const oif of ['vpn0', 'vpn10', 'vpn11', 'eth0']) for (const state of ['new', 'established']) for (const dnat of [false, true]) A.equal(nft.send(group(k), dev({ oif, state, dnat })), oif === own ? own : 'blocked', `${k} ${oif}`);
+  A.match(L.firewall({ ...base, lanes, wg: { port: 51820, ips } }), /iifname "wgin0" meta mark and 0xff05ffff == 0x0001000a ip daddr \{ 192\.168\.70\.0\/24, 100\.127\.250\.1 \} udp dport 53 dnat ip to 10\.2\.1\.1/);
+  const off = load(null); A.equal(nft.send(off, dev({ oif: 'vpn0' })), 'blocked'); A.equal(nft.run(off, 'input', { iif: 'eth0', s: '192.168.70.5', d: '192.168.70.60', proto: 'udp', dport: 51820 }), 'drop');
+});
+test('Devices by WireGuard: lookups follow the DNS choice of the client, and nobody else gets to its DNS service', () => {
+  const ips = ['100.127.250.2', '100.127.250.3', '100.127.250.4'], n = 7, no = 9, mark = (k, c = 0) => `0x${(L.LANE.base + k + c * 2 ** 24).toString(16)}`, mine = `0x${L.LANE.mine.toString(16)}`;
+  const fw = nft.load(L.firewall({ ...base, lanes: [{ k: 10, dev: 'vpn10', dns: '10.2.1.1' }], dns: [{ n: 0, k: 0, port: 20001, all: true }, { n, k: 10, port: 20002, all: true }, { n: no, k: 10, ip: '9.9.9.9', all: true }], wg: { port: 51820, away: true, ips, to: [[ips[0], mine], [ips[1], mark(10, n)], [ips[2], mark(10, no)]] } }));
+  const q = (i, d, x) => ({ iif: 'wgin0', s: ips[i] || '100.127.250.9', d, proto: 'udp', dport: 53, ...x });
+  for (const proto of ['udp', 'tcp']) for (const d of ['100.127.250.1', '192.168.70.60', '8.8.8.8']) for (const oif of ['vpn0', 'vpn10', 'eth0']) {
+    A.equal(nft.ask(fw, q(0, d, { proto }), oif), 'service 20001'); A.equal(nft.ask(fw, q(1, d, { proto }), oif), 'service 20002'); A.equal(nft.ask(fw, q(2, d, { proto }), oif), oif === 'vpn10' ? '9.9.9.9 by vpn10' : 'blocked'); A.equal(nft.ask(fw, q(5, d, { proto }), oif), 'blocked');
+    for (const i of [0, 1]) for (const state of ['new', 'established']) for (const dnat of [false, true]) A.equal(nft.send(fw, q(i, d, { proto, oif, state, dnat })), 'blocked', 'never past the service'); }
+  const input = (i, dport, x) => { const p = q(i, '100.127.250.1', { dport, mark: 0, ...x }); nft.run(fw, 'marks', p); return nft.run(fw, 'input', p); };
+  for (const state of ['new', 'established']) for (const [i, port] of [[0, 20001], [1, 20002]]) for (const p of [20001, 20002]) { A.equal(input(i, p, { dnat: true, state }), p === port ? 'accept' : 'drop'); A.equal(input(i, p, { state }), 'drop', 'not directly'); A.equal(input(5, p, { dnat: true, state }), 'drop', 'no access'); }
+  for (let i = 0; i < 3; i++) for (const oif of ['vpn0', 'vpn10']) A.equal(nft.send(fw, q(i, '1.1.1.1', { proto: 'tcp', dport: 443, oif })), oif === (i ? 'vpn10' : 'vpn0') ? oif : 'blocked', 'the choice changes nothing for other traffic');
+});
+test('Devices by WireGuard: a code for each client, its own switch, access that ends, and nothing leaks', async t => {
+  const { d, c } = await boot(t); await c.call('login', { password: 'demo-password' }); await add(c, 'nl'); let s = await c.on(); const calls = () => fs.readFileSync(path.join(d, 'calls'), 'utf8'), rules = () => { const x = calls(); return nft.load(x.slice(x.lastIndexOf('table inet vpngw {}'))); };
+  const phone = { name: 'phone', user: 'phone', ip: '', mac: '' }, id = (await c.call('addClient', phone)).id, code = b => c.call('deviceCode', { id, ...b }), peers = () => fs.readFileSync(path.join(d, 'wgin0.seen'), 'utf8').match(/PublicKey = \S+/g) || [], gets = () => rules().sets.wg_ips;
+  A.match((await code({})).error, /Turn on WireGuard/); A.deepEqual(s.settings.wg, { enabled: false, port: 51820, away: false, host: '' }); A.equal((await c.call('status')).clients[0].wg, null); A.doesNotMatch(calls(), /wgin0 type/);
+  const set = async wg => c.call('settings', { ...(await c.call('status')).settings, wg }); A.equal((await set({ enabled: true, port: 51820, away: false, host: '' })).code, 200); A.match(calls(), /link add wgin0 type wireguard/); A.deepEqual(peers(), []); A.match((await code({ away: true })).error, /outside the home/);
+  const one = await code({}); A.equal(one.code, 200); const v = L.parseVpn(one.conf); A.equal(v.remotes[0].host, '192.168.70.60'); A.match(one.conf, /Address = 100\.127\.250\.2\/32/); A.deepEqual(peers(), [`PublicKey = ${require('../app/wgin').pubOf(v.privateKey)}`]); A.deepEqual(gets(), ['100.127.250.2']);
+  s = await c.call('status'); A.deepEqual(s.clients[0].ways, ['gateway', 'socks', 'http', 'wireguard']); A.equal(s.clients[0].wg.last, 0); A.ok(!JSON.stringify(s).includes(v.privateKey)); for (const f of ['config.json', 'calls']) A.ok(!fs.readFileSync(path.join(d, f), 'utf8').includes(v.privateKey), 'the key of a device is nowhere'); A.ok(!('wgKey' in s.settings));
+  const key = /PrivateKey = (\S+)/.exec(fs.readFileSync(path.join(d, 'wgin0.seen'), 'utf8'))[1]; A.ok(!fs.readFileSync(path.join(d, 'config.json'), 'utf8').includes(key), "and the gateway's own is encrypted");
+  const old = peers()[0], two = await code({}); A.match(two.conf, /100\.127\.250\.2/); A.equal(peers().length, 1); A.notEqual(peers()[0], old, 'the old code stops working');
+  const edit = b => c.call('editClient', { id, ...phone, ...b }); await edit({ ways: ['socks'] }); A.deepEqual([peers(), gets()], [[], []]); await edit({ ways: ['wireguard'] }); A.equal(peers().length, 1); await c.call('enableClient', { id, on: false }); A.deepEqual([peers(), gets()], [[], []]); await c.call('enableClient', { id, on: true }); A.equal(peers().length, 1);
+  fs.writeFileSync(path.join(d, 'shakes'), `${peers()[0].split(' = ')[1]}\t1700000000\n`);
+  for (const wg of [{ enabled: true, port: 80 }, { enabled: true, port: 51820, host: '10.0.0.1' }]) A.match((await set(wg)).field, /^wg(Port|Host)$/);
+  A.doesNotMatch(calls(), /pref 5116|source check off/); await set({ enabled: true, port: 51821, away: true, host: '' }); A.match(calls(), /rule add pref 5116 iif lo fwmark 0x5162 lookup 5162/); A.match(calls(), /route replace 192\.168\.70\.0\/24 dev eth0 table 5162/); A.match(calls(), /source check off for eth0/); A.match((await code({ away: true })).error, /public address/);
+  await set({ enabled: true, port: 51821, away: true, host: 'home.example.com' }); A.match((await code({ away: true })).conf, /Endpoint = home\.example\.com:51821/); A.equal((await c.call('status')).wg.address, 'home.example.com');
+  const file = JSON.parse((await c.call('export', { password: 'demo-password' })).text), mine = peers(); await set({ enabled: true, port: 51821, away: false, host: '' }); A.match(calls(), /rule del pref 5116/); A.match(calls(), /source check back for eth0/);
+  await c.call('removeClient', { id }); A.deepEqual(peers(), []); await wait(300); s = await c.call('status'); A.ok(!s.unknown.some(u => u.ip.startsWith('100.127.')), 'a device that is gone is not offered as a new one');
+  A.equal((await c.call('import', { data: file })).code, 200); await c.on(); A.deepEqual(peers(), mine, 'an import brings its key along'); A.equal(/PrivateKey = (\S+)/.exec(fs.readFileSync(path.join(d, 'wgin0.seen'), 'utf8'))[1], key);
+  await wait(300); A.ok((await c.call('status')).clients[0].up > 0, 'what it sends is counted'); A.equal((await c.call('test', { which: ['none'] })).code, 200); await wait(600); await set({ enabled: false, port: 51821, away: false, host: '' }); A.match(calls(), /link del wgin0/); noLeaks(d);
+});
 // ---- DNS choices
 const LK = require('../app/lookups'), NO = (f, m) => Object.assign(new Error(m), { field: f }), LISTS = o => ({ ...LK.NONE, ...o }), TLS = 'tls://dns.example.com', DOH = 'https://dns.example.com/dns-query';
 test('Lookups: choices of clients, their numbers and the ports of the DNS service', () => {

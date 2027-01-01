@@ -41,7 +41,7 @@ function rulesFor(places, nets, pool, lan = L.LAN) {
   const m = `fwmark ${hex(ISO.mark)}/${hex(ISO.mark)}`; if (!places.length) return [];
   return [
     // Connections from the home network to a forwarded port. Only the firewall sets the mark, so without it there are none.
-    `5080 ${m} lookup ${ISO.table}`, `5081 ${m} lookup 5161`, `5082 ${m} blackhole`, `5083 iif ${lan} to ${pool} blackhole`,
+    `5080 ${m} lookup ${ISO.table}`, `5081 ${m} lookup 5161`, `5082 ${m} blackhole`, ...[lan, L.WG.dev].map(d => `5083 iif ${d} to ${pool} blackhole`),
     // From an isolated network there is no way to the home network, to another client or to the gateway's own addresses for tunnels.
     ...places.flatMap(p => [...nets, pool, ISO.inner].map(n => `5084 iif ${p.dev} to ${n} blackhole`)),
     `5085 to ${pool} lookup ${ISO.table}`, `5086 to ${pool} blackhole`,

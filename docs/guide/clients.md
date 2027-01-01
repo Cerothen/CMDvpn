@@ -10,7 +10,7 @@ The devices that may use the VPN. Nothing gets through until it is a client.
 2. Enter its IP address or its MAC address.
 3. Press **Save**. The steps for the device are shown next. See [Connecting a device](connecting-a-device.md).
 
-A client is known by its IP address or its MAC address. Only one is needed. If you enter both, the device must match both. A MAC address only works for devices on the gateway's own network, not behind another router. With neither, it can only use a [proxy](network.md#proxies), from any local device that has the login.
+A client is known by its IP address or its MAC address. Only one is needed. If you enter both, the device must match both. A MAC address only works for devices on the gateway's own network, not behind another router. With neither, it can only use a [proxy](network.md#proxies), from any local device that has the login, or [WireGuard](wireguard.md).
 
 > **Warning:** A client with an IP or MAC address can't open this page or SSH, even while switched off. That can't be done for proxy-only clients, because they have no fixed address.
 
@@ -22,10 +22,11 @@ With **Approve new devices automatically**, any device that uses the gateway bec
 
 ## Ways to connect
 
-In the client's window you choose how it may connect. All are on for a new client.
+In the client's window you choose how it may connect. The first three are on for a new client.
 
 - **Use this as its gateway**: everything on the device goes through the VPN. [Forwarded ports](port-forwarding.md) need this too.
 - **SOCKS5 proxy** and **HTTP proxy**: only the apps or websites you set up for it. See [Proxies](network.md#proxies).
+- **WireGuard**: everything on the device goes through a tunnel to the gateway, at home or from outside. It is off until you make a QR code for the client. See [WireGuard for devices](wireguard.md).
 
 Switching one off cuts the connections that use it, and leaves the others alone. The settings on the device don't change by themselves: one that still has this gateway set, but may not use it, has no internet.
 

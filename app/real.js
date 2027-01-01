@@ -100,6 +100,12 @@ async function iperf3(dev, site, lookup) {
 exports.loosePath = dev => { try { fs.writeFileSync(`${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${dev}/rp_filter`, '2'); } catch { /* already loose */ } };
 // Lets the firewall's mark decide where answers from a tunnel belong. Without it Linux drops them, because its usual way to the internet is another tunnel.
 exports.markPath = (dev, strict) => { if (!strict) exports.loosePath(dev); try { fs.writeFileSync(`${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${dev}/src_valid_mark`, '1'); } catch (e) { console.error(`Could not prepare ${dev}: ${e.message}`); } };
+// Linux drops a packet if its answer would leave another way, and answers to devices outside the home do: see AWAY in net.js. So while those may
+// connect, this check is off for the local port. The firewall decides what comes in, and it doesn't depend on this. The stricter of "all" and the port counts.
+const pathWas = new Map();
+exports.anyPath = (dev, on) => { for (const d of ['all', dev]) { const f = `${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${d}/rp_filter`; try {
+  if (on) { const v = fs.readFileSync(f, 'utf8').trim(); if (v === '0') continue; pathWas.set(d, v); fs.writeFileSync(f, '0'); } else if (pathWas.has(d)) { fs.writeFileSync(f, pathWas.get(d)); pathWas.delete(d); }
+} catch { /* devices outside the home may not get through */ } } };
 // What the System page needs to know. Only looks, apart from one test link that is removed again at once.
 let looking = null;
 exports.facts = o => looking ||= facts(o).finally(() => { looking = null; });

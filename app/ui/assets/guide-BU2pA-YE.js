@@ -6,6 +6,7 @@ This gateway sends the devices you choose through a VPN, and blocks them when no
 
 - [Getting started](getting-started.md)
 - [Connecting a device](connecting-a-device.md)
+- [WireGuard for devices](wireguard.md)
 - [Dashboard](dashboard.md)
 - [Map](map.md)
 - [How it works](how-it-works.md)

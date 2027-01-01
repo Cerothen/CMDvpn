@@ -297,7 +297,7 @@
     "matchedOnlyWhenTheIp": "Matched only when the IP address and the MAC address are both right. The proxy login only works from this IP address.",
     "matchedByIpAddressThe": "Matched by IP address. The proxy login only works from this address.",
     "matchedByMacAddressWhatever": "Matched by MAC address, whatever its IP. The proxy login works from any local device.",
-    "withBothLeftBlankThis": "With both left blank, this client can only use a proxy, from any local device. It can still open this page and SSH.",
+    "withBothLeftBlankThis": "With both left blank, this client can only use a proxy, from any local device, or WireGuard. It can still open this page and SSH.",
     "giveTheClientAName": "Give the client a name.",
     "enterAnIpAddressSuch": "Enter an IP address such as 192.168.1.50.",
     "enterAMacAddressSuch": "Enter a MAC address such as aa:bb:cc:dd:ee:ff.",
@@ -1197,7 +1197,9 @@
     "forwardOnly": "The IP addresses at home that may use this port, separated by commas. Leave it blank for every device.",
     "clientDns": "The DNS server for this client only. Its lookups still go through its VPN, and lookups it sends to another server are redirected here.",
     "blockOwn": "IP addresses, networks or hostnames. A name is blocked if any address it leads to is in here.",
-    "blockAllow": "These names and everything below them are never blocked, whatever the lists say."
+    "blockAllow": "These names and everything below them are never blocked, whatever the lists say.",
+    "wgPort": "The UDP port that devices connect to. To use it from outside, forward this port to the gateway on your router.",
+    "wgHost": "Where devices outside your home connect to: your public IP address, or a hostname that leads to it. Leave it blank to use the one the gateway knows. It must lead straight to your home, not to a proxy such as Cloudflare's."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -1276,7 +1278,8 @@
     "password": "Password",
     "personal": "Personal",
     "reach": "Ping and DNS",
-    "groups": "Groups"
+    "groups": "Groups",
+    "wireguard": "WireGuard"
   },
   "personal": {
     "language": "Language",
@@ -2034,7 +2037,19 @@
     "blocklists": "Blocklists",
     "textIsNotAnEncryptedDns": "\"{{text}}\" is not an encrypted DNS server. Write it like tls://dns.example.com, https://dns.example.com/dns-query or quic://dns.example.com",
     "textIsNotAHostname": "\"{{text}}\" is not a hostname",
-    "textIsNotAnIpAddress": "\"{{text}}\" is not an IP address, network or hostname"
+    "textIsNotAnIpAddress": "\"{{text}}\" is not an IP address, network or hostname",
+    "chooseAWireguardPort": "Choose a WireGuard port from 1024 to 65535",
+    "enterYourPublicIpv4": "Enter your public IPv4 address or a hostname such as home.example.com",
+    "tooManyDevicesUseWireguard": "Too many devices use WireGuard",
+    "itsWireguardKeyIsNot": "Its WireGuard key is not valid",
+    "itsWireguardAddressIsNot": "Its WireGuard address is not valid",
+    "devicesCantConnectWithWireguard": "Devices can't connect with WireGuard: {{error}}",
+    "turnOnWireguardFirst": "Turn on WireGuard for devices under Settings first",
+    "turnOnAccessFromOutside": "Turn on access from outside the home under Settings, WireGuard first",
+    "yourPublicAddressIsnt": "Your public address isn't known. Enter it under Settings, WireGuard",
+    "newWireguardCodeFor": "New WireGuard code for \"{{name}}\"",
+    "isolatedOwnNetwork": "An isolated client connects through its own network",
+    "wireguardForDevices": "WireGuard for devices"
   },
   "kind": {
     "vpn": {
@@ -2198,7 +2213,10 @@
     "gateway": "Use this as its gateway",
     "needsAnAddress": "Needs an IP or MAC address above.",
     "offForEveryone": "Switched off for every client, under Settings > Proxies.",
-    "chooseAtLeastOne": "Choose at least one way to connect, or switch the client off."
+    "chooseAtLeastOne": "Choose at least one way to connect, or switch the client off.",
+    "wireguardIsOff": "Switched off for every client, under Settings > WireGuard.",
+    "needsACode": "Save, then make its QR code under How to connect.",
+    "lastConnected": "Last connected: {{last}}"
   },
   "isolated": {
     "connectsOn": "Connects on",
@@ -2285,5 +2303,32 @@
     "encryptedDnsFails": "Encrypted DNS doesn't work",
     "blockedUntilItWorks": "Its lookups are blocked until it works again, and never sent unencrypted. {{error}}",
     "openDnsSettings": "Open DNS settings"
+  },
+  "wireguard": {
+    "forDevicesWhose": "A phone or laptop connects with the WireGuard app, and all its traffic goes out through your VPNs. Each client gets a QR code of its own in its window.",
+    "notRunning": "Devices can't connect with WireGuard",
+    "on": "Let devices connect with WireGuard",
+    "away": "Also from outside the home",
+    "awayNeeds": "On your router, forward UDP port {{port}} to {{ip}}. Only WireGuard's own encrypted answers then use your home connection.",
+    "port": "UDP port",
+    "host": "Public address or hostname",
+    "codesKeepTheOld": "QR codes and files made before keep the old address and port. Make new ones after saving.",
+    "qrCode": "QR code for the WireGuard app",
+    "isOff": "WireGuard for devices is switched off. Turn it on under Settings, WireGuard.",
+    "replaceTitle": "Make a new QR code for \"{{name}}\"?",
+    "replaceBody": "The old code and file stop working at once. The device has to scan the new one.",
+    "replace": "Make new code",
+    "scanIt": "In the WireGuard app on the device, add a tunnel and scan this code. On a computer, download the file and import it in the app.",
+    "download": "Download file",
+    "shownOnce": "This is shown only now, because the gateway doesn't keep the device's key. Use it for one device only, and give it to nobody else.",
+    "lastConnected": "Last connected",
+    "never": "Never",
+    "itsAddress": "Address in the tunnel",
+    "alsoAway": "Also away from home",
+    "onlyAtHome": "Only at home",
+    "addressUnknown": "Your public address isn't known yet. Enter it, or a hostname, under Settings, WireGuard.",
+    "connectsTo": "The device will connect to {{address}}.",
+    "makeNew": "Make a new QR code",
+    "make": "Make a QR code"
   }
 }

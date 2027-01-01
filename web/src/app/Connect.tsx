@@ -5,6 +5,7 @@ import { Copy, CopyBlock, Line } from '../kit/parts';
 import { useStatus, type Client, type Login, type Status } from './api';
 import { IsolatedSteps } from './ConnectIsolated';
 import { container, containerIpv6, containerOk, interfaces, linux, windows, type Target } from './connectCommands';
+import { DeviceCode } from '../pages/WireGuard';
 import { t } from '../i18n';
 
 interface Ask { /** Blank: any device. */ id?: string; /** Only right after it was made: the one time its password is known. */ login?: Login; /** It was approved because it uses the gateway already. */ already?: boolean }
@@ -149,19 +150,25 @@ function Steps({ c, login, already }: { c?: Client; login?: Login; already?: boo
   const s = useStatus(), lan = s.lan, bits = Number(lan?.own.split('/')[1]);
   const off = !!c && !c.ways.includes('gateway'), only = !!c && !c.ip && !c.mac, far = !off && !!c?.ip && !!lan && !inNet(c.ip, lan.own);
   const [ip, setIp] = useState(c?.ip || (lan && c?.at.find((x) => inNet(x, lan.own))) || ''), [how, setHow] = useState('commands');
-  const proxy = !c || c.ways.some((w) => w === 'socks' || w === 'http');
+  const proxy = !c || c.ways.some((w) => w === 'socks' || w === 'http'), tunnel = !!c && s.settings.wg.enabled; // making a code also switches this way on for the client
   const closed = c?.access.why ? CLOSED()[c.access.why] : '';
   if (c?.port) return <Stack gap="sm">{closed && <Alert color="orange">{closed}</Alert>}<IsolatedSteps c={c} /></Stack>;
   return (
     <Stack gap="sm">
       {closed && <Alert color="orange">{closed}</Alert>}
       {far && <Alert color="orange">{t('connect.isntOnTheGatewaysOwn', { ip: c.ip, own: lan.own, ip2: lan.ip })}</Alert>}
-      {off ? <Text size="sm">{t('connect.theGatewayIsOffFor')}</Text> : only && <Text size="sm">{t('connect.thisClientHasNoIp')}</Text>}
-      {off || only || far ? <ProxySteps c={c} login={login} /> : !lan ? <Text size="sm">{t('connect.theGatewaysAddressIsntKnown')}</Text> : (
+      {tunnel && (off || only || far) ? null : off ? <Text size="sm">{t('connect.theGatewayIsOffFor')}</Text> : only && <Text size="sm">{t('connect.thisClientHasNoIp')}</Text>}
+      {tunnel && (off || only || far) ? (
+        <Tabs defaultValue={proxy && (login || !c.ways.includes('wireguard')) ? 'proxy' : 'wireguard'} keepMounted={false}>
+          <Tabs.List>{proxy && <Tabs.Tab value="proxy">{t('connect.proxy')}</Tabs.Tab>}<Tabs.Tab value="wireguard">{t('tabs.wireguard')}</Tabs.Tab></Tabs.List>
+          {proxy && <Tabs.Panel value="proxy" pt="sm"><ProxySteps c={c} login={login} /></Tabs.Panel>}
+          <Tabs.Panel value="wireguard" pt="sm"><DeviceCode c={c} /></Tabs.Panel>
+        </Tabs>
+      ) : off || only || far ? <ProxySteps c={c} login={login} /> : !lan ? <Text size="sm">{t('connect.theGatewaysAddressIsntKnown')}</Text> : (
         <>
           <Text size="sm">{already ? t('connect.thisDeviceAlreadyUsesThe') : `${t('connect.toSendEverythingThroughThe')}${proxy ? ` ${t('connect.forOneAppOnly')}` : ''}`}</Text>
           <Tabs defaultValue="windows" keepMounted={false}>
-            <Tabs.List style={{ overflowX: 'auto', overflowY: 'hidden', flexWrap: 'nowrap' }}>{steps(c).map((d) => <Tabs.Tab key={d.id} value={d.id} style={{ flexShrink: 0 }}>{d.label}</Tabs.Tab>)}<Tabs.Tab value="proxmox" style={{ flexShrink: 0 }}>{t('connect.proxmox')}</Tabs.Tab>{proxy && <Tabs.Tab value="proxy" style={{ flexShrink: 0 }}>{t('connect.proxy')}</Tabs.Tab>}</Tabs.List>
+            <Tabs.List style={{ overflowX: 'auto', overflowY: 'hidden', flexWrap: 'nowrap' }}>{steps(c).map((d) => <Tabs.Tab key={d.id} value={d.id} style={{ flexShrink: 0 }}>{d.label}</Tabs.Tab>)}<Tabs.Tab value="proxmox" style={{ flexShrink: 0 }}>{t('connect.proxmox')}</Tabs.Tab>{tunnel && <Tabs.Tab value="wireguard" style={{ flexShrink: 0 }}>{t('tabs.wireguard')}</Tabs.Tab>}{proxy && <Tabs.Tab value="proxy" style={{ flexShrink: 0 }}>{t('connect.proxy')}</Tabs.Tab>}</Tabs.List>
             {steps(c).map((d) => (
               <Tabs.Panel key={d.id} value={d.id} pt="sm">
                 <Stack gap="sm">
@@ -179,6 +186,7 @@ function Steps({ c, login, already }: { c?: Client; login?: Login; already?: boo
               </Tabs.Panel>
             ))}
             <Tabs.Panel value="proxmox" pt="sm"><Commands kind="proxmox" c={c} ip={ip} setIp={setIp} /></Tabs.Panel>
+            {tunnel && <Tabs.Panel value="wireguard" pt="sm"><DeviceCode c={c} /></Tabs.Panel>}
             <Tabs.Panel value="proxy" pt="sm"><ProxySteps c={c} login={login} /></Tabs.Panel>
           </Tabs>
           {login && proxiesOf(s.settings, c).length > 0 && <Text size="sm">{t('connect.theLoginForTheProxy')}</Text>}

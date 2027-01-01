@@ -107,6 +107,8 @@ lock 5110 iif eth0 lookup main suppress_prefixlength 0
 lock 5111 iif eth0 blackhole
 lock 5112 iif vtest0 lookup main suppress_prefixlength 0
 lock 5113 iif vtest0 blackhole
+lock 5114 iif wgin0 lookup main suppress_prefixlength 0
+lock 5115 iif wgin0 blackhole
 lock 5100 iif eth0 ipproto 17 dport 53 goto 5110
 lock 5101 iif eth0 ipproto 6 dport 53 goto 5110
 lock 5102 iif eth0 ipproto 17 dport 853 goto 5110

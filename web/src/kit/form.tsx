@@ -45,7 +45,7 @@ export function useForm<T extends object>(start: T, rules: Rules<T> = {}) {
     } finally { setSaving(false); }
   };
   const reset = (x: T) => { setBase(x); setD(x); setErrors({}); };
-  return { d, set: put, text, errors, dirty, saving, save, reset };
+  return { d, base, set: put, text, errors, dirty, saving, save, reset };
 }
 /** The person said no to a question on the way. Not an error. */
 export class Cancelled extends Error {}

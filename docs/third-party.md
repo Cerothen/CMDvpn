@@ -35,6 +35,7 @@ install it, because [its license](https://www.speedtest.net/about/eula) doesn't 
 | [dnd kit](https://dndkit.com) | Dragging VPNs into order | MIT |
 | [i18next](https://www.i18next.com) and react-i18next | Languages | MIT |
 | [react-markdown](https://github.com/remarkjs/react-markdown), remark-gfm, rehype-slug and [MiniSearch](https://github.com/lucaong/minisearch) | The help and its search | MIT |
+| [uqr](https://github.com/unjs/uqr) | QR codes | MIT |
 | clsx | Styles | MIT |
 | github-slugger | Links to headings in the help | ISC |
 | [Outfit](https://github.com/Outfitio/Outfit-Fonts) | The font of headings | OFL-1.1 |

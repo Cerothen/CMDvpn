@@ -17,6 +17,10 @@ Phones and many TVs can't turn IPv6 off. If your home network has IPv6, turn it 
 
 > **Warning:** A device that has another way out, such as a second gateway, IPv6 or another DNS server at home, can't be protected by this gateway. To close that off, block the device's own internet access in your router.
 
+## With WireGuard
+
+If you can't change the network settings of a device, or want to use it away from home too, connect it with the WireGuard app. It scans a QR code and needs no other settings. See [WireGuard for devices](wireguard.md).
+
 ## Commands for Windows and Linux
 
 **How to connect** fills in your addresses. If the client has no IP address of its own, it asks for one first. The commands change the connection in use: a fixed address, this gateway as the gateway and DNS server, and IPv6 off.

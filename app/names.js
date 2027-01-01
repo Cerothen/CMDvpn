@@ -19,9 +19,10 @@ function createRing(file, { gap = 10000, max = 2000 } = {}) {
   };
 }
 // 02:00:00:00:00:51 > 02:00:00:00:00:60, ethertype IPv4 (0x0800), length 75: 192.168.70.51.52914 > 192.168.70.60.53: 5018+ [1au] A? example.com. (33)
+// From a device that is connected with WireGuard there is no MAC address: ip: 100.127.250.2.52914 > 100.127.250.1.53: 5018+ A? example.com. (29)
 function parseLine(l) {
-  const m = /^((?:[0-9a-f]{2}:){5}[0-9a-f]{2}) > .*?: (\d+\.\d+\.\d+\.\d+)\.\d+ > \d+\.\d+\.\d+\.\d+\.53: .*? [A-Z][A-Z0-9]*\? (\S+) \(\d+\)$/.exec(l);
-  return m && clean(m[3]) ? { mac: m[1], ip: m[2], name: clean(m[3]) } : null;
+  const m = /^(?:((?:[0-9a-f]{2}:){5}[0-9a-f]{2}) > .*?|ip|IP4?):? (\d+\.\d+\.\d+\.\d+)\.\d+ > \d+\.\d+\.\d+\.\d+\.53: .*? [A-Z][A-Z0-9]*\? (\S+) \(\d+\)$/.exec(l);
+  return m && clean(m[3]) ? { mac: m[1] || '', ip: m[2], name: clean(m[3]) } : null;
 }
 const argsFor = dev => ['-Q', 'in', '-p', '-l', '-n', '-t', '-e', '-i', dev, 'udp dst port 53'];
 function runner(conf, file, cmd = 'tcpdump', args) {
