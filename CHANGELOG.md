@@ -5,6 +5,9 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+### New
+- **Map**: a page that shows which client goes through which VPN, with the state of each path in colour.
+
 ## v2026.12.31.1646
 
 The full release of everything in v2026.12.30.0054, with:

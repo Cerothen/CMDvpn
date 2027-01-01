@@ -1113,7 +1113,8 @@
     "system": "Sistema",
     "settings": "Impostazioni",
     "help": "Aiuto",
-    "gateway": "Gateway"
+    "gateway": "Gateway",
+    "map": "Mappa"
   },
   "tabs": {
     "list": "Elenco",
@@ -1781,5 +1782,31 @@
     "leakTest": "Esegui un test delle perdite",
     "speedTest": "Prova la velocità di tutte le VPN",
     "updateCheck": "Cerca aggiornamenti"
+  },
+  "map": {
+    "everyVpn": "Tutte le VPN",
+    "groups": "Gruppi",
+    "switchedOff": "Disattivata",
+    "standingBy": "In attesa",
+    "connectedAndReady": "Connessa e pronta a subentrare",
+    "usedAgain": "Di nuovo in uso: {{to}}",
+    "notConnected": "Non connessa",
+    "notInUse": "Non in uso",
+    "doesntWork": "Non funziona",
+    "noAccess": "Nessun accesso",
+    "blocked": "Bloccato",
+    "blockedNoneOf": "Bloccato, perché nessuna VPN di \"{{group}}\" funziona.",
+    "blockedOnly": "Bloccato, perché può usare solo \"{{name}}\", che non funziona.",
+    "blockedUntil": "Bloccato finché \"{{name}}\" non è connessa.",
+    "goesThroughGroup": "Passa per \"{{name}}\", da \"{{group}}\".",
+    "goesThrough": "Passa per \"{{name}}\", e per nessun'altra VPN.",
+    "noneWorks": "Nessuna funziona",
+    "itsClientsAreBlocked": "I suoi client sono bloccati",
+    "usesNow": "Ora usa \"{{name}}\"",
+    "connectsTo": "Connessione a \"{{name}}\" in corso",
+    "showAll": "Mostra tutti i percorsi",
+    "nothingYet": "Aggiungi una VPN e un client per vedere come sono collegati.",
+    "chooseOne": "Scegli un client, un gruppo o una VPN per seguirne il percorso.",
+    "onlyInUse": "Solo ciò che è in uso"
   }
 }

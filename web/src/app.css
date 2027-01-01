@@ -32,3 +32,27 @@
 /* An option that was looked for. */
 [data-option] { border-radius: var(--mantine-radius-md); transition: box-shadow .4s, background .4s; }
 [data-option][data-found] { background: var(--mantine-primary-color-light); box-shadow: 0 0 0 6px var(--mantine-primary-color-light); }
+
+/* The map. A wire has its colour and its own kind of line, so that it can be told apart without colours. */
+.ui-map-row { display: flex; justify-content: space-between; margin-bottom: var(--mantine-spacing-xs); }
+.ui-map-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+[data-look='use'] { --look: var(--mantine-color-green-6); }
+[data-look='ready'] { --look: var(--mantine-color-blue-5); }
+[data-look='wait'] { --look: var(--mantine-color-yellow-6); }
+[data-look='bad'] { --look: var(--mantine-color-red-6); }
+[data-look='idle'] { --look: var(--mantine-color-gray-5); }
+.ui-map-wire { fill: none; stroke: var(--look); stroke-width: 1.5; vector-effect: non-scaling-stroke; transition: opacity .15s; }
+.ui-map-wire[data-look='use'] { stroke-width: 3; }
+.ui-map-wire[data-look='wait'] { stroke-width: 2.5; stroke-dasharray: 9 5; }
+.ui-map-wire[data-look='bad'] { stroke-width: 2; stroke-dasharray: 3 4; }
+.ui-map-wire[data-look='idle'] { opacity: .6; }
+/* Together they would be a thick bar. */
+.ui-map-wire[data-look='idle'][data-many] { opacity: .08; }
+.ui-map-wire[data-dim] { opacity: .08; }
+.ui-map-wire[data-look='idle'][data-dim], .ui-map-wire[data-many][data-dim] { opacity: 0; }
+.ui-map-node { position: absolute; padding: 5px 8px; overflow: hidden; border: 1px solid var(--mantine-color-default-border); border-inline-start: 4px solid var(--look); border-radius: var(--mantine-radius-md); background: var(--mantine-color-body); transition: opacity .15s; }
+.ui-map-node:hover, .ui-map-node[aria-pressed='true'] { border-color: var(--look); }
+.ui-map-node[data-dim] { opacity: .35; }
+@media (max-width: 48em) { .ui-map-node { padding-inline: 5px 3px; } .ui-map-node > :first-child { font-size: var(--mantine-font-size-xs); line-height: 1.6; } }
+/* Stays in sight while a long map scrolls. */
+.ui-map-chosen { position: sticky; bottom: var(--mantine-spacing-md); z-index: 2; }

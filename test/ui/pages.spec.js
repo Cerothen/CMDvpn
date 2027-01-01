@@ -33,6 +33,10 @@ test('the way updates are installed can be chosen', async ({ page: p }) => {
   await expect(save).toBeDisabled(); await pick('Check, and install it'); await expect(main(p)).toContainText('Time of day'); await expect(save).toBeEnabled();
   await pick('Nothing. I look myself'); await expect(p.getByLabel('Check every')).toHaveCount(0); await pick('Check, and tell me'); await expect(save).toBeDisabled();
 });
+test('the map follows the path of a client, and opens its editor', async ({ page: p }) => {
+  await go(p, '/map'); await main(p).getByRole('button', { name: /^Media server/ }).click(); await expect(main(p).getByRole('status')).toContainText('Netherlands');
+  await main(p).getByRole('button', { name: 'Edit' }).click(); await expect(p.getByRole('dialog').getByRole('textbox', { name: 'IP address' })).toHaveValue('192.168.70.51');
+});
 const top = p => p.getByRole('dialog').last();
 test('a client made inside a forwarded port is chosen in it', async ({ page: p }, info) => {
   const name = `Printer ${info.project.name}`, ip = `192.168.70.${info.project.name === 'phone' ? 98 : 97}`;

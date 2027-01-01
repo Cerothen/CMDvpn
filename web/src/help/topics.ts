@@ -1,6 +1,7 @@
 /** The article and heading for every page and tab (`page` or `page/tab`). */
 export const PAGE_HELP: Record<string, string> = {
   dashboard: 'dashboard.md',
+  map: 'map.md',
   'vpns/list': 'vpns.md',
   'vpns/logins': 'saved-logins.md',
   'vpns/back': 'switching.md',

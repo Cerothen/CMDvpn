@@ -1,4 +1,4 @@
-import { IconActivity, IconBell, IconChartBar, IconDevices, IconHelpCircle, IconLayoutDashboard, IconServerCog, IconSettings, IconShieldCheck, IconWorld } from '@tabler/icons-react';
+import { IconActivity, IconBell, IconChartBar, IconDevices, IconHelpCircle, IconLayoutDashboard, IconServerCog, IconSettings, IconShieldCheck, IconSitemap, IconWorld } from '@tabler/icons-react';
 import type { ComponentType } from 'react';
 import { tk } from '../i18n';
 import { Activity } from '../pages/Activity';
@@ -9,6 +9,7 @@ import { Providers } from '../pages/Providers';
 import { Clients } from '../pages/Clients';
 import { Dashboard } from '../pages/Dashboard';
 import { Dns, Network, Password, Proxy, Sso, Statistics } from '../pages/Settings';
+import { Map } from '../pages/Map';
 import { Ports } from '../pages/Ports';
 import { StatsClients, StatsNames, StatsOverview, StatsVpns } from '../pages/Statistics';
 import { Switching } from '../pages/Switching';
@@ -32,6 +33,7 @@ const best = (s: Status) => s.settings.order === 'best', mine = (s: Status) => !
 export const tree: PageGroup[] = [
   { id: 'daily', pages: [
     { id: 'dashboard', label: tk('nav.dashboard'), icon: IconLayoutDashboard, render: Dashboard },
+    { id: 'map', label: tk('nav.map'), icon: IconSitemap, render: Map },
     { id: 'vpns', label: tk('nav.vpns'), icon: IconWorld, tabs: [{ id: 'list', label: tk('tabs.list'), render: Vpns, options: [
       { id: 'allVpns', label: tk('vpns.allVpns') }, { id: 'order', label: tk('vpns.whichVpnToUse') }, { id: 'spare', label: tk('vpns.keepTheNextVpnConnected'), about: tk('about.spare') }] }, { id: 'logins', label: tk('tabs.logins'), render: Logins }, { id: 'back', label: tk('tabs.switching'), render: Switching, options: [
       { id: 'slower', label: tk('switching.switchIfSlowerBy'), about: tk('about.slower'), when: best }, { id: 'delay', label: tk('switching.testAgainAfter'), about: tk('about.delay'), when: best }, { id: 'goBack', label: tk('switching.goBackUpTheList'), when: mine }, { id: 'backAfter', label: tk('switching.itMustWorkFor'), about: tk('about.backAfter'), when: (s) => mine(s) && s.settings.failback.mode === 'stable' }, { id: 'backEvery', label: tk('switching.tryItEvery'), about: tk('about.backEvery'), when: goesBack }, { id: 'backWait', label: tk('switching.waitForAQuietMoment'), about: tk('about.backWait'), when: goesBack }, { id: 'backTo', label: tk('switching.goBackTo'), when: goesBack }, { id: 'manual', label: tk('switching.alsoLeaveAVpnI'), when: (s) => best(s) || goesBack(s) }] }] },
