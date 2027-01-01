@@ -34,7 +34,7 @@ test('the way updates are installed can be chosen', async ({ page: p }) => {
   await pick('Nothing. I look myself'); await expect(p.getByLabel('Check every')).toHaveCount(0); await pick('Check, and tell me'); await expect(save).toBeDisabled();
 });
 test('the map follows the path of a client, and opens its editor', async ({ page: p }) => {
-  await go(p, '/map'); await main(p).getByRole('button', { name: /^Media server/ }).click(); await expect(main(p).getByRole('status')).toContainText('Netherlands');
+  await go(p, '/map'); await main(p).getByRole('button', { name: /^Media server/ }).click(); await expect(main(p).getByRole('status')).toContainText('"United States", from "Streaming"');
   await main(p).getByRole('button', { name: 'Edit' }).click(); await expect(p.getByRole('dialog').getByRole('textbox', { name: 'IP address' })).toHaveValue('192.168.70.51');
 });
 const top = p => p.getByRole('dialog').last();

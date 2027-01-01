@@ -1955,7 +1955,8 @@
     "showAll": "Afficher tous les chemins",
     "nothingYet": "Ajoutez un VPN et un client pour voir comment ils sont reliés.",
     "chooseOne": "Choisissez un client, un groupe ou un VPN pour suivre son chemin.",
-    "onlyInUse": "Seulement ce qui est utilisé"
+    "onlyInUse": "Seulement ce qui est utilisé",
+    "noClientUsesIt": "Aucun client ne l'utilise"
   },
   "reach": {
     "ping": "Ping",

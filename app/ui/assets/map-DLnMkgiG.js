@@ -22,7 +22,13 @@ Choose a box to see only what it is connected to. A line below the map says the 
 
 A client whose wire is red has no internet. It never falls back to your home connection, see [How it works](how-it-works.md).
 
+## Groups and single VPNs
+
+Clients without a choice of their own go to **Every VPN**, or to the [group](groups.md) that is set as the default. A client that may use only one VPN has a wire that passes the groups and goes straight to that VPN.
+
+Groups can share a VPN. If one group uses it, its wire to the other groups is blue: it is connected, so they can take it over.
+
 ## Which VPNs are shown
 
-Every VPN that is switched on. VPNs that carry clients are at the top of their column, and the others follow.
+Every VPN that is switched on, and one that is switched off if a client may use nothing else. VPNs that carry clients are at the top of their column, and the others follow.
 `;export{e as default};

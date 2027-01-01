@@ -1,35 +1,43 @@
 import { expect, it } from 'vitest';
-import type { Client, Status, Vpn } from '../app/api';
-import { inUse, layout, mapOf, planOf, trace, type Plan } from './mapData';
+import type { Client, Status, Vpn, VpnGroup } from '../app/api';
+import { inUse, layout, mapOf, trace } from './mapData';
 
-const vpn = (id: string, more: Partial<Vpn> = {}) => ({ id, name: id.toUpperCase(), server: `${id}.example.com`, enabled: true, current: false, result: null, quota: null, ...more }) as Vpn;
-const client = (id: string, why = '') => ({ id, name: id, until: 0, hours: [], access: { open: !why, why, next: 0 } }) as unknown as Client;
-const status = (more: Partial<Status>) => ({ enabled: true, state: 'connected', spare: null, ranking: [], settings: { order: 'mine' }, clients: [], profiles: [], ...more }) as Status;
+const vpn = (id: string, link: Vpn['link'] = 'idle', current = false) => ({ id, name: id.toUpperCase(), server: `${id}.example.com`, enabled: link !== 'off', current, link, result: null, quota: null }) as Vpn;
+const client = (id: string, via: string, state: Client['path']['state'], on = '') => ({ id, name: id, via, path: { state, vpn: on }, until: 0, access: { open: state !== 'off', why: state === 'off' ? 'off' : '', next: 0 } }) as unknown as Client;
+const group = (id: string, vpns: string[], state: VpnGroup['state'], on = '') => ({ id, name: id.toUpperCase(), vpns, state, vpn: on }) as VpnGroup;
+const status = (more: object) => ({ enabled: true, state: 'connected', ranking: [], settings: { order: 'mine', use: '' }, clients: [], profiles: [], groups: [], ...more }) as unknown as Status;
 const looks = (m: ReturnType<typeof mapOf>) => Object.fromEntries([...m.nodes.map((n) => [n.key, n.look]), ...m.wires.map((w) => [`${w.from} ${w.to}`, w.look])]);
 
-const s = status({ profiles: [vpn('a', { current: true }), vpn('b'), vpn('c', { result: { ok: false, t: 1, error: 'x' } }), vpn('off', { enabled: false })], clients: [client('tv'), client('old', 'off')], spare: { id: 'b', name: 'B', state: 'ready', error: '' } });
-it('shows the path in use, the spare, a failed VPN and a client without access', () => {
-  expect(looks(mapOf(s))).toEqual({ 'client:tv': 'use', 'client:old': 'idle', 'group:': 'use', 'vpn:a': 'use', 'vpn:b': 'ready', 'vpn:c': 'bad', 'client:tv group:': 'use', 'client:old group:': 'idle', 'group: vpn:a': 'use', 'group: vpn:b': 'ready', 'group: vpn:c': 'bad' });
-});
-it('never shows a path as working while VPNs are connecting, down or off', () => {
-  for (const x of [{ state: 'connecting' }, { state: 'down', profiles: [vpn('a')] }, { enabled: false, state: 'stopped' }] as Partial<Status>[]) {
-    const m = mapOf({ ...s, spare: null, ...x }); expect(Object.values(looks(m))).not.toContain('use');
-    expect(m.nodes.find((n) => n.key === 'client:tv')!.look).toBe(x.state === 'connecting' ? 'wait' : 'bad');
-  }
-});
-
 // Two groups that share a VPN, a client with a VPN of its own, and one whose only VPN is switched off.
-const goes: Record<string, ReturnType<Plan['to']>> = { tv: { route: 'g' }, pc: { route: 'h' }, nas: { vpn: 'b' }, cam: { vpn: 'off' }, gone: { route: 'g' } };
-const plan: Plan = { ...planOf(s), routes: [{ id: 'g', name: 'G', vpns: ['a', 'b'], now: 'a', state: 'connected' }, { id: 'h', name: 'H', vpns: ['c'], now: '', state: 'down' }], to: (c) => goes[c.id], up: { a: 'connected', b: 'connected' } };
-const many = mapOf({ ...s, clients: ['tv', 'pc', 'nas', 'cam'].map((id) => client(id)) }, plan);
-it('tells each group and single VPN apart', () => expect(looks(many)).toMatchObject({ 'client:tv': 'use', 'client:pc': 'bad', 'client:nas': 'use', 'client:cam': 'bad', 'vpn:off': 'bad', 'group:g vpn:b': 'ready', 'client:nas vpn:b': 'use', 'group:h vpn:c': 'bad' }));
-it('follows a path both ways, and no further', () => expect([...trace(many, 'group:g').on].sort()).toEqual(['client:tv', 'group:g', 'vpn:a', 'vpn:b']));
+const s = status({
+  profiles: [vpn('a', 'connected', true), vpn('b', 'connected'), vpn('c', 'failed'), vpn('d', 'standby'), vpn('off', 'off'), vpn('gone', 'off')],
+  groups: [group('g', ['a', 'b'], 'connected', 'b'), group('h', ['c'], 'blocked'), group('free', ['a', 'd'], 'idle')],
+  clients: [client('pc', '', 'connected', 'a'), client('tv', 'g:g', 'connected', 'b'), client('cam', 'g:h', 'blocked'), client('nas', 'v:b', 'connected', 'b'), client('bad', 'v:off', 'blocked'), client('old', '', 'off')],
+});
+it('shows each client, group and VPN with the state of its path', () => {
+  expect(looks(mapOf(s))).toEqual({
+    'client:pc': 'use', 'client:tv': 'use', 'client:cam': 'bad', 'client:nas': 'use', 'client:bad': 'bad', 'client:old': 'idle', 'group:': 'use', 'group:g': 'use', 'group:h': 'bad', 'group:free': 'idle',
+    'vpn:a': 'use', 'vpn:b': 'use', 'vpn:c': 'bad', 'vpn:d': 'ready', 'vpn:off': 'bad',
+    'client:pc group:': 'use', 'client:tv group:g': 'use', 'client:cam group:h': 'bad', 'client:nas vpn:b': 'use', 'client:bad vpn:off': 'bad', 'client:old group:': 'idle',
+    'group: vpn:a': 'use', 'group: vpn:b': 'ready', 'group: vpn:c': 'bad', 'group: vpn:d': 'ready', 'group:g vpn:a': 'ready', 'group:g vpn:b': 'use', 'group:h vpn:c': 'bad', 'group:free vpn:a': 'ready', 'group:free vpn:d': 'ready',
+  });
+});
+it('sends the default through the group it uses, also when that group has nobody of its own', () => {
+  const m = looks(mapOf({ ...s, settings: { ...s.settings, use: 'free' } }));
+  expect(m).toMatchObject({ 'client:pc group:free': 'use', 'group:free': 'use', 'group:free vpn:a': 'use', 'group:free vpn:d': 'ready' }); expect(m).not.toHaveProperty('group:');
+  // The group's own clients can be on another VPN than the default.
+  expect(looks(mapOf({ ...s, settings: { ...s.settings, use: 'g' } }))).toMatchObject({ 'group:g vpn:a': 'use', 'group:g vpn:b': 'use' });
+});
+it('shows nothing as working while all VPNs are off', () => {
+  const m = looks(mapOf({ ...s, enabled: false, state: 'stopped' }));
+  expect(Object.values(m)).not.toContain('use'); expect(m['client:pc']).toBe('bad'); expect(m['client:tv group:g']).toBe('bad');
+});
+it('follows a path both ways, and no further', () => expect([...trace(mapOf(s), 'group:g').on].sort()).toEqual(['client:tv', 'group:g', 'vpn:a', 'vpn:b']));
 it('keeps blocked clients when only what is in use is shown', () => {
-  const m = inUse(mapOf({ ...s, clients: [client('tv'), client('pc'), client('gone', 'off')] }, plan));
-  expect(m.nodes.map((n) => n.key)).toEqual(['client:tv', 'client:pc', 'group:g', 'group:h', 'vpn:a']);
+  expect(inUse(mapOf(s)).nodes.map((n) => n.key)).toEqual(['client:pc', 'client:tv', 'client:cam', 'client:nas', 'client:bad', 'group:', 'group:g', 'group:h', 'vpn:a', 'vpn:b', 'vpn:off']);
 });
 it('gives every box a place of its own, and every wire two ends', () => {
-  const long = mapOf(status({ profiles: Array.from({ length: 150 }, (_, i) => vpn(`v${i}`, { current: i === 120 })), clients: [client('tv')] })), d = layout(long);
+  const long = mapOf(status({ profiles: Array.from({ length: 150 }, (_, i) => vpn(`v${i}`, i === 120 ? 'connected' : 'idle', i === 120)), clients: [client('tv', '', 'connected', 'v120')] })), d = layout(long);
   expect(new Set(Object.values(d.at).map((p) => `${p.column} ${p.y}`)).size).toBe(152); expect(d.at['vpn:v120'].y).toBe(0);
-  expect(d.paths.length).toBe(151); expect(d.paths.some((p) => p.d.includes('NaN'))).toBe(false); expect(layout(many).paths.length).toBe(many.wires.length);
+  expect(d.paths.length).toBe(151); expect(d.paths.some((p) => p.d.includes('NaN'))).toBe(false); expect(layout(mapOf(s)).paths.length).toBe(mapOf(s).wires.length);
 });

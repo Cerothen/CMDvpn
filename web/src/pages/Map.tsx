@@ -18,7 +18,7 @@ function Chosen({ n, onClose }: { n: Node; onClose: () => void }) {
     <Card withBorder p="sm" className="ui-map-chosen" role="status">
       <Group justify="space-between" gap="xs">
         <div style={{ flex: '1 1 220px', minWidth: 0 }}><Group gap="xs"><Text fw={600} style={{ overflowWrap: 'anywhere' }}>{n.name}</Text><Badge variant="light" tt="none" color={COLOR[n.look]}>{n.word}</Badge></Group><Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>{n.about}</Text></div>
-        <Group gap="xs">{n.kind !== 'group' && <Button size="compact-sm" variant="light" onClick={() => editor.open(n.kind, n.id)}>{t('common.edit')}</Button>}<Button size="compact-sm" variant="subtle" onClick={onClose}>{t('map.showAll')}</Button></Group>
+        <Group gap="xs">{n.id && <Button size="compact-sm" variant="light" onClick={() => editor.open(n.kind, n.id)}>{t('common.edit')}</Button>}<Button size="compact-sm" variant="subtle" onClick={onClose}>{t('map.showAll')}</Button></Group>
       </Group>
     </Card>
   );
