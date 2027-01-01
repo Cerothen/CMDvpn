@@ -97,7 +97,7 @@ export function Leaks() {
 }
 
 /** Why no speed test can start now, or nothing. */
-export const noSpeedTest = (s: Status) => (s.speed.running ? t('checks.aSpeedTestIsRunning') : s.state !== 'connected' ? t('checks.connectAVpnFirst') : s.tests.running ? t('checks.waitForTheLeakTest') : '');
+export const noSpeedTest = (s: Status) => (s.speed.running ? t('checks.aSpeedTestIsRunning') : s.ping.running ? t('reach.aPingOrLookupIsRunning') : s.state !== 'connected' ? t('checks.connectAVpnFirst') : s.tests.running ? t('checks.waitForTheLeakTest') : '');
 export function Speeds() {
   const s = useStatus(), sp = s.speed, { data, isLoading } = useHistory();
   const why = noSpeedTest(s), main = s.settings.speed.source, [vpn, setVpn] = useState(''), [source, setSource] = useState('');
@@ -131,11 +131,11 @@ export function Speeds() {
 const ZONES: string[] = [...new Set([...(Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone'), Intl.DateTimeFormat().resolvedOptions().timeZone])];
 export function Schedule() {
   const s = useStatus().settings;
-  const f = useForm<{ leakEvery: Num; leakWatch: Num; timezone: string; mode: string; at: string; every: Num; }>({ leakEvery: s.leakEvery, leakWatch: s.leakWatch, timezone: s.timezone, mode: s.speed.mode, at: s.speed.at, every: s.speed.every }, {
-    leakEvery: (d) => between(d.leakEvery, 0, 168, t('checks.hoursBetweenLeakChecks')), leakWatch: (d) => between(d.leakWatch, 0, 60, t('checks.minutesBetweenLooks')), every: (d) => between(d.every, 1, 168, t('checks.hoursBetweenSpeedTests')),
+  const f = useForm<{ leakEvery: Num; leakWatch: Num; timezone: string; mode: string; at: string; every: Num; pingEvery: Num; pingOthers: Num }>({ leakEvery: s.leakEvery, leakWatch: s.leakWatch, timezone: s.timezone, mode: s.speed.mode, at: s.speed.at, every: s.speed.every, pingEvery: s.ping.every, pingOthers: s.ping.others }, {
+    leakEvery: (d) => between(d.leakEvery, 0, 168, t('checks.hoursBetweenLeakChecks')), leakWatch: (d) => between(d.leakWatch, 0, 60, t('checks.minutesBetweenLooks')), every: (d) => between(d.every, 1, 168, t('checks.hoursBetweenSpeedTests')), pingEvery: (d) => between(d.pingEvery, 0, 1440, t('reach.minutesBetweenPings')), pingOthers: (d) => between(d.pingOthers, 0, 168, t('reach.hoursBetweenPingsOfTheOthers')),
   });
   useUnsaved(f.dirty);
-  const num = (k: 'leakEvery' | 'leakWatch' | 'every') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
+  const num = (k: 'leakEvery' | 'leakWatch' | 'every' | 'pingEvery' | 'pingOthers') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
   return (
     <Card withBorder>
       <Stack gap="sm" maw={716}>
@@ -146,10 +146,12 @@ export function Schedule() {
           <Option id="speedMode"><Select {...info(t('common.speedTests'), t('about.speedEvery'))} allowDeselect={false} data={[{ value: 'daily', label: t('checks.onceADay') }, { value: 'hours', label: t('checks.everyFewHours') }, { value: 'off', label: t('checks.onlyWhenIStartOne') }]} value={f.d.mode} onChange={(v) => f.set({ mode: v ?? 'daily' })} /></Option>
           {f.d.mode === 'daily' && <AtTime value={f.d.at} error={f.errors.at} onChange={(at) => f.set({ at })} />}
           {f.d.mode === 'hours' && <NumberInput label={t('checks.speedTestEvery')} suffix={t('common.hours')} min={1} max={168} {...num('every')} />}
+          <Option id="pingEvery"><NumberInput {...info(t('reach.pingConnectedEvery'), t('about.pingEvery'))} suffix={t('common.minutes')} min={0} max={1440} {...num('pingEvery')} /></Option>
+          <Option id="pingOthers"><NumberInput {...info(t('reach.pingTheOthersEvery'), t('about.pingOthers'))} suffix={t('common.hours')} min={0} max={168} {...num('pingOthers')} /></Option>
           <Option id="timezone"><Select {...info(t('checks.timeZone'), t('about.timezone'))} searchable clearable placeholder={t('checks.theContainersOwn')} data={ZONES} value={f.d.timezone || null} error={f.errors.timezone} onChange={(v) => f.set({ timezone: v ?? '' })} /></Option>
         </SimpleGrid>
       </Stack>
-      <SaveBar f={f} save={(d) => saveSettings((): Partial<Settings> => ({ leakEvery: Number(d.leakEvery), leakWatch: Number(d.leakWatch), timezone: d.timezone, speed: { ...s.speed, mode: d.mode, at: d.at, every: Number(d.every) } }))} />
+      <SaveBar f={f} save={(d) => saveSettings((): Partial<Settings> => ({ leakEvery: Number(d.leakEvery), leakWatch: Number(d.leakWatch), timezone: d.timezone, speed: { ...s.speed, mode: d.mode, at: d.at, every: Number(d.every) }, ping: { every: Number(d.pingEvery), others: Number(d.pingOthers) } }))} />
     </Card>
   );
 }

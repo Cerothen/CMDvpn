@@ -4,6 +4,11 @@ import { say } from './gateway';
 
 export type State = 'stopped' | 'connecting' | 'connected' | 'down';
 export interface Speed { id: string; name: string; t: number; mbps?: number; ms?: number; error?: string; auto?: boolean; usual?: number; /** The provider it was measured with. Older tests have none. */ source?: string; via?: string }
+/** What answered: the VPN server itself, or the nearest big DNS server behind it. */
+type PingTo = 'server' | 'internet' | '';
+/** Five pings through a VPN. ms is null if none was answered, jitter how much they differ and loss a percentage. */
+export interface Ping { t: number; ms: number | null; jitter: number | null; loss: number; to: PingTo; ip: string; error?: string }
+export interface Lookup { vpn: string; server: string; name: string; type: string; status: string; ms: number; cut: boolean; answers: { name: string; type: string; ttl: number; value: string }[] }
 /** Where speed tests download from. */
 export interface Source { id: string; name: string; kind: 'download' | 'iperf3'; url?: string; /** MB for each VPN. */ size?: number; host?: string; port?: number; portTo?: number; /** Seconds for each VPN. */ secs?: number; builtIn: boolean }
 /** So much data, up and down together, over n units. `start` is a day on which a period starts, such as "2026-12-01". */
@@ -13,7 +18,7 @@ export interface Quota { used: number; from: number; to: number; full: boolean }
 export interface Vpn {
   limit: Limit | null; quota: Quota | null;
   id: string; name: string; type: 'wireguard' | 'openvpn'; server: string; port: number; proto: string; needsAuth: boolean; user: string; /** The saved login it uses. Blank: its own. */ login: string; /** The speed test providers to try for it, in order. Empty: the main one. */ providers: string[];
-  enabled: boolean; current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; rx: number; tx: number; ms: number; connects: number; drops: number; fails: number;
+  enabled: boolean; current: boolean; exit: string; result: { ok: boolean; t: number; error?: string } | null; speed: Speed | null; ping: { /** What VPNs are compared by. */ now: { ms: number; loss: number; t: number; to: PingTo } | null; last: Ping | null }; rx: number; tx: number; ms: number; connects: number; drops: number; fails: number;
 }
 export interface SavedLogin { id: string; name: string; user: string }
 /** One field of the form for a service. A secret is never sent back to the page. */
@@ -29,11 +34,11 @@ export interface Check { name: string; ok: boolean; leak?: boolean; skipped?: bo
 export interface TestResult { title: string; ok: boolean; checks: Check[] }
 export interface Forward { proto: 'tcp' | 'udp'; port: number; toPort: number; client: string; name: string }
 export interface Settings { lanNets: string[]; dns: string; bootstrapDns: string[]; homeIp: string; autoApprove: boolean; socks: { enabled: boolean; port: number }; /** best: by speed tests and drops. mine: the list. */ order: 'best' | 'mine'; spare: boolean; speed: { mode: string; /** Blank: the quietest hour. */ at: string; every: number; slower: number; delay: number; /** The main provider, for VPNs without their own. */ source: string }; leakEvery: number; leakWatch: number;
-  failback: { mode: string; after: number; every: number; at: string; wait: number; to: string; manual: boolean }; stats: { names: boolean; keepNames: number; keep: number }; updates: { mode: 'off' | 'notify' | 'auto'; pre: boolean; every: number; at: string }; timezone: string }
+  failback: { mode: string; after: number; every: number; at: string; wait: number; to: string; manual: boolean }; stats: { names: boolean; keepNames: number; keep: number }; /** every: minutes, for connected VPNs. others: hours, for the rest. 0 is off. */ ping: { every: number; others: number }; updates: { mode: 'off' | 'notify' | 'auto'; pre: boolean; every: number; at: string }; timezone: string }
 export interface Status {
   state: State; since: number; error: string; current: string; publicIp: string; country: string; leaked: number; rx: number; tx: number; retryAt: number; enabled: boolean; busy: boolean;
   events: { t: number; m: string }[]; tests: { running: boolean; step: string; list: TestResult[]; at: number }; histAt: number; totalsSince: number;
-  lastLeak: { t: number; ok: boolean; leak: boolean } | null; speed: { running: string; next: number; pending: { name: string; at: number } | null; sources: Source[] };
+  lastLeak: { t: number; ok: boolean; leak: boolean } | null; speed: { running: string; next: number; pending: { name: string; at: number } | null; sources: Source[] }; /** running: the VPN that is connected for a ping or a lookup. */ ping: { running: string };
   /** Null while it is switched off. */ spare: { id: string; name: string; state: 'ready' | 'connecting' | 'none'; error: string } | null; /** The VPNs that are switched on, best first. */ ranking: { id: string; /** As measured, with the provider `source`. */ mbps: number; source: string; /** What that is on the scale of the provider `scale`, if it can be compared. */ as: number; comparable: boolean; scale: string; drops: number; failing: boolean }[];
   failback: { name: string; state: 'picked' | 'manual' | 'quiet' | 'daily' | 'steady' | 'waiting'; at: number } | null; watch: { t: number; ok: boolean; leak: boolean; checks: Check[] }; quietHour: string;
   lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[]; logins: SavedLogin[]; alerts: Alert[];

@@ -43,6 +43,15 @@ exports.setResolv = ip => fs.writeFileSync('/etc/resolv.conf', `nameserver ${ip}
 // Speed tests use curl because it can be tied to one tunnel ("if!vpn1"), whatever the routes say.
 const curl = (dev, args) => new Promise(ok => execFile('curl', ['-q', '-s', '-4', '--interface', `if!${dev}`, ...args], { timeout: 20000 }, (e, out) => ok(out || '')));
 exports.viaIp = async dev => (/^ip=(\S+)/m.exec(await curl(dev, ['--max-time', '6', 'https://1.1.1.1/cdn-cgi/trace'])) || [])[1] || '';
+// Pings and DNS lookups through one tunnel. See probe.py for the jobs and answers.
+exports.probe = (dev, job) => new Promise((ok, no) => {
+  const p = execFile('python3', ['-I', require('path').join(__dirname, 'probe.py')], { timeout: 20000, maxBuffer: 4e6 }, (e, out) => {
+    if (e && e.code === 'ENOENT') return no(new Error('Python is not installed. The System page says how to add it'));
+    let r; try { r = JSON.parse(out); } catch { return no(new Error('The test through the tunnel stopped unexpectedly')); }
+    r.error ? no(new Error(r.error)) : ok(r);
+  });
+  p.stdin.on('error', () => {}); p.stdin.end(JSON.stringify({ dev, ...job }));
+});
 // lookup finds a host's address through the VPN in use. Neither tool may look anything up itself.
 exports.speed = (dev, site, lookup) => (site.kind === 'iperf3' ? iperf3 : download)(dev, site, lookup);
 const through = (dev, size, before) => { const moved = exports.bytes(dev).rx - before; if (moved < size * 0.9) throw new Error('The speed test did not go through this VPN'); return moved; };

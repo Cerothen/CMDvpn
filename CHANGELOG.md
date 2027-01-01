@@ -10,6 +10,8 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - **How to connect** has commands to copy for Windows and Linux, with the addresses filled in.
 - **How to connect** has a tab for Proxmox containers. Enter the container's number, and it shows the commands that change its gateway and DNS server and keep its VLAN, bridge and MAC address. A container with more than one network interface is left alone.
 - The bottom of the sidebar shows the public address of your home connection and of each connected VPN. The gateway gets the home address from your router (NAT-PMP) without sending anything outside the VPN, or else from **Settings > Network**.
+- Ping tests of every VPN server, through its own tunnel only. Connected VPNs are pinged every 5 minutes, and the others along with their speed test. Under **Checks > Ping and DNS**.
+- DNS lookups through a VPN of your choice, also one that isn't connected, with its own DNS server or another.
 
 ## v2026.12.31.1646
 

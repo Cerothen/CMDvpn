@@ -11,14 +11,17 @@ function runner(conf, statusFile, cmd = '/usr/sbin/openvpn', pre = []) {
     await kill(); id = want; status({ id, state: id ? 'starting' : 'off', dns: '' });
     if (!id) return;
     const me = id, c = child = spawn(cmd, [...pre, '--config', conf], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let dns = '', error = '', buf = '';
+    let dns = '', gateway = '', error = '', buf = '';
     const line = l => {
       if (id !== me) return;
-      if (/PUSH_REPLY/.test(l)) dns = (/dhcp-option DNS (\d+\.\d+\.\d+\.\d+)/.exec(l) || [])[1] || dns;
+      if (/PUSH_REPLY/.test(l)) { // gateway: the server's own address inside the tunnel
+        dns = (/dhcp-option DNS (\d+\.\d+\.\d+\.\d+)/.exec(l) || [])[1] || dns;
+        gateway = (/route-gateway (\d+\.\d+\.\d+\.\d+)/.exec(l) || /ifconfig \d+\.\d+\.\d+\.\d+ ((?!255\.)\d+\.\d+\.\d+\.\d+)/.exec(l) || [])[1] || gateway;
+      }
       else console.log(l);
       if (/AUTH_FAILED/.test(l)) error = 'The VPN rejected the username or password';
       else if (/error|cannot|failed/i.test(l) && !error) error = l.slice(0, 200);
-      if (/Initialization Sequence Completed/.test(l)) status({ id: me, state: 'up', dns });
+      if (/Initialization Sequence Completed/.test(l)) status({ id: me, state: 'up', dns, gateway });
     };
     const data = d => { buf += d; const p = buf.split('\n'); buf = p.pop().slice(-4000); p.forEach(line); };
     c.stdout.on('data', data); c.stderr.on('data', data);

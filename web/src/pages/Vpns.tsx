@@ -2,7 +2,7 @@ import { ActionIcon, Alert, Badge, Box, Button, Card, Checkbox, Group, Menu, Seg
 import { IconDotsVertical, IconPlus } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { api, refresh, useStatus, type Settings, type Status, type Vpn } from '../app/api';
-import { ago, duration, size, time } from '../app/format';
+import { ago, duration, number, size, time } from '../app/format';
 import { say } from '../app/gateway';
 import { backText, spareText } from '../app/state';
 import { Info } from '../help/help';
@@ -13,6 +13,7 @@ import { Two } from '../kit/parts';
 import { SortableCards, type SortParts } from '../kit/Sortable';
 import { t } from '../i18n';
 import { noSpeedTest } from './Checks';
+import { noPing, pingNow } from './Reach';
 import { QuotaBar } from './Limits';
 import { saveSettings } from './Settings';
 import './VpnBulk';
@@ -49,7 +50,7 @@ function Row({ v, i, sort, connected, ticked, onTick }: { v: Vpn; ticked: boolea
         </Group>
         <Group gap="lg" style={{ flex: '2 1 300px' }}>
           <Box miw={96}>{s.spare?.id === v.id && s.spare.state === 'ready' ? <Badge variant="light" tt="none" color="blue">{t('common.hotSpare')}</Badge> : <Result v={v} connected={connected} />}{v.enabled && v.result && !v.current && <Text size="xs" c="dimmed">{ago(v.result.t)}</Text>}{v.current && v.exit && <Text size="xs" c="dimmed">{v.exit}</Text>}</Box>
-          <Box miw={110} fz="sm"><Two sub={testing ? t('vpns.testingNow') : speed?.error ? say(speed.error) : usual ? t('vpns.usuallyMbps', { usual }) : speed?.ms ? t('vpns.msDelay', { ms: speed.ms }) : t('vpns.noSpeedTestYet')}>{speed?.error ? t('vpns.speedTestFailed') : speed?.mbps ? t('common.mbps', { mbps: speed.mbps }) : t('vpns.speedUnknown')}</Two></Box>
+          <Box miw={110} fz="sm"><Two sub={testing ? t('vpns.testingNow') : speed?.error ? say(speed.error) : usual ? t('vpns.usuallyMbps', { usual }) : speed?.ms ? t('vpns.msDelay', { ms: speed.ms }) : t('vpns.noSpeedTestYet')}>{speed?.error ? t('vpns.speedTestFailed') : speed?.mbps ? t('common.mbps', { mbps: speed.mbps }) : t('vpns.speedUnknown')}</Two>{v.ping.now && <Text size="xs" c="dimmed">{t('reach.pingMs', { ms: number(v.ping.now.ms) })}</Text>}</Box>
           <Box miw={90} fz="sm"><Two sub={t('common.up2', { tx: size(v.tx) })}>{t('common.down2', { rx: size(v.rx) })}</Two><QuotaBar limit={v.limit} quota={v.quota} /></Box>
           <Box miw={90} fz="sm"><Two sub={t('vpns.inUse')}>{duration(v.ms)}</Two></Box>
         </Group>
@@ -61,6 +62,7 @@ function Row({ v, i, sort, connected, ticked, onTick }: { v: Vpn; ticked: boolea
             <Menu.Dropdown>
               <Menu.Item onClick={() => editor.open('vpnstats', v.id)}>{t('common.statistics')}</Menu.Item>
               <Menu.Item disabled={!!noSpeedTest(s) || v.quota?.full} title={noSpeedTest(s) || undefined} onClick={() => void act(async () => { await api('speedNow', { id: v.id }); await refresh(); })}>{t('common.testSpeed')}</Menu.Item>
+              <Menu.Item disabled={!!noPing(s) || v.quota?.full} title={noPing(s) || undefined} onClick={() => void pingNow(v)}>{t('reach.ping')}</Menu.Item>
               <Menu.Item disabled={!s.enabled || !v.enabled || v.quota?.full || v.current || s.tests.running} onClick={() => void act(async () => { await api('use', { id: v.id }); await refresh(); })}>{t('vpns.useNow')}</Menu.Item>
               <Menu.Item color="red" onClick={() => void remove([v])}>{t('common.delete')}</Menu.Item>
             </Menu.Dropdown>

@@ -1106,7 +1106,10 @@
     "groups": "Group names from the provider, separated by commas. Everyone in them can sign in.",
     "oidcIp": "For a provider at home: the local address of whatever answers for it, such as your reverse proxy. Without it the provider is reached through the VPN, so signing in this way fails while the VPN is down.",
     "oidcCa": "Only needed if the provider's certificate comes from a private authority. Paste it as text.",
-    "vpnProviders": "Tried from top to bottom until one works, for every speed test of this VPN. Without any, the main provider is used."
+    "vpnProviders": "Tried from top to bottom until one works, for every speed test of this VPN. Without any, the main provider is used.",
+    "pingEvery": "Measures how fast an answer comes back through each connected VPN, with five tiny packets. 0 turns it off.",
+    "pingOthers": "Connects each of them for a moment, which takes one more connection at your VPN provider. 0 means only along with their speed test.",
+    "lookupServer": "The IPv4 address of a DNS server on the internet or at your VPN provider. Left blank, the one this VPN uses is asked."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -1183,7 +1186,8 @@
     "statistics": "Statistics",
     "sso": "Single sign-on",
     "password": "Password",
-    "personal": "Personal"
+    "personal": "Personal",
+    "reach": "Ping and DNS"
   },
   "personal": {
     "language": "Language",
@@ -1786,7 +1790,23 @@
     "chooseTheVpnsToChange": "Choose the VPNs to change",
     "chooseWhatToChange": "Choose what to change",
     "notInstalledTheSpeedTest": "Not installed. The speed test providers in use don't need it",
-    "vpnsChanged": "{{size}} VPNs changed"
+    "vpnsChanged": "{{size}} VPNs changed",
+    "enterAHostnameSuchAs": "Enter a hostname such as example.com, or an IPv4 address",
+    "thatDnsServerCantBeReached": "That DNS server is on your local network, which can't be reached through a VPN",
+    "aPingOrDnsLookupIs": "A ping or DNS lookup is already running",
+    "theGatewayIsBusyTrying": "The gateway is busy trying another VPN. Try again in a minute",
+    "theVpnInUseChangedMeanwhile": "The VPN in use changed meanwhile. Try again",
+    "thePingTestWasInterrupted": "The ping test was interrupted",
+    "pingThroughFailed": "Ping through \"{{name}}\" failed: {{error}}",
+    "pythonIsNotInstalled": "Python is not installed. The System page says how to add it",
+    "theTestThroughTheTunnel": "The test through the tunnel stopped unexpectedly",
+    "pingsAreNotAllowedHere": "Pings are not allowed here. In the container, run: systemctl restart vpngw-net",
+    "theTunnelCantBeUsed": "The tunnel can't be used for this",
+    "theDnsServerDidNot": "The DNS server did not answer",
+    "theDnsServerSentAn": "The DNS server sent an answer that can't be read",
+    "minutesBetweenPings": "Minutes between pings",
+    "hoursBetweenPingsOf": "Hours between pings of the other VPNs",
+    "pingTests": "Ping tests"
   },
   "kind": {
     "vpn": {
@@ -1830,7 +1850,8 @@
   "commands": {
     "leakTest": "Run a leak test",
     "speedTest": "Test the speed of all VPNs",
-    "updateCheck": "Check for updates"
+    "updateCheck": "Check for updates",
+    "pingTest": "Ping all VPNs"
   },
   "map": {
     "everyVpn": "Every VPN",
@@ -1857,5 +1878,46 @@
     "nothingYet": "Add a VPN and a client to see how they are connected.",
     "chooseOne": "Choose a client, group or VPN to follow its path.",
     "onlyInUse": "Only what is in use"
+  },
+  "reach": {
+    "ping": "Ping",
+    "pingMs": "{{ms}} ms ping",
+    "pingAll": "Ping all",
+    "aPingOrLookupIsRunning": "A ping or DNS lookup is running",
+    "noAnswer": "No answer",
+    "howLongAnAnswerTakes": "How long an answer from each VPN server takes, measured inside the tunnel. VPNs that aren't connected are connected for a moment, beside the one in use.",
+    "connectedEvery_one": "Connected VPNs are pinged every minute.",
+    "connectedEvery_other": "Connected VPNs are pinged every {{count, number}} minutes.",
+    "connectedNever": "Connected VPNs aren't pinged by themselves.",
+    "othersEvery_one": "The others are pinged every hour.",
+    "othersEvery_other": "The others are pinged every {{count, number}} hours.",
+    "othersWithSpeed": "The others are pinged along with their speed test.",
+    "lastTime": "Last time",
+    "varies": "Varies by",
+    "lost": "Lost",
+    "measuredTo": "Measured to",
+    "theVpnServer": "VPN server",
+    "theInternet": "Internet behind it",
+    "dnsLookup": "DNS lookup",
+    "asksThroughTheVpnYouChoose": "Asks a DNS server through the VPN you choose, and no other way.",
+    "nameOrAddress": "Name or IP address",
+    "enterANameToLookUp": "Enter a name to look up",
+    "throughVpn": "Through",
+    "theOneInUse": "The VPN in use",
+    "theVpnsOwn": "The VPN's own",
+    "lookUp": "Look up",
+    "connectingToTheVpn": "Connecting to \"{{name}}\" for this. That can take half a minute.",
+    "answerFrom": "{{name}}: {{server}} answered through \"{{vpn}}\" in {{ms}} ms.",
+    "thisNameDoesntExist": "This name doesn't exist.",
+    "theServerAnsweredWithAnError": "The DNS server answered with an error ({{status}}). Try another DNS server.",
+    "noRecordsOfThisType": "The name exists, but has nothing of this type.",
+    "answer": "Answer",
+    "validFor": "Valid for",
+    "seconds_one": "{{count, number}} second",
+    "seconds_other": "{{count, number}} seconds",
+    "pingConnectedEvery": "Ping connected VPNs every",
+    "pingTheOthersEvery": "Ping the other VPNs every",
+    "minutesBetweenPings": "Minutes between pings",
+    "hoursBetweenPingsOfTheOthers": "Hours between pings of the other VPNs"
   }
 }

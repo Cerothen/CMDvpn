@@ -5,6 +5,7 @@ import { Activity } from '../pages/Activity';
 import { Alerts } from '../pages/Alerts';
 import { Logins } from '../pages/Logins';
 import { Leaks, Schedule, Speeds } from '../pages/Checks';
+import { Reach } from '../pages/Reach';
 import { Providers } from '../pages/Providers';
 import { Clients } from '../pages/Clients';
 import { Dashboard } from '../pages/Dashboard';
@@ -40,8 +41,8 @@ export const tree: PageGroup[] = [
     { id: 'clients', label: tk('nav.clients'), icon: IconDevices, render: Clients, options: [
       { id: 'autoApprove', label: tk('clients.approveNewDevicesAutomatically2') }] },
     { id: 'statistics', label: tk('nav.statistics'), icon: IconChartBar, tabs: [{ id: 'overview', label: tk('tabs.overview'), render: StatsOverview }, { id: 'vpns', label: tk('tabs.vpns'), render: StatsVpns }, { id: 'clients', label: tk('tabs.clients'), render: StatsClients }, { id: 'names', label: tk('tabs.names'), render: StatsNames }] },
-    { id: 'checks', label: tk('nav.checks'), icon: IconShieldCheck, tabs: [{ id: 'leaks', label: tk('tabs.leaks'), render: Leaks }, { id: 'speeds', label: tk('tabs.speeds'), render: Speeds }, { id: 'providers', label: tk('tabs.providers'), render: Providers }, { id: 'schedule', label: tk('tabs.schedule'), render: Schedule, options: [
-      { id: 'leakEvery', label: tk('checks.leakCheckEvery'), about: tk('about.leakEvery') }, { id: 'leakWatch', label: tk('checks.leakWatchEvery'), about: tk('about.leakWatch') }, { id: 'speedMode', label: tk('common.speedTests'), about: tk('about.speedEvery') }, { id: 'timezone', label: tk('checks.timeZone'), about: tk('about.timezone') }] }] },
+    { id: 'checks', label: tk('nav.checks'), icon: IconShieldCheck, tabs: [{ id: 'leaks', label: tk('tabs.leaks'), render: Leaks }, { id: 'speeds', label: tk('tabs.speeds'), render: Speeds }, { id: 'providers', label: tk('tabs.providers'), render: Providers }, { id: 'reach', label: tk('tabs.reach'), render: Reach }, { id: 'schedule', label: tk('tabs.schedule'), render: Schedule, options: [
+      { id: 'leakEvery', label: tk('checks.leakCheckEvery'), about: tk('about.leakEvery') }, { id: 'leakWatch', label: tk('checks.leakWatchEvery'), about: tk('about.leakWatch') }, { id: 'speedMode', label: tk('common.speedTests'), about: tk('about.speedEvery') }, { id: 'pingEvery', label: tk('reach.pingConnectedEvery'), about: tk('about.pingEvery') }, { id: 'pingOthers', label: tk('reach.pingTheOthersEvery'), about: tk('about.pingOthers') }, { id: 'timezone', label: tk('checks.timeZone'), about: tk('about.timezone') }] }] },
   ] },
   { id: 'gateway', label: tk('nav.gateway'), pages: [
     { id: 'activity', label: tk('nav.activity'), icon: IconActivity, render: Activity },
@@ -81,7 +82,8 @@ export interface Command { id: string; label: string; page?: [string, string?]; 
 const ready = (s: Status) => s.state === 'connected' && !s.tests.running;
 export const commands: Command[] = [
   { id: 'leakTest', label: tk('commands.leakTest'), page: ['checks', 'leaks'], run: () => api('test', { which: ['current'] }).then(refresh), when: ready },
-  { id: 'speedTest', label: tk('commands.speedTest'), page: ['checks', 'speeds'], run: () => api('speedNow').then(refresh), when: (s) => ready(s) && !s.speed.running },
+  { id: 'speedTest', label: tk('commands.speedTest'), page: ['checks', 'speeds'], run: () => api('speedNow').then(refresh), when: (s) => ready(s) && !s.speed.running && !s.ping.running },
+  { id: 'pingTest', label: tk('commands.pingTest'), page: ['checks', 'reach'], run: () => api('pingNow').then(refresh), when: (s) => ready(s) && !s.speed.running && !s.ping.running },
   { id: 'updateCheck', label: tk('commands.updateCheck'), page: ['system', 'updates'], run: () => api('updateCheck'), when: (s) => s.state === 'connected' },
   { id: 'connect', label: tk('common.connectADevice') },
   { id: 'signOut', label: tk('shell.signOut'), run: signOut },

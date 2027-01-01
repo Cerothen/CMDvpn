@@ -26,6 +26,7 @@ This gateway sends the devices you choose through a VPN, and blocks them when no
 
 - [Leak tests](leak-tests.md)
 - [Speed tests](speed-tests.md)
+- [Ping and DNS](ping-and-dns.md)
 - [Activity](activity.md)
 - [Alerts](alerts.md)
 

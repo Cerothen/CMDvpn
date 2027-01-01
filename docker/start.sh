@@ -57,6 +57,9 @@ if [ "${1:-}" != services ]; then
   # Docker's own DNS server would look things up outside the VPN, so it is never used. The router only looks up VPN servers' names.
   [ -n "${VPNGW_HOST:-}" ] || printf 'nameserver %s\n' ${VPN_LOOKUP_DNS:-$router} > /etc/resolv.conf
   chown vpngw-net /etc/resolv.conf
+  # Lets the controller send pings, as in setup.sh. Docker allows it by itself.
+  g=$(id -g vpngw-net); read -r a b < /proc/sys/net/ipv4/ping_group_range || true
+  if [ "${a:-1}" -gt "$g" ] || [ "$g" -gt "${b:-0}" ]; then echo "$g $g" 2>/dev/null > "${VPNGW_SYSCTL:-/proc/sys/net/ipv4}/ping_group_range" || echo "Ping tests won't work: pings are not allowed here" >&2; fi
   eval "$(part settings)"
   if [ ! -f /etc/vpngw-web/auth.json ]; then
     if [ -n "${WEB_PASSWORD:-}" ]; then printf '%s\n' "$WEB_PASSWORD" | vpngw-password

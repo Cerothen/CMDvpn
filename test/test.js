@@ -108,8 +108,8 @@ test('SOCKS5 service: follows its settings file', async () => {
 });
 test('OpenVPN runner: starts, reports DNS, reports bad passwords, stops', async () => {
   const d = U.temp(), conf = path.join(d, 'o.conf'), st = path.join(d, 'o.json'), fake = path.join(d, 'fake.js'), read = () => JSON.parse(fs.readFileSync(st, 'utf8'));
-  fs.writeFileSync(fake, `const t=require('fs').readFileSync(process.argv[3],'utf8');if(/bad/.test(t)){console.log('AUTH: Received control message: AUTH_FAILED');process.exit(1)}console.log("PUSH: Received control message: 'PUSH_REPLY,dhcp-option DNS 10.8.0.1,ping 5'");console.log('Initialization Sequence Completed');setInterval(()=>{},1000)`);
-  const stop = ovpn.runner(conf, st, process.execPath, [fake]); fs.writeFileSync(conf, '# id aa1\n'); await wait(1200); A.deepEqual(read(), { id: 'aa1', state: 'up', dns: '10.8.0.1' });
+  fs.writeFileSync(fake, `const t=require('fs').readFileSync(process.argv[3],'utf8');if(/bad/.test(t)){console.log('AUTH: Received control message: AUTH_FAILED');process.exit(1)}console.log("PUSH: Received control message: 'PUSH_REPLY,dhcp-option DNS 10.8.0.1,route-gateway 10.8.0.9,ping 5'");console.log('Initialization Sequence Completed');setInterval(()=>{},1000)`);
+  const stop = ovpn.runner(conf, st, process.execPath, [fake]); fs.writeFileSync(conf, '# id aa1\n'); await wait(1200); A.deepEqual(read(), { id: 'aa1', state: 'up', dns: '10.8.0.1', gateway: '10.8.0.9' });
   fs.writeFileSync(conf, '# id aa2\nbad'); await wait(1400); A.equal(read().state, 'exited'); A.match(read().error, /password/); fs.rmSync(conf); await wait(900); A.equal(read().state, 'off'); await stop();
 });
 
@@ -210,6 +210,42 @@ test('Speed: tests every VPN beside the one in use, waits, retests, then switche
   await c.call('speedNow'); await c.call('disconnect'); await c.until(x => x.state === 'stopped' && !x.busy && !x.speed.running, 'stopped');
   const log = fs.readFileSync(path.join(d, 'calls'), 'utf8'); A.ok(log.split('link add vpn1').length > 4); A.equal(log.split('link add vpn1').length, log.split('link del vpn1').length, 'every test tunnel is removed'); A.ok(log.indexOf('lookups cancelled') < log.indexOf('ip link del vpn0')); A.ok(!fs.existsSync(path.join(d, 'wg-test.conf')));
   A.equal((await c.call('settings', { ...SET, dns: '192.168.71.5' })).code, 400, 'local DNS server refused'); noLeaks(d);
+});
+test('Ping: what is pinged, what an answer means, and what VPNs are compared by', () => {
+  const R = require('../app/reach'), d = U.temp(), f = path.join(d, 'p.json'), bad = (field, m) => Object.assign(new Error(m), { field });
+  A.deepEqual(R.targets({ gateway: '10.8.0.1', dns: ['10.8.0.1', '', '9.9.9.9', '10.64.0.1'], endpoints: [{ ip: '203.0.113.9' }, { ip: '203.0.113.9' }] }), ['10.8.0.1', '10.64.0.1', '203.0.113.9'], 'a public DNS server is not the VPN server');
+  const no = [null, null], all = { '10.8.0.1': no, '203.0.113.9': [20, 24, null, 22], '1.1.1.1': [9, 9], '9.9.9.9': [7, 7] };
+  A.deepEqual(R.result(all, ['10.8.0.1', '203.0.113.9']), { ms: 22, jitter: 3, loss: 25, to: 'server', ip: '203.0.113.9' }); A.deepEqual(R.result({ ...all, '203.0.113.9': no }, ['10.8.0.1', '203.0.113.9']), { ms: 7, jitter: 0, loss: 0, to: 'internet', ip: '9.9.9.9' });
+  A.deepEqual(R.result({ '10.8.0.1': no, '1.1.1.1': no }, ['10.8.0.1']), R.FAILED);
+  let p = R.createPings(f, fs.writeFileSync); const put = (...l) => { p.forget('a'); l.forEach((ms, i) => p.add('a', { ...R.FAILED, ...(ms === null ? {} : ms === 'skip' ? { skipped: true } : { ms, loss: 0, to: 'server' }) }, Date.now() - 1000 + i)); return p.of('a') && p.of('a').ms; };
+  A.equal(p.of('a'), null); A.equal(put(20, 20, 900), 20, 'one bad moment'); A.equal(put(20, 20, null), 20); A.equal(put(20, null, null), null, 'it stopped answering'); A.equal(put(null), null); A.equal(put(20, 'skip', 'skip', 'skip'), 20);
+  p.add('old', { ms: 5, loss: 0, to: 'server' }, Date.now() - 8 * 864e5); A.equal(p.of('old'), null, 'too long ago'); p.flush(); p = R.createPings(f, fs.writeFileSync); A.equal(p.of('a').ms, 20, 'kept'); p.keepOnly(['old']); A.equal(p.last('a'), null);
+  const q = (name, x = {}) => R.question({ name, ...x }, bad, ip => ip.startsWith('192.168.')); A.deepEqual(q(' example.com. '), { name: 'example.com', type: 'A', server: '' }); A.deepEqual(q('1.2.3.4', { type: 'MX' }), { name: '4.3.2.1.in-addr.arpa', type: 'PTR', server: '' });
+  A.equal(q('_dmarc.example.com', { type: 'TXT' }).name, '_dmarc.example.com'); A.equal(q('münchen.example').name, 'xn--mnchen-3ya.example');
+  for (const x of ['', 'a b', 'a..b', 'a/b', '::1', `${'a'.repeat(64)}.com`, 'a\n.com', { x: 1 }, 5]) A.throws(() => q(x), e => e.field === 'name', JSON.stringify(x));
+  A.throws(() => q('a.com', { type: 'ANY' }), e => e.field === 'type'); for (const server of ['dns.google', '192.168.1.1', '::1', '1.1.1.1 ; x']) A.throws(() => q('a.com', { server }), e => e.field === 'server', server);
+});
+test('Ping and DNS lookups: through the chosen tunnel, in use, spare or beside, and nothing leaks', async t => {
+  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', { ...SET, ping: { every: 0, others: 0 } }); await add(c, 'nl', 'ch', 'us'); await c.call('addClient', { name: 'pc', ip: '192.168.70.51' });
+  const calls = () => fs.readFileSync(path.join(d, 'calls'), 'utf8'), idle = what => c.until(s => !s.ping.running && !s.busy, what), probes = () => calls().split('\n').filter(l => l.startsWith('probe ')); let s = await c.on(); const [nl, ch, us] = s.profiles.map(p => p.id);
+  const ping = async b => { const n = Object.fromEntries((await c.call('status')).profiles.map(p => [p.id, p.ping.last && p.ping.last.t])); const r = await c.call('pingNow', b); A.equal(r.code, 200, r.text); return c.until(x => !x.ping.running && !x.busy && x.profiles.every(p => b && b.id && p.id !== b.id || p.ping.last && p.ping.last.t !== n[p.id]), 'ping'); };
+  flag('noping-203.0.113.10'); flag('slow-203.0.113.11'); s = await ping(); A.deepEqual(s.profiles.map(p => [p.ping.now.ms, p.ping.now.to, p.ping.now.loss, p.ping.last.ip]), [[21, 'server', 0, '10.2.0.1'], [31, 'internet', 0, '1.1.1.1'], [200.5, 'server', 20, '10.2.0.1']]);
+  A.equal(s.publicIp, NL, 'clients stayed where they were'); A.deepEqual([...new Set(probes().map(l => l.split(' ')[1]))], ['vpn0', 'vpn1']); A.match(probes()[0], /^probe vpn0 10\.2\.0\.1,203\.0\.113\.9,1\.1\.1\.1,9\.9\.9\.9$/);
+  // lookups
+  const look = b => c.call('lookup', { name: 'example.com', ...b }); let r = JSON.parse((await look()).text); A.deepEqual([r.vpn, r.server, r.status, r.answers[0].value], ['nl', '10.2.0.1', 'NOERROR', NL]);
+  r = JSON.parse((await look({ id: ch, server: '9.9.9.9', type: 'TXT' })).text); A.deepEqual([r.vpn, r.server, r.type, r.answers[0].value], ['ch', '9.9.9.9', 'TXT', CH], 'from the other VPN'); A.match(probes().at(-1), /^probe vpn1 9\.9\.9\.9/); await idle('the lookup tunnel to go'); A.equal(JSON.parse((await look({ name: 'no.example.com' })).text).status, 'NXDOMAIN');
+  A.equal((await look({ server: '192.168.71.5' })).field, 'server'); A.equal((await look({ name: '$(id)' })).field, 'name'); A.equal((await look({ id: 'nope' })).code, 400); A.ok(!calls().includes('link add vpn2')); A.ok(!(await c.call('status')).text.includes('no.example.com'), 'not logged');
+  // one that is switched off or fails
+  await c.call('enableProfile', { id: us, on: false }); flag('slow-203.0.113.11', false); s = await ping({ id: us }); A.equal(s.profiles[2].ping.last.ms, 21); flag('dead-203.0.113.11'); s = await ping({ id: us }); A.match(s.profiles[2].ping.last.error, /No traffic/); A.ok(s.profiles[2].ping.now); s = await ping({ id: us }); A.equal(s.profiles[2].ping.now, null); A.equal((await look({ id: us })).code, 400);
+  // the hot spare is used as it is
+  flag('dead-203.0.113.11', false); await c.call('settings', { ...SET, spare: true, ping: { every: 0, others: 0 } }); await c.until(x => x.spare && x.spare.state === 'ready' && !x.busy, 'spare'); await ping({ id: ch }); A.match(probes().at(-1), /^probe vpn2 /); A.equal(JSON.parse((await look({ id: ch })).text).answers[0].value, CH); A.match(probes().at(-1), /^probe vpn2 /);
+  // by itself: those that are connected, and then the rest
+  await c.call('enableProfile', { id: us, on: true }); const was = (await c.call('status')).profiles.map(p => p.ping.last.t); await c.call('settings', { ...SET, spare: true, ping: { every: 1, others: 0 } }); s = await c.until(x => x.profiles[0].ping.last.t > was[0] && x.profiles[1].ping.last.t > was[1], 'pinged by itself'); A.equal(s.profiles[2].ping.last.t, was[2]);
+  await c.call('speedNow', { id: us }); s = await c.until(x => !x.speed.running && x.profiles[2].ping.last.t > was[2], 'pinged along with its speed test'); for (const [k, v] of [['every', -1], ['others', 999]]) A.ok((await c.call('settings', { ...SET, ping: { [k]: v } })).field);
+  // interrupted, and with nothing connected
+  for (let i = 0; i < 3; i++) { await c.call('pingNow'); await wait(i * 15); await c.call('use', { id: i % 2 ? nl : us }); await c.on(); await idle('the ping test to stop'); }
+  await c.call('pingNow'); await c.call('disconnect'); await c.until(x => x.state === 'stopped' && !x.busy && !x.ping.running, 'stopped'); for (const a of ['pingNow', 'lookup']) A.equal((await c.call(a, { name: 'example.com' })).code, 400);
+  A.equal(calls().split('link add vpn1').length, calls().split('link del vpn1').length, 'every test tunnel is removed'); await c.call('removeProfile', { id: ch }); noLeaks(d);
 });
 test('Speed test providers: checked, and only sent to public addresses', () => {
   const S = require('../app/speed'), no = (b, field) => A.throws(() => S.clean({ name: 'x', ...b }), e => e.field === field, JSON.stringify(b));

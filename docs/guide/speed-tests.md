@@ -41,6 +41,6 @@ Comparing works best if the VPNs you want to compare share a provider.
 
 ## Schedule
 
-Leak checks, the leak watch and speed tests run by themselves. None of them interrupts clients.
+Leak checks, the leak watch, speed tests and [pings](ping-and-dns.md#ping) run by themselves. None of them interrupts clients.
 
 Speed tests run once a day in the quietest hour unless you choose another time. If the VPN is down then, that day is left out. Automatic tests also use data, which counts towards the [data limit](vpns.md#data-limit) of each VPN.

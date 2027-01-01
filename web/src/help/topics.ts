@@ -13,6 +13,7 @@ export const PAGE_HELP: Record<string, string> = {
   'checks/leaks': 'leak-tests.md',
   'checks/speeds': 'speed-tests.md',
   'checks/providers': 'speed-tests.md#providers',
+  'checks/reach': 'ping-and-dns.md',
   'checks/schedule': 'speed-tests.md#schedule',
   activity: 'activity.md',
   alerts: 'alerts.md',

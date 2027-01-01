@@ -168,6 +168,8 @@ After=vpngw-lockdown.service vpngw-key.service network.target
 User=vpngw-net
 # In case something outside replaced the file while the container was off. Without this no VPN could connect.
 ExecStartPre=-+/bin/chown -h vpngw-net /etc/resolv.conf
+# Lets the controller send pings, and nothing else that needs raw network access. Skipped where everyone may already.
+ExecStartPre=-+/bin/sh -c 'g=\$\$(id -g vpngw-net); read a b < /proc/sys/net/ipv4/ping_group_range; [ \$\$a -le \$\$g ] && [ \$\$g -le \$\$b ] || sysctl -qw "net.ipv4.ping_group_range=\$\$g \$\$g"'
 ExecStart=$NODE /opt/vpngw/app/net.js
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN

@@ -152,6 +152,9 @@ async function noLeaks() {
 }
 const caught = async () => { const s = await must('status'); check('Gateway: its backup block had nothing to catch', s.leaked === 0, [`${s.leaked} packets`, ...s.events.filter(e => /backup block stopped/i.test(e.m)).map(e => e.m)]); };
 
+// Sending pings takes a right that each way of installing gives in its own way.
+const pinged = async () => { await must('pingNow'); const s = await settled('pings', x => !x.ping.running && x.profiles.every(p => p.ping.last), 60); check('Ping: every VPN server answers', s.profiles.every(p => p.ping.last.to === 'server'), s.profiles.map(p => p.ping.last)); };
+
 // ---- scenarios
 const offer = (...l) => fs.writeFileSync(`${CI}/dist/releases.json`, JSON.stringify(l.map(([dir, v]) => ({ tag_name: `v${v}`, draft: false, prerelease: false, body: 'Notes', assets: fs.readdirSync(`${CI}/dist/${dir}`).map(n => ({ name: n, browser_download_url: `https://api.github.com/dist/${dir}/${n}` })) }))));
 const updated = (what, f, s = 240) => until(what, async () => { let u = await call('updates'); if (u.error === 'Sign in first') { await call('login', { password: PASSWORD }); u = await call('updates'); } return !u.running && f(u) && u; }, s);
@@ -227,6 +230,19 @@ const scenarios = {
     for (const id of ids) { await must('speedNow', { id, source: iperf }); await sleep(id === ids[0] ? 1000 : 4000); await power(1, false); await settled('failover during iperf3', x => x.state === 'connected' && x.publicIp === EXIT(2) && !x.speed.running, 90); await power(1, true); await must('use', { id: ids[0] }); await on(1); }
     await caught();
   },
+  // Pings and DNS lookups, through the VPN in use, the test tunnel and the hot spare. The router and the sites say which way they really went.
+  async ping() {
+    await start(await openvpn(1), await openvpn(2, { proto: 'tcp' }), await openvpn(3)); await on(1); await working('Before', 1); const ids = (await must('status')).profiles.map(p => p.id);
+    const all = async what => { const was = (await must('status')).profiles.map(p => p.ping.last ? p.ping.last.t : 0); await must('pingNow'); return settled(what, x => !x.ping.running && x.profiles.every((p, i) => p.ping.last && p.ping.last.t > was[i]), 90); };
+    const s = await all('a ping through every VPN'); for (const [i, p] of s.profiles.entries()) check(`Ping: VPN ${i + 1} answers at its address in the tunnel`, p.ping.last.to === 'server' && p.ping.last.ip === `10.2.${i + 1}.1` && p.ping.last.ms > 0 && p.ping.last.loss === 0, p.ping);
+    const look = async (i, b = {}) => must('lookup', { id: ids[i], name: 'o-o.myaddr.l.google.com', type: 'TXT', server: '216.239.32.10', ...b }), from = async (what, i) => { const r = await look(i); check(`DNS lookup: ${what} arrives from VPN ${i + 1}`, r.answers[0] && r.answers[0].value === EXIT(i + 1), r); };
+    await from('in use', 0); await from('beside', 1); const own = await look(2, { name: 'example.com', type: 'A', server: '' }); check('DNS lookup: the VPN\'s own DNS server is asked', own.server === '10.2.3.1' && own.answers.length > 0, own);
+    check('Ping and DNS: clients stayed on the first VPN', (await must('status')).publicIp === EXIT(1)); await must('settings', { ...(await must('status')).settings, spare: true }); await settled('the hot spare', x => x.spare && x.spare.state === 'ready' && !x.busy, 60); await from('the hot spare', 1);
+    // servers that ignore pings, and one that dies halfway
+    for (const n of [1, 2, 3]) await sh(`ip netns exec vpn${n} nft 'add table ip q; add chain ip q i { type filter hook input priority 0; }; add rule ip q i icmp type echo-request drop'`);
+    const quiet = await all('a ping past silent servers'); check('Ping: behind a silent server, the internet is pinged', quiet.profiles.every(p => p.ping.last.to === 'internet' && p.ping.last.ms > 0), quiet.profiles.map(p => p.ping.last));
+    await must('pingNow'); const asked = look(2).catch(e => e.message); await sleep(700); await power(1, false); await settled('failover during pings and lookups', x => x.state === 'connected' && x.publicIp !== EXIT(1) && !x.ping.running, 90); await asked; await caught();
+  },
   // OpenVPN takes over from OpenVPN and from WireGuard, and the other way round, because each names and removes its link in its own way.
   async spare() {
     await start(await openvpn(1), await openvpn(2), await wireguard(3)); await on(1); await working('Before', 1); await must('settings', { ...(await must('status')).settings, spare: true });
@@ -258,7 +274,7 @@ const scenarios = {
   // The Docker image, with exactly the rights in compose.yaml.
   async docker() {
     await start(await wireguard(1, { host: 'vpn1.test' }), await openvpn(2)); await on(1); await working('Docker', 1);
-    const wrong = (await must('system')).checks.filter(c => c.status !== 'ok' && c.name !== 'WireGuard in the kernel'); check('Docker: the System page finds nothing wrong', !wrong.length, wrong);
+    const wrong = (await must('system')).checks.filter(c => c.status !== 'ok' && c.name !== 'WireGuard in the kernel'); check('Docker: the System page finds nothing wrong', !wrong.length, wrong); await pinged();
     await builtIn('current', 'drop', 'switching', 'none'); await use(1); await working('OpenVPN', 2); await use(0);
     await inside('touch /etc/vpngw-web/password-off; vpngw-password-on; [ ! -e /etc/vpngw-web/password-off ]');
     await inside('pkill -KILL -u vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1);
@@ -270,7 +286,7 @@ const scenarios = {
   async package() {
     const kind = (await inside('cat /opt/vpngw/package')).trim(), apk = kind === 'apk', restart = async s => { await inside(apk ? 'rc-service cmdvpn restart' : `systemctl restart ${s}`); if (apk) await signIn('sign-in, because the web page restarted too'); };
     offer(['good', '2099.01.01.0000'], ['current', '0000.00.00.0000']); await start(await wireguard(1), await openvpn(2)); await on(1); await working('WireGuard', 1); await use(1); await working('OpenVPN', 2); await use(0);
-    const wrong = (await must('system')).checks.filter(c => c.status !== 'ok'); check('System page: nothing wrong', !wrong.length, wrong);
+    const wrong = (await must('system')).checks.filter(c => c.status !== 'ok'); check('System page: nothing wrong', !wrong.length, wrong); await pinged();
     await builtIn('current', 'drop', 'switching', 'none'); await on(1);
     await inside('pkill -KILL -u vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1); await restart('vpngw-lockdown vpngw-net vpngw-socks'); await on(1); await working('Services restarted', 1);
     for (const hard of [true, false]) { const old = pid; if (hard) await sh(`kill -KILL ${pid}`); else await inside('reboot').catch(() => {}); await plug(old); await booted(); await signIn('sign-in after the restart'); await on(1); await working(`After ${hard ? 'a power cut' : 'a restart'}`, 1); }

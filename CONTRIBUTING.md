@@ -37,7 +37,7 @@ For changes to the firewall, tunnels, DNS, services or updates, also run the rea
 
 They need Linux with Docker and WireGuard in the kernel. Each scenario starts a real gateway with systemd in a made-up home network
 with a router, an internet and three VPN servers. The router and that internet record every packet, so a leak shows even if the gateway
-misses it. The scenarios are `wireguard`, `openvpn`, `failover`, `dns`, `restart`, `speed`, `providers`, `spare`, `alerts`, `update`, `auto`, `alarm` and `docker`, and run side by side.
+misses it. The scenarios are `wireguard`, `openvpn`, `failover`, `dns`, `restart`, `speed`, `providers`, `ping`, `spare`, `alerts`, `update`, `auto`, `alarm` and `docker`, and run side by side.
 `docker` tests the Docker image with exactly the rights in `compose.yaml`.
 `alarm` breaks the firewall on purpose, to prove that the tests would notice.
 

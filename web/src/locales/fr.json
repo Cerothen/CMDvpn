@@ -1106,7 +1106,10 @@
     "groups": "Noms de groupe du fournisseur, séparés par des virgules. Tous leurs membres peuvent se connecter.",
     "oidcIp": "Pour un fournisseur chez vous : l'adresse locale de ce qui répond pour lui, comme votre proxy inverse. Sans elle, le fournisseur est joint par le VPN, donc cette connexion échoue quand le VPN est en panne.",
     "oidcCa": "Nécessaire seulement si le certificat du fournisseur vient d'une autorité privée. Collez-le sous forme de texte.",
-    "vpnProviders": "Essayés de haut en bas jusqu'à ce que l'un fonctionne, à chaque test de débit de ce VPN. Sans aucun, le fournisseur principal est utilisé."
+    "vpnProviders": "Essayés de haut en bas jusqu'à ce que l'un fonctionne, à chaque test de débit de ce VPN. Sans aucun, le fournisseur principal est utilisé.",
+    "pingEvery": "Mesure la vitesse à laquelle une réponse revient à travers chaque VPN connecté, avec cinq paquets minuscules. 0 désactive cette mesure.",
+    "pingOthers": "Connecte chacun d'eux un instant, ce qui occupe une connexion de plus chez votre fournisseur VPN. 0 signifie seulement avec leur test de débit.",
+    "lookupServer": "L'adresse IPv4 d'un serveur DNS sur Internet ou chez votre fournisseur VPN. Vide : celui que ce VPN utilise."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -1183,7 +1186,8 @@
     "statistics": "Statistiques",
     "sso": "Authentification unique",
     "password": "Mot de passe",
-    "personal": "Personnel"
+    "personal": "Personnel",
+    "reach": "Ping et DNS"
   },
   "personal": {
     "language": "Langue",
@@ -1786,7 +1790,23 @@
     "chooseTheVpnsToChange": "Choisissez les VPN à modifier",
     "chooseWhatToChange": "Choisissez ce qu'il faut modifier",
     "notInstalledTheSpeedTest": "Pas installé. Les fournisseurs de tests de débit utilisés n'en ont pas besoin",
-    "vpnsChanged": "{{size}} VPN modifiés"
+    "vpnsChanged": "{{size}} VPN modifiés",
+    "enterAHostnameSuchAs": "Entrez un nom d'hôte comme example.com, ou une adresse IPv4",
+    "thatDnsServerCantBeReached": "Ce serveur DNS est sur votre réseau local, qui ne peut pas être atteint à travers un VPN",
+    "aPingOrDnsLookupIs": "Un ping ou une recherche DNS est déjà en cours",
+    "theGatewayIsBusyTrying": "La passerelle est en train d'essayer un autre VPN. Réessayez dans une minute",
+    "theVpnInUseChangedMeanwhile": "Le VPN utilisé a changé entre-temps. Réessayez",
+    "thePingTestWasInterrupted": "Le test de ping a été interrompu",
+    "pingThroughFailed": "Échec du ping à travers « {{name}} » : {{error}}",
+    "pythonIsNotInstalled": "Python n'est pas installé. La page Système explique comment l'ajouter",
+    "theTestThroughTheTunnel": "Le test à travers le tunnel s'est arrêté de façon inattendue",
+    "pingsAreNotAllowedHere": "Les pings ne sont pas autorisés ici. Dans le conteneur, exécutez : systemctl restart vpngw-net",
+    "theTunnelCantBeUsed": "Le tunnel ne peut pas servir à cela",
+    "theDnsServerDidNot": "Le serveur DNS n'a pas répondu",
+    "theDnsServerSentAn": "Le serveur DNS a envoyé une réponse illisible",
+    "minutesBetweenPings": "Minutes entre les pings",
+    "hoursBetweenPingsOf": "Heures entre les pings des autres VPN",
+    "pingTests": "Tests de ping"
   },
   "kind": {
     "vpn": {
@@ -1830,7 +1850,8 @@
   "commands": {
     "leakTest": "Lancer un test de fuite",
     "speedTest": "Tester le débit de tous les VPN",
-    "updateCheck": "Rechercher des mises à jour"
+    "updateCheck": "Rechercher des mises à jour",
+    "pingTest": "Tester le ping de tous les VPN"
   },
   "map": {
     "everyVpn": "Tous les VPN",
@@ -1857,5 +1878,46 @@
     "nothingYet": "Ajoutez un VPN et un client pour voir comment ils sont reliés.",
     "chooseOne": "Choisissez un client, un groupe ou un VPN pour suivre son chemin.",
     "onlyInUse": "Seulement ce qui est utilisé"
+  },
+  "reach": {
+    "ping": "Ping",
+    "pingMs": "{{ms}} ms de ping",
+    "pingAll": "Tester tous les pings",
+    "aPingOrLookupIsRunning": "Un ping ou une recherche DNS est en cours",
+    "noAnswer": "Pas de réponse",
+    "howLongAnAnswerTakes": "Le temps que met la réponse de chaque serveur VPN, mesuré dans le tunnel. Les VPN non connectés sont connectés un instant, à côté de celui utilisé.",
+    "connectedEvery_one": "Le ping des VPN connectés est mesuré chaque minute.",
+    "connectedEvery_other": "Le ping des VPN connectés est mesuré toutes les {{count, number}} minutes.",
+    "connectedNever": "Le ping des VPN connectés n'est pas mesuré automatiquement.",
+    "othersEvery_one": "Celui des autres est mesuré chaque heure.",
+    "othersEvery_other": "Celui des autres est mesuré toutes les {{count, number}} heures.",
+    "othersWithSpeed": "Celui des autres est mesuré en même temps que leur débit.",
+    "lastTime": "Dernière fois",
+    "varies": "Varie de",
+    "lost": "Perdus",
+    "measuredTo": "Mesuré jusqu'à",
+    "theVpnServer": "Serveur VPN",
+    "theInternet": "Internet derrière lui",
+    "dnsLookup": "Recherche DNS",
+    "asksThroughTheVpnYouChoose": "Interroge un serveur DNS à travers le VPN choisi, et par aucun autre chemin.",
+    "nameOrAddress": "Nom ou adresse IP",
+    "enterANameToLookUp": "Entrez un nom à rechercher",
+    "throughVpn": "À travers",
+    "theOneInUse": "Le VPN utilisé",
+    "theVpnsOwn": "Celui du VPN",
+    "lookUp": "Rechercher",
+    "connectingToTheVpn": "Connexion à « {{name}} » pour cela. Cela peut prendre une demi-minute.",
+    "answerFrom": "{{name}} : {{server}} a répondu à travers « {{vpn}} » en {{ms}} ms.",
+    "thisNameDoesntExist": "Ce nom n'existe pas.",
+    "theServerAnsweredWithAnError": "Le serveur DNS a répondu par une erreur ({{status}}). Essayez un autre serveur DNS.",
+    "noRecordsOfThisType": "Le nom existe, mais n'a rien de ce type.",
+    "answer": "Réponse",
+    "validFor": "Valable",
+    "seconds_one": "{{count, number}} seconde",
+    "seconds_other": "{{count, number}} secondes",
+    "pingConnectedEvery": "Ping des VPN connectés toutes les",
+    "pingTheOthersEvery": "Ping des autres VPN toutes les",
+    "minutesBetweenPings": "Minutes entre les pings",
+    "hoursBetweenPingsOfTheOthers": "Heures entre les pings des autres VPN"
   }
 }
