@@ -66,6 +66,7 @@ R`);
   const mac = (await sh('ip netns exec router cat /sys/class/net/eth0/address')).trim();
   bg('dump', ...ns('router', 'tcpdump', '-nlqi', 'eth0', '-w', `${T}/router.pcap`, `(ether dst ${mac} and not dst net 192.168.50.0/24 and not arp) or ip6`));
   bg('homedns', ...ns('router', 'node', `${CI}/internet.js`, 'dns', '192.168.71.5'));
+  bg('router', ...ns('router', 'node', `${CI}/internet.js`, 'router', `${T}/asked.log`, '192.168.50.1', HOME));
   bg('net', ...ns('net', 'node', `${CI}/internet.js`, 'internet', `${T}/net.log`));
 }
 const counter = async n => Number(/packets (\d+)/.exec(await sh(`ip netns exec router nft list counter inet watch ${n}`))[1]);
@@ -157,6 +158,8 @@ const updated = (what, f, s = 240) => until(what, async () => { let u = await ca
 const scenarios = {
   async wireguard() {
     await start(await wireguard(1, { host: 'vpn1.test' }), await wireguard(2)); await on(1); await working('WireGuard', 1);
+    const kept = (await must('status')).settings; await must('settings', { ...kept, homeIp: '' }); const h = await settled('the home router to tell its address', x => x.home.now, 60); await must('settings', kept);
+    check('Home address: the router told it, and only the gateway asked', h.home.now === HOME && !h.home.ip && lines(`${T}/asked.log`).every(x => x.src === GW && x.size === 2), [h.home, lines(`${T}/asked.log`).slice(-3)]); check('Connected VPNs: listed with their address', h.connected.length === 1 && h.connected[0].ip === EXIT(1), h.connected);
     await builtIn('current', 'drop', 'switching', 'none'); await use(0); await working('After the tests', 1);
     const s = await must('status'); check('DNS: the VPN\'s own server is used', s.dns.upstream === '10.2.1.1' && !s.dns.silent, s.dns); await caught();
   },

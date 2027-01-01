@@ -2,6 +2,7 @@
 // The made-up internet and the VPN servers' DNS. Every request is written down with the address it came from.
 //   node internet.js internet LOG      web sites and DNS servers, on every address
 //   node internet.js hook LOG ADDRESS  a server at home that alerts are sent to
+//   node internet.js router LOG ADDRESS PUBLIC   the home router, which tells its public address to whoever asks (NAT-PMP)
 //   node internet.js dns ADDRESS       a VPN's own DNS server: asks the internet, so its lookups come from the VPN's address
 const dgram = require('dgram'), net = require('net'), https = require('https'), fs = require('fs'), path = require('path');
 const [mode, arg] = process.argv.slice(2), NAMES = { 'example.com': '192.0.2.1', 'cloudflare.com': '192.0.2.2', 'speed.cloudflare.com': '192.0.2.50', 'api.github.com': '192.0.2.60', 'files.test': '192.0.2.50', 'vpn1.test': '203.0.113.11', 'vpn2.test': '203.0.113.12', 'vpn3.test': '203.0.113.13' };
@@ -19,6 +20,9 @@ if (mode === 'dns') {
   const s = dgram.createSocket('udp4');
   s.on('message', (q, from) => { const up = dgram.createSocket('udp4'), t = setTimeout(() => up.close(), 3000); up.on('message', a => { clearTimeout(t); up.close(); s.send(a, from.port, from.address); }); up.on('error', () => {}); up.send(q, 53, '216.239.32.10'); });
   s.bind(53, arg);
+} else if (mode === 'router') {
+  const [at, ip] = process.argv.slice(4), s = dgram.createSocket('udp4'), b = Buffer.alloc(12); b[1] = 128; Buffer.from(ip.split('.').map(Number)).copy(b, 8);
+  s.on('message', (q, from) => { log({ src: from.address, kind: 'router', size: q.length }); if (q.length === 2 && !q[0] && !q[1]) s.send(b, from.port, from.address); }); s.bind(5351, at);
 } else if (mode === 'hook') {
   require('http').createServer((q, s) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', () => { log({ src: q.socket.remoteAddress, body: b }); s.end('ok'); }); }).listen(8090, process.argv[4]);
 } else {

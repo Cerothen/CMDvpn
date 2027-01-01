@@ -6,7 +6,7 @@ fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ profiles: [['a', 
   clients: [c('1', 'Media server', '192.168.70.51', '02:00:00:00:00:51', 'media-server-4f2a'), c('2', 'Laptop browser', '', '', 'laptop-91bc'), c('3', 'Old phone', '192.168.70.88', '', 'old-phone-07de', false)],
   alerts: [['p', 'My phone', 'ntfy', ['leak', 'down', 'device'], { server: 'http://192.168.70.9:8090', topic: 'gateway' }], ['d', 'Home server channel', 'discord', ['leak', 'down', 'switch', 'device'], { webhook: 'https://discord.com/api/webhooks/123456/made-up' }]].map(([id, name, kind, events, f]) => ({ id, name, kind, events, enabled: true, data: JSON.stringify(f) })) }));
 const w = () => fs.writeFileSync(path.join(d, 'stats.json'), JSON.stringify([{ ip: '192.168.70.90', user: 'laptop-91bc', active: 3, total: 41, up: 1800000, down: 96000000, last: Date.now() }])); w(); setInterval(w, 3000);
-require('./demo-stats')(d);
+require('./demo-stats')(d); fs.writeFileSync(path.join(d, 'router'), '203.0.113.50'); // what the home router says its address is
 // Stands in for the updater: finds a made-up release, and installs nothing.
 const upd = path.join(d, 'upd'), ask = path.join(upd, 'ask/request'); fs.mkdirSync(path.dirname(ask), { recursive: true });
 setInterval(() => {

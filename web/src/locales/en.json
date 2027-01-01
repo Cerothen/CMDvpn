@@ -383,7 +383,8 @@
     "blockCaught_other": "The backup block caught {{count, number}} packets",
     "failedLast_one": "{{count, number}} failed at the last try",
     "failedLast_other": "{{count, number}} failed at the last try",
-    "done": "Done."
+    "done": "Done.",
+    "connectedVpns": "Connected VPNs"
   },
   "limits": {
     "enterADataLimitFrom": "Enter a data limit from 1 MB to 1000 TB.",
@@ -941,7 +942,13 @@
     "waiting": "{{waiting}} waiting",
     "theGatewayIsntAnsweringThis": "The gateway isn't answering. This is the last known state. Traffic stays blocked or on the current VPN.",
     "pageNotFound": "Page not found",
-    "openTheDashboard": "Open the dashboard"
+    "openTheDashboard": "Open the dashboard",
+    "publicIps": "Public IP addresses",
+    "home": "Home",
+    "homeIpAbout": "The public address of your home connection. VPNs hide it.",
+    "homeIpMissing": "Your router doesn't tell the gateway. Turn on NAT-PMP in the router, or enter the address under Settings, Network.",
+    "notKnown": "Not known",
+    "more": "+{{more, number}} more"
   },
   "state": {
     "vpnDown": "VPN down",

@@ -383,7 +383,8 @@
     "blockCaught_other": "Il blocco di riserva ha fermato {{count, number}} pacchetti",
     "failedLast_one": "{{count, number}} non riuscite all'ultimo tentativo",
     "failedLast_other": "{{count, number}} non riuscite all'ultimo tentativo",
-    "done": "Fatto."
+    "done": "Fatto.",
+    "connectedVpns": "VPN connesse"
   },
   "limits": {
     "enterADataLimitFrom": "Inserisci un limite di dati da 1 MB a 1000 TB.",
@@ -941,7 +942,13 @@
     "waiting": "{{waiting}} in attesa",
     "theGatewayIsntAnsweringThis": "Il gateway non risponde. Questo è l'ultimo stato noto. Il traffico resta bloccato o sulla VPN attuale.",
     "pageNotFound": "Pagina non trovata",
-    "openTheDashboard": "Apri il pannello"
+    "openTheDashboard": "Apri il pannello",
+    "publicIps": "Indirizzi IP pubblici",
+    "home": "Casa",
+    "homeIpAbout": "L'indirizzo pubblico della tua connessione di casa. Le VPN lo nascondono.",
+    "homeIpMissing": "Il router non lo comunica al gateway. Attiva NAT-PMP nel router oppure inserisci l'indirizzo in Impostazioni, Rete.",
+    "notKnown": "Sconosciuto",
+    "more": "+{{more, number}} altre"
   },
   "state": {
     "vpnDown": "VPN ferma",

@@ -21,6 +21,8 @@ Several things would have to fail at once:
 
 Before it connects, the gateway looks up the name of the VPN server outside the VPN. That is the only lookup it makes that way. A VPN file with an IP address instead of a name avoids even that.
 
+The home address in the sidebar is not looked up on the internet, because that would need a hole in the kill switch. The gateway asks your router for it, over your own network.
+
 The [leak watch](leak-tests.md#leak-watch) looks after all this every few minutes and loads a damaged firewall again. The [leak tests](leak-tests.md) try to get past it with real traffic.
 
 ## Design choices

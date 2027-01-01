@@ -126,7 +126,7 @@ const TEST = { net: '100.127.255.252/30', gw: '100.127.255.253', ip: '100.127.25
 // The "guard" chain is a second, independent block that also counts anything it catches.
 // The network port to the home network. Always eth0 in Proxmox and Docker. On a machine of its own, cmdvpn-setup finds it out.
 const LAN = /^[A-Za-z0-9_.-]{1,15}$/.test(process.env.VPNGW_LAN || '') ? process.env.VPNGW_LAN : 'eth0';
-function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, alertTo = [], test = false, probe = false, spare = false }) {
+function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false }) {
   // While rules are being replaced, Linux can look something up in a { } set that isn't filled yet. So a single value goes without one.
   const braces = a => `{ ${a.join(', ')} }`, set = a => a.length === 1 ? a[0] : braces(a), L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
@@ -178,6 +178,9 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     // Alerts to a server at home, such as your own ntfy. Only to its address, only from the service that sends them, and never to a DNS
     // server there, which could pass a lookup on to the internet. Everything else it sends has to go through the VPN.
     ...(alertTo.length ? [...['udp', 'tcp'].map(p => `  oifname ${L} ${p} dport { 53, 853 } meta skuid "vpngw-alert" drop`), `  oifname ${L} ip daddr ${set(alertTo)} meta l4proto { tcp, udp } meta skuid "vpngw-alert" accept`] : []),
+    // What is the public address at home? Asked of the home router itself, at its own address on the local network (NAT-PMP), so nothing goes out to
+    // the internet for it. Only that one address and port, and only the controller.
+    ...(askRouter ? [`  oifname ${L} ip daddr ${askRouter} udp dport 5351 meta skuid "vpngw-net" accept`] : []),
     // vpn1 only exists while a VPN that is not in use is being tested. Only the controller may use it: nothing is ever forwarded to it.
     ...(probe ? ['  oifname "vpn1" meta skuid "vpngw-net" accept'] : []),
     // vpn2 is the hot spare. It is just as closed until it is renamed to vpn0, which is when it takes over.

@@ -28,6 +28,14 @@ test('Kill switch: no packet from anyone leaves the LAN port for the internet', 
     A.ok(n > 4000); A.equal(nft.send(fw, from(51, { oif: 'eth0', v6: true })), 'blocked');
   }
 });
+test('Kill switch: asking the home router for its public address opens nothing else', () => {
+  const at = '192.168.70.1', off = nft.load(L.firewall(base)), on = nft.load(L.firewall({ ...base, askRouter: at })), q = { oif: 'eth0', uid: 'vpngw-net', s: '192.168.70.60', d: at, proto: 'udp', dport: 5351 };
+  A.equal(nft.send(off, q), 'blocked'); A.equal(nft.send(on, q), 'eth0');
+  for (const d of [at, '192.168.70.9', '192.168.71.1', '1.1.1.1', '198.51.100.7']) for (const proto of ['udp', 'tcp', 'icmp']) for (const dport of [53, 80, 443, 1900, 5350, 5351]) for (const uid of [0, 'vpngw-net', 'vpngw-web', 'vpngw-socks', 'vpngw-ovpn', 'vpngw-test', 'vpngw-alert']) for (const oif of ['eth0', 'vpn1', 'vpn2']) {
+    const p = { ...q, d, proto, dport, uid, oif }; if (JSON.stringify(p) !== JSON.stringify(q)) A.equal(nft.send(on, p), 'blocked', JSON.stringify(p));
+  }
+  for (const n of [51, 52, 53, 99]) A.equal(nft.send(on, from(n, { oif: 'eth0', d: '1.1.1.1', proto: 'udp', dport: 5351 })), 'blocked');
+});
 test('DNS: a client cannot reach a DNS server on another local network, and the proxy cannot reach a VPN server', () => {
   const nets = ['192.168.70.0/24', '192.168.71.0/24'], up = nft.load(L.firewall({ ...base, nets })), down = nft.load(L.firewall({ ...base, nets, vpnDns: '' }));
   for (const fw of [up, down]) for (const proto of ['udp', 'tcp']) for (const dport of [53, 853]) for (const state of ['new', 'established']) A.equal(nft.send(fw, from(51, { d: '192.168.71.5', proto, dport, state, oif: 'eth0' })), 'blocked');
@@ -402,6 +410,14 @@ test('Editing: many VPNs are added and deleted at once, all or none, with one co
   // big sets fit, and deleting everything only stops
   const big = Array.from({ length: 99 }, (_, i) => ({ name: 'v' + i, text: ov('v' + i) + '#' + 'x'.repeat(9000) })); r = await c.call('addProfiles', { files: big, login: id }); A.deepEqual([r.code, r.added], [200, 99], r.text); A.equal((await c.call('addProfile', { name: 'more', text: wg('nl') })).code, 400, 'full');
   s = await c.call('status'); A.equal(s.current, us, 'not interrupted'); A.equal((await c.call('removeProfiles', { ids: s.profiles.map(p => p.id) })).code, 200); s = await c.until(x => x.state === 'stopped' && !x.busy, 'stopped'); A.deepEqual(s.profiles, []); A.equal(s.enabled, true); A.equal(s.logins.length, 1); noLeaks(d);
+});
+test('Live: the public addresses at home and of every connected VPN', async t => {
+  const { d, c } = await boot(t), says = ip => fs.writeFileSync(path.join(d, 'router'), ip); await c.call('login', { password: 'demo-password' }); let s = await c.call('status'); A.deepEqual([s.connected, s.home.now], [[], '']);
+  await c.call('settings', { ...SET, homeIp: '192.0.2.77', spare: true }); await add(c, 'nl', 'ch', 'us'); await c.on(); s = await c.until(x => x.connected.length === 2, 'the hot spare'); const [nl, ch] = s.profiles.map(p => p.id);
+  A.deepEqual(s.connected, [{ id: nl, ip: '198.51.100.24', spare: false }, { id: ch, ip: '198.51.100.88', spare: true }]); A.equal(s.home.now, '192.0.2.77', 'from the settings, while the router says nothing');
+  says('192.0.2.99'); s = await c.until(x => x.home.now === '192.0.2.99', 'the router to answer'); A.equal(s.home.ip, '192.0.2.77', 'the leak tests keep to the settings');
+  says('100.64.0.9'); await c.until(x => x.home.now === '192.0.2.77', 'an address behind another router not to count');
+  await c.call('disconnect'); s = await c.until(x => x.state === 'stopped' && !x.busy, 'stopped'); A.deepEqual(s.connected, []); noLeaks(d);
 });
 test('Hot spare: takes over without connecting, whatever the kernel can rename, and nothing leaks', async t => {
   const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); A.equal((await c.call('status')).settings.spare, false, 'off by default'); await c.call('addClient', { name: 'pc', ip: '192.168.70.51' }); const on = { ...SET, spare: true }; await add(c, 'nl', 'ch', 'us'); await c.on(); A.equal((await c.call('settings', on)).code, 200);

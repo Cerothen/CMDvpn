@@ -37,7 +37,7 @@ export interface Status {
   /** Null while it is switched off. */ spare: { id: string; name: string; state: 'ready' | 'connecting' | 'none'; error: string } | null; /** The VPNs that are switched on, best first. */ ranking: { id: string; mbps: number; drops: number; failing: boolean }[];
   failback: { name: string; state: 'picked' | 'manual' | 'quiet' | 'daily' | 'steady' | 'waiting'; at: number } | null; watch: { t: number; ok: boolean; leak: boolean; checks: Check[] }; quietHour: string;
   lan: { ip: string; router: string; own: string } | null; clients: Client[]; unknown: Unknown[]; profiles: Vpn[]; logins: SavedLogin[]; alerts: Alert[];
-  dns: { listen: string; upstream: string; source: string; silent: string; seenAs: string; bootstrap: string[]; needed: boolean }; /** ip: what the home address or hostname stands for now. */ home: { ip: string; error: string }; forwards: Forward[]; settings: Settings;
+  dns: { listen: string; upstream: string; source: string; silent: string; seenAs: string; bootstrap: string[]; needed: boolean }; /** ip: what the home address or hostname stands for now. */ home: { ip: string; error: string; /** Home's public address, from the home router or else from the settings. Blank if neither knows. */ now: string }; /** Every VPN that traffic gets through now, the one in use first. spare: it is only kept ready. */ connected: { id: string; ip: string; spare: boolean }[]; forwards: Forward[]; settings: Settings;
 }
 export interface LeakRun { t: number; auto: boolean; vpn: string; ok: boolean; leak: boolean; list: TestResult[] }
 export interface WatchRun { t: number; leak: boolean; vpn: string; checks: Check[] }

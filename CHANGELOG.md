@@ -7,6 +7,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ### New
 - **Map**: a page that shows which client goes through which VPN, with the state of each path in colour.
+- The bottom of the sidebar shows the public address of your home connection and of each connected VPN. The gateway gets the home address from your router (NAT-PMP) without sending anything outside the VPN, or else from **Settings > Network**.
 
 ## v2026.12.31.1646
 

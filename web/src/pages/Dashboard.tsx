@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { useStatus, type Status } from '../app/api';
 import { ago, agoMid, size, time } from '../app/format';
+import { connectedVpns } from '../app/Ips';
 import { backText, StateBadge, spareText, stateText } from '../app/state';
 import { useEditor } from '../kit/EditorStack';
 import { Line } from '../kit/parts';
@@ -61,7 +62,7 @@ function FirstSteps({ s }: { s: Status }) {
 
 export function Dashboard() {
   const s = useStatus(), nav = useNavigate();
-  const vpn = s.profiles.find((p) => p.current), active = s.clients.filter((c) => c.access.open).length;
+  const vpn = s.profiles.find((p) => p.current), active = s.clients.filter((c) => c.access.open).length, connected = connectedVpns(s);
   return (
     <Stack>
       <Warnings s={s} />
@@ -86,6 +87,12 @@ export function Dashboard() {
           </Stack>
         </SimpleGrid>
       </Card>
+      {connected.length > 1 && (
+        <Card withBorder>
+          <Title order={5} mb="xs">{t('dashboard.connectedVpns')}</Title>
+          <Stack gap={6}>{connected.map((v) => <Line key={v.id} label={v.spare ? `${v.name} (${t('common.hotSpare')})` : v.name}>{v.ip || t('shell.notKnown')}</Line>)}</Stack>
+        </Card>
+      )}
       <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }}>
         <Tile label={t('nav.vpns')} value={s.profiles.length} sub={t('dashboard.failedLast', { count: s.profiles.filter((p) => p.result && !p.result.ok).length })} page="vpns" />
         <Tile label={t('common.clients')} value={s.clients.length} sub={t('dashboard.withAccessNow', { active })} page="clients" />

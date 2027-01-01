@@ -383,7 +383,8 @@
     "blockCaught_other": "Die Reservesperre hat {{count, number}} Pakete gestoppt",
     "failedLast_one": "{{count, number}} beim letzten Versuch fehlgeschlagen",
     "failedLast_other": "{{count, number}} beim letzten Versuch fehlgeschlagen",
-    "done": "Erledigt."
+    "done": "Erledigt.",
+    "connectedVpns": "Verbundene VPNs"
   },
   "limits": {
     "enterADataLimitFrom": "Geben Sie ein Datenlimit von 1 MB bis 1000 TB ein.",
@@ -941,7 +942,13 @@
     "waiting": "{{waiting}} wartend",
     "theGatewayIsntAnsweringThis": "Das Gateway antwortet nicht. Das ist der letzte bekannte Stand. Der Datenverkehr bleibt gesperrt oder beim jetzigen VPN.",
     "pageNotFound": "Seite nicht gefunden",
-    "openTheDashboard": "Dashboard öffnen"
+    "openTheDashboard": "Dashboard öffnen",
+    "publicIps": "Öffentliche IP-Adressen",
+    "home": "Zuhause",
+    "homeIpAbout": "Die öffentliche Adresse Ihres Anschlusses zu Hause. VPNs verbergen sie.",
+    "homeIpMissing": "Ihr Router teilt sie dem Gateway nicht mit. Schalten Sie NAT-PMP im Router ein oder geben Sie die Adresse unter Einstellungen, Netzwerk ein.",
+    "notKnown": "Unbekannt",
+    "more": "+{{more, number}} weitere"
   },
   "state": {
     "vpnDown": "VPN ausgefallen",

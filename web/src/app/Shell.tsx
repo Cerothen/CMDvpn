@@ -8,6 +8,7 @@ import { HelpLink, HelpTopic } from '../help/help';
 import { pageHelp } from '../help/topics';
 import { api, signOut, useLive, useStatus } from './api';
 import { ConnectWindow } from './Connect';
+import { PublicIps } from './Ips';
 import { Logo } from './Logo';
 import { LoginCard } from './ProxyLogin';
 import { Palette } from './Palette';
@@ -96,7 +97,7 @@ function Frame() {
             </div>
           ))}
         </AppShell.Section>
-        <AppShell.Section p="xs"><Group gap="xs" wrap="nowrap"><StateBadge s={s} /><Text size="xs" c="dimmed" truncate>{s.profiles.find((p) => p.current)?.name}</Text></Group></AppShell.Section>
+        <AppShell.Section p="xs"><Stack gap="xs"><Group gap="xs" wrap="nowrap"><StateBadge s={s} />{s.state !== 'connected' && <Text size="xs" c="dimmed" truncate>{s.profiles.find((p) => p.current)?.name}</Text>}</Group><PublicIps s={s} onGo={close} /></Stack></AppShell.Section>
       </AppShell.Navbar>
       <AppShell.Main>
         {offline && <Alert color="orange" mb="md" role="status">{t('shell.theGatewayIsntAnsweringThis')}</Alert>}

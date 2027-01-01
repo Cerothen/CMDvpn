@@ -212,7 +212,7 @@ let asking = []; // DNS servers that may be asked for VPN servers' names, only w
 const applyFirewall = () => inTurn(async () => {
   await collect(); fold(); rulesNow = ''; const open = accessKey();
   await run('nft', ['-f', '-'], L.firewall({ lan: LAN, ip: info.ip, nets: info.nets, endpoints: [...(live ? live.endpoints : []), ...(probe ? probe.endpoints : []), ...(spare ? spare.endpoints : []), ...[...closing].flatMap(t => t.endpoints)], probe: !!probe, spare: !!spare, vpnDns: live ? live.dns : '',
-    socksPort: cfg.socks.enabled ? cfg.socks.port : 0, clients: identities(), forwards: portList(), webOut: cfg.webOut && (!cfg.webOut.ip || inLan(cfg.webOut.ip)) ? cfg.webOut : null, alertTo: [...new Set(cfg.alerts.map(alertHome).filter(ip => ip && inLan(ip)))], test: testing, bootstrapDns: asking }));
+    socksPort: cfg.socks.enabled ? cfg.socks.port : 0, clients: identities(), forwards: portList(), webOut: cfg.webOut && (!cfg.webOut.ip || inLan(cfg.webOut.ip)) ? cfg.webOut : null, alertTo: [...new Set(cfg.alerts.map(alertHome).filter(ip => ip && inLan(ip)))], askRouter: askable(), test: testing, bootstrapDns: asking }));
   accessNow = open;
 });
 // Lookups meant for the tunnel. All are cancelled before it goes away, so none can be retried outside it.
@@ -252,6 +252,20 @@ async function lookHome() {
   try { const all = await r.resolve4(host); ip = all.find(L.isPublic) || ''; if (!ip) error = `${host} has no public IPv4 address`; } catch { error = `${host} could not be looked up`; } finally { lookups.delete(r); }
   if (cfg.homeIp !== host) return; if (ip) home.ip = ip; home.error = error;
 }
+// Home's public address as the page shows it. The home router is asked for it, over the local network only: asking a website without the VPN would
+// need a hole in the kill switch. Many routers have this turned off, or sit behind another one. Then it is the address from the settings, if any.
+// The leak tests don't use the router's answer: they compare with what the person entered.
+const router = { at: '', ip: '', next: 0, fails: 0, asking: false };
+const askable = () => info && net.isIPv4(info.router) && onOwnNet(info.router) ? info.router : '';
+async function askRouter() {
+  const at = askable(); if (router.at !== at) Object.assign(router, { at, ip: '', next: 0, fails: 0 });
+  if (!at || router.asking || Date.now() < router.next) return; router.asking = true;
+  const ip = await sys.routerSays(at); router.asking = false; if (router.at !== at) return;
+  router.ip = L.isPublic(ip) ? ip : ''; router.fails = router.ip ? 0 : router.fails + 1;
+  router.next = Date.now() + (router.ip ? 300 : Math.min(1800, 15 * 2 ** router.fails)) * sys.second;
+}
+// Every VPN that traffic gets through now, the one in use first. spare: it is only kept ready.
+const connectedView = () => [...(live && st.state === 'connected' ? [{ id: st.current, ip: st.publicIp, spare: false }] : []), ...(spare && spare.ready ? [{ id: spare.id, ip: spare.ip, spare: true }] : [])];
 const bootstrap = () => cfg.bootstrapDns.length ? cfg.bootstrapDns : [DEFAULT_DNS];
 async function resolveAll(remotes) {
   const out = [], need = remotes.some(r => !net.isIPv4(r.host)), far = need ? bootstrap().filter(d => !inLan(d)) : [];
@@ -452,7 +466,7 @@ async function limitCheck() {
   if (i >= 0 && now.has(st.current)) go((i + 1) % cfg.profiles.length, 'limit');
   else if (st.state === 'stopped' && !busy && usable().length) go(0, 'start');
 }
-let accessing = false; const doorman = setInterval(() => { if (accessing) return; accessing = true; limitCheck().catch(e => log(e.message)).then(accessCheck).catch(e => log(e.message)).finally(() => { accessing = false; }); }, sys.second);
+let accessing = false; const doorman = setInterval(() => { void askRouter(); if (accessing) return; accessing = true; limitCheck().catch(e => log(e.message)).then(accessCheck).catch(e => log(e.message)).finally(() => { accessing = false; }); }, sys.second);
 
 // ---- one network change at a time
 let chain = Promise.resolve(), busy = 0;
@@ -1078,7 +1092,7 @@ const api = {
       profiles: cfg.profiles.map(p => { const c = L.parseVpn(p.text); const { ips, ...sum } = totals.vpn[p.id] || {}; return { id: p.id, name: p.name, enabled: isOn(p), ...limitView('vpn', p), type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', login: p.login || '', current: p.id === st.current, exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p.id), rx: 0, tx: 0, ms: 0, connects: 0, drops: 0, fails: 0, ...sum }; }),
       logins: cfg.logins.map(({ id, name, user }) => ({ id, name, user })), alerts: cfg.alerts.map(alertView),
       dns: { listen: info ? info.ip : '', upstream: live ? live.dns : '', source: live ? live.source : '', silent: live && live.choices[0] && live.dns !== live.choices[0].ip ? live.choices[0].ip : '', seenAs: st.resolver, bootstrap: bootstrap(), needed: cfg.profiles.filter(isOn).some(p => L.parseVpn(p.text).remotes.some(r => !net.isIPv4(r.host))) },
-      home: { ip: homeIp(), error: home.host === cfg.homeIp ? home.error : '' },
+      home: { ip: homeIp(), error: home.host === cfg.homeIp ? home.error : '', now: router.ip || homeIp() }, connected: connectedView(),
       forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), settings: { lanNets: cfg.lanNets, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, autoApprove: cfg.autoApprove, socks: { ...cfg.socks }, order: cfg.order, spare: cfg.spare, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, updates: cfg.updates, timezone: cfg.timezone } };
   },
   async health() { // shown without signing in, so no names or addresses

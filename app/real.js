@@ -19,6 +19,15 @@ exports.publicIp = () => new Promise((ok, no) => {
   });
   r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', no);
 });
+// The home router's own answer to "what is your public address" (NAT-PMP, RFC 6886), or '' without one: two bytes to its address on the local
+// network, and twelve back. Nothing leaves the home network for it. The socket is connected, so only the router itself can answer.
+exports.routerSays = router => new Promise(ok => {
+  const s = require('dgram').createSocket('udp4'); let timer, n = 0;
+  const end = ip => { clearTimeout(timer); try { s.close(); } catch { /* closed already */ } ok(ip); }, none = () => end('');
+  const ask = () => { if (++n > 4) return none(); s.send(Buffer.from([0, 0]), e => { if (e) none(); }); timer = setTimeout(ask, 250 * 2 ** (n - 1)); };
+  s.on('error', none); s.on('message', b => { if (b.length >= 12 && b[0] === 0 && b[1] === 128) end(b.readUInt16BE(2) ? '' : [...b.subarray(8, 12)].join('.')); });
+  s.connect(5351, router, e => { if (e) none(); else ask(); });
+});
 exports.resolver = (servers, timeout = 4000) => { const r = new (require('dns').promises.Resolver)({ timeout, tries: 2 }); r.setServers(servers); return r; };
 exports.tester = cmd => new Promise((ok, no) => {
   const q = http.request({ socketPath: '/run/vpngw-test/test.sock', method: 'POST', timeout: 30000 }, r => { let b = ''; r.on('data', d => { b += d; }); r.on('end', () => { try { const j = JSON.parse(b); j.error ? no(new Error(j.error)) : ok(j); } catch (e) { no(e); } }); });

@@ -383,7 +383,8 @@
     "blockCaught_other": "Le blocage de secours a arrêté {{count, number}} paquets",
     "failedLast_one": "{{count, number}} en échec au dernier essai",
     "failedLast_other": "{{count, number}} en échec au dernier essai",
-    "done": "Fait."
+    "done": "Fait.",
+    "connectedVpns": "VPN connectés"
   },
   "limits": {
     "enterADataLimitFrom": "Entrez une limite de données de 1 Mo à 1000 To.",
@@ -941,7 +942,13 @@
     "waiting": "{{waiting}} en attente",
     "theGatewayIsntAnsweringThis": "La passerelle ne répond pas. Voici le dernier état connu. Le trafic reste bloqué ou sur le VPN actuel.",
     "pageNotFound": "Page introuvable",
-    "openTheDashboard": "Ouvrir le tableau de bord"
+    "openTheDashboard": "Ouvrir le tableau de bord",
+    "publicIps": "Adresses IP publiques",
+    "home": "Domicile",
+    "homeIpAbout": "L'adresse publique de votre connexion à domicile. Les VPN la masquent.",
+    "homeIpMissing": "Votre routeur ne l'indique pas à la passerelle. Activez NAT-PMP dans le routeur, ou saisissez l'adresse sous Paramètres, Réseau.",
+    "notKnown": "Inconnue",
+    "more": "+{{more, number}} autres"
   },
   "state": {
     "vpnDown": "VPN en panne",
