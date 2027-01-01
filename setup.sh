@@ -14,7 +14,7 @@ LAN=$(sed -n 's/^LAN=\([A-Za-z0-9_.-]\{1,15\}\)$/\1/p' /etc/cmdvpn.conf 2>/dev/n
 # <<< lan
 if [ "${1:-}" != --offline ] && [ -z "$PACKAGE" ]; then
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl tcpdump iperf3 python3 python3-requests python3-requests-oauthlib python3-yaml python3-markdown python3-click python3-certifi python3-cryptography python3-paho-mqtt xz-utils libatomic1 openssh-server unattended-upgrades >/dev/null
+  apt-get install -y -qq --no-install-recommends nftables wireguard-tools openvpn iproute2 procps openssl ca-certificates curl tcpdump iperf3 python3 python3-requests python3-requests-oauthlib python3-yaml python3-markdown python3-click python3-certifi python3-cryptography python3-paho-mqtt python3-aioquic xz-utils libatomic1 openssh-server unattended-upgrades >/dev/null
   # Node.js LTS through nvm. It lives in /opt because the service users cannot read /root.
   NVM_VERSION=v0.42.0
   export NVM_DIR=/opt/nvm
@@ -64,10 +64,10 @@ systemctl disable --now openvpn iperf3 >/dev/null 2>&1 || true
 # The Docker image uses the parts between >>> and <<< too. See docker/start.sh.
 # >>> users
 # One user per job. The controller joins the other groups so it can hand each service its own settings file.
-for u in net web socks ovpn test names alert speed; do
+for u in net web socks ovpn test names alert speed dns; do
   id "vpngw-$u" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "vpngw-$u"
 done
-usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names,vpngw-alert,vpngw-speed vpngw-net
+usermod -aG vpngw-web,vpngw-socks,vpngw-ovpn,vpngw-test,vpngw-names,vpngw-alert,vpngw-speed,vpngw-dns vpngw-net
 # May read the key that the saved VPNs and sign-in secrets are encrypted with.
 getent group vpngw-key >/dev/null || groupadd --system vpngw-key
 usermod -aG vpngw-key vpngw-net
@@ -268,6 +268,24 @@ $SAFE
 [Install]
 WantedBy=multi-user.target
 U
+unit vpngw-dns <<U
+[Unit]
+Description=VPN gateway: encrypted DNS and blocklists
+After=vpngw-net.service
+[Service]
+User=vpngw-dns
+ExecStart=$NODE /opt/vpngw/app/dns.js
+RuntimeDirectory=vpngw-dns
+# The last copy of each blocklist.
+StateDirectory=vpngw-dns
+StateDirectoryMode=0700
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+LimitNOFILE=16384
+$SAFE
+[Install]
+WantedBy=multi-user.target
+U
 unit vpngw-alert <<U
 [Unit]
 Description=VPN gateway: sends alerts with Apprise
@@ -445,7 +463,7 @@ chown vpngw-net /etc/resolv.conf
 
 systemctl daemon-reload
 systemd-tmpfiles --create /etc/tmpfiles.d/vpngw.conf
-systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-speed vpngw-updater.path
+systemctl enable -q vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-speed vpngw-dns vpngw-updater.path
 [ -z "$OURS" ] || [ ! -x /usr/bin/unattended-upgrade ] || systemctl restart apt-daily.timer apt-daily-upgrade.timer
 # A version that kept crashing uses up systemd's restarts. Without this the old one couldn't start again when an update is undone.
 systemctl reset-failed 'vpngw-*' 2>/dev/null || true
@@ -453,5 +471,5 @@ systemctl reset-failed 'vpngw-*' 2>/dev/null || true
 sync -f /etc 2>/dev/null || sync
 systemctl restart vpngw-lockdown
 systemctl restart vpngw-updater.path
-systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-speed
+systemctl restart vpngw-net vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-speed vpngw-dns
 if [ -f /etc/vpngw-web/auth.json ]; then systemctl restart vpngw-web; fi

@@ -12,9 +12,42 @@ Which networks at home may use the gateway, how names are looked up, and the pro
 
 Lookups from clients always go through the VPN. Lookups that clients send to another DNS server at home are redirected through the VPN too.
 
-If the DNS server stops answering, a backup one is used through the same VPN: 1.1.1.1 or 9.9.9.9. If none answers, the next VPN takes over. It goes back to the usual server once that works again.
+If that DNS server stops answering, a backup one is used through the same VPN: 1.1.1.1 or 9.9.9.9. If none answers, the next VPN takes over. It goes back to the usual server once that works again.
 
-The gateway forwards lookups. It doesn't run a DNS server of its own. For the [statistics](statistics.md#hostnames) it counts which names clients look up, unless you turn that off.
+### Choose the server
+
+| Choice | Where lookups go |
+| --- | --- |
+| **Automatic** | The server of the VPN provider |
+| **Encrypted** | A server on the internet, over TLS, HTTPS or QUIC |
+| **Unencrypted** | A server on the internet, at the IP address you enter |
+
+All three go through the VPN. Encryption also hides the lookups from the VPN provider and from everyone between it and the DNS server. The DNS server itself still sees them, and **Websites see lookups from** then shows its address or one of its provider.
+
+Pick a provider or write the address yourself, such as `tls://dns.example.com`, `https://dns.example.com/dns-query` or `quic://dns.example.com`. You can enter up to three with commas between: the next one is used when one fails. **Try it** asks each one through the VPN before you save.
+
+If no encrypted server answers, lookups are blocked. They are never sent unencrypted instead. Only the DNS server's own name is looked up with the VPN's server.
+
+With an encrypted server, all ordinary lookups of a client go there, also those it sends to another DNS server. A device or browser that encrypts its own lookups isn't redirected: those go through the VPN to the server it chose.
+
+[A single client](clients.md#dns-of-a-client) can have another server. Alerts, update checks and the gateway's own lookups always use the VPN's server.
+
+### Blocklists
+
+A lookup gets no answer if it leads to an IP address on a blocklist, or if the name itself is on one.
+
+1. Press **Add a list** and choose a known one, or enter the address of another. It must start with `https://`.
+2. Add IP addresses, networks or hostnames of your own under **Also block**.
+3. If something you need is blocked, add its name under **Never block**.
+4. Press **Save**.
+
+Lists can hold IP addresses, networks, hostnames, hosts files and the common formats of ad blockers. They are fetched through the VPN and updated every day. If that fails, the last copy stays in use. **Recently blocked** shows what was stopped and why, unless you turned off counting hostnames.
+
+Blocklists work with every DNS choice, and can be switched off for [a single client](clients.md#dns-of-a-client). They only stop lookups. A device that already knows an IP address can still connect to it, and so can one that encrypts its own lookups.
+
+### What is counted
+
+For the [statistics](statistics.md#hostnames) it counts which names clients look up, unless you turn that off.
 
 ## Proxies
 

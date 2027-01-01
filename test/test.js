@@ -22,8 +22,8 @@ test('Kill switch: no packet from anyone leaves the LAN port for the internet', 
     for (const d of ['1.1.1.1', '8.8.8.8', '203.0.113.9', '10.2.0.1', '198.51.100.7']) for (const proto of ['tcp', 'udp', 'icmp']) for (const dport of [53, 443, 1194, 51820, 6881]) for (const dir of ['original', 'reply']) for (const state of ['new', 'established', 'related']) for (const dnat of [false, true]) {
       const o = { d, proto, dport, dir, state, dnat };
       for (const c of [51, 52, 53, 54, 99]) { for (const oif of ['eth0', 'vpn1', 'vpn2', 'vpnx']) A.equal(nft.send(fw, from(c, { ...o, oif })), 'blocked'); n++; }
-      for (const uid of [0, 'vpngw-socks', 'vpngw-web', 'vpngw-ovpn', 'vpngw-test', 'vpngw-alert']) if (dir === 'original') for (const oif of ['vpn1', 'vpn2']) A.equal(nft.send(fw, { oif, uid, ...o }), 'blocked', 'the test tunnel and the hot spare are only for the controller');
-      for (const uid of [0, 'vpngw-net', 'vpngw-web', 'vpngw-socks', 'vpngw-ovpn', 'vpngw-test', 'vpngw-alert']) { const r = nft.send(fw, { oif: 'eth0', s: '192.168.70.60', uid, ...o }); n++; if (r !== 'blocked') A.ok(d === '203.0.113.9' && proto === 'udp' && dport === 51820, `${uid} ${JSON.stringify(o)} ${r}`); }
+      for (const uid of [0, 'vpngw-socks', 'vpngw-web', 'vpngw-ovpn', 'vpngw-test', 'vpngw-alert', 'vpngw-dns']) if (dir === 'original') for (const oif of ['vpn1', 'vpn2']) A.equal(nft.send(fw, { oif, uid, ...o }), 'blocked', 'the test tunnel and the hot spare are only for the controller');
+      for (const uid of [0, 'vpngw-net', 'vpngw-web', 'vpngw-socks', 'vpngw-ovpn', 'vpngw-test', 'vpngw-alert', 'vpngw-dns']) { const r = nft.send(fw, { oif: 'eth0', s: '192.168.70.60', uid, ...o }); n++; if (r !== 'blocked') A.ok(d === '203.0.113.9' && proto === 'udp' && dport === 51820, `${uid} ${JSON.stringify(o)} ${r}`); }
     }
     A.ok(n > 4000); A.equal(nft.send(fw, from(51, { oif: 'eth0', v6: true })), 'blocked');
   }
@@ -31,7 +31,7 @@ test('Kill switch: no packet from anyone leaves the LAN port for the internet', 
 test('Kill switch: asking the home router for its public address opens nothing else', () => {
   const at = '192.168.70.1', off = nft.load(L.firewall(base)), on = nft.load(L.firewall({ ...base, askRouter: at })), q = { oif: 'eth0', uid: 'vpngw-net', s: '192.168.70.60', d: at, proto: 'udp', dport: 5351 };
   A.equal(nft.send(off, q), 'blocked'); A.equal(nft.send(on, q), 'eth0');
-  for (const d of [at, '192.168.70.9', '192.168.71.1', '1.1.1.1', '198.51.100.7']) for (const proto of ['udp', 'tcp', 'icmp']) for (const dport of [53, 80, 443, 1900, 5350, 5351]) for (const uid of [0, 'vpngw-net', 'vpngw-web', 'vpngw-socks', 'vpngw-ovpn', 'vpngw-test', 'vpngw-alert']) for (const oif of ['eth0', 'vpn1', 'vpn2']) {
+  for (const d of [at, '192.168.70.9', '192.168.71.1', '1.1.1.1', '198.51.100.7']) for (const proto of ['udp', 'tcp', 'icmp']) for (const dport of [53, 80, 443, 1900, 5350, 5351]) for (const uid of [0, 'vpngw-net', 'vpngw-web', 'vpngw-socks', 'vpngw-ovpn', 'vpngw-test', 'vpngw-alert', 'vpngw-dns']) for (const oif of ['eth0', 'vpn1', 'vpn2']) {
     const p = { ...q, d, proto, dport, uid, oif }; if (JSON.stringify(p) !== JSON.stringify(q)) A.equal(nft.send(on, p), 'blocked', JSON.stringify(p));
   }
   for (const n of [51, 52, 53, 99]) A.equal(nft.send(on, from(n, { oif: 'eth0', d: '1.1.1.1', proto: 'udp', dport: 5351 })), 'blocked');
@@ -839,6 +839,16 @@ test('Isolated clients: the firewall lets each into its own VPN and nowhere else
   const text = o => L.firewall({ ...base, iso: { places: PLACES, pool: POOL, on: [], forwards: [], ...o } }), only = { proto: 'tcp', port: 8444, ip: a.ip, toPort: 80, only: ['192.168.70.7'] }; A.match(text({ on: [['iso10', a.ip, '0x00040000']], forwards: [only] }), /ip saddr \{ 192\.168\.70\.7 \} ip daddr 192\.168\.70\.60 tcp dport 8444 ct mark set 0x200000/); A.doesNotMatch(text({ forwards: [only] }), /8444/);
   A.equal(L.firewall({ ...base, iso: { places: [], pool: POOL, on: [] } }), L.firewall(base), 'nothing extra without one');
 });
+test('Isolated clients: the DNS service answers them, each through its own VPN', () => {
+  const [a, b, c] = PLACES, rules = [{ n: 0, k: 0, port: 20001, all: true }, { n: 2, k: 10, port: 20002, all: true }], on = [['iso10', a.ip, '0x00040000'], ['iso20', b.ip, '0x0201000a'], ['eth2', c.ip, L.LANE.mark(0)]], fw = isoFw({ on }, { dns: rules });
+  const at = (p, dport, x = {}, f = fw) => nft.run(f, 'input', { iif: p.dev, s: p.ip, d: p.gw, mac: M(1), mark: Number((on.find(o => o[0] === p.dev) || [])[2]), proto: 'udp', dport, dnat: true, ...x });
+  for (const proto of ['udp', 'tcp']) for (const state of ['new', 'established']) {
+    const x = { proto, state }; A.equal(at(a, 20001, x), 'accept'); A.equal(at(b, 20002, x), 'accept'); A.equal(at(a, 20002, x), 'drop', 'the port of another VPN'); A.equal(at(b, 20001, x), 'drop'); A.equal(at(c, 20001, x), 'drop', 'its VPN is gone');
+    A.equal(at(a, 20001, { ...x, dnat: false }), 'drop', 'directly'); A.equal(at(a, 20001, { ...x, s: b.ip }), 'drop', 'with the address of another'); A.equal(at(a, 20001, x, isoFw({ on: [] }, { dns: rules })), 'drop', 'switched off');
+    for (const oif of ['vpn0', 'vpn10', 'eth0']) for (const p of PLACES) for (const dnat of [false, true]) A.equal(nft.send(fw, { iif: p.dev, oif, s: p.ip, d: '8.8.8.8', mac: M(1), proto, dport: 53, state, dnat }), 'blocked', 'no lookup gets past it');
+  }
+  const text = L.firewall({ ...base, dns: rules, iso: { places: PLACES, pool: POOL, on, forwards: [] } }); A.match(text, /iifname @iso_devs meta mark and 0xff05ffff == 0x0*40000 udp dport 53 redirect to :20001/); A.match(text, /iifname @iso_devs meta mark and 0xff05ffff == 0x0*201000a tcp dport 53 redirect to :20002/);
+});
 test('Isolated clients: addresses, and what may be chosen', async () => {
   const bad = (f, m) => Object.assign(new Error(m), { field: f }), o = { pool: POOL, nets: ['192.168.70.0/24'], ports: ['eth0', 'eth1'], lan: 'eth0', bad }, no = (b, others, field, x) => A.throws(() => I.check(b, others, { ...o, ...x }), e => e.field === field);
   A.equal(I.check({ port: '' }, [], o), null); A.equal(I.check({}, [], o), null); const a = { name: 'a', ...I.check({ port: 'eth1', vlan: 10 }, [], o) }; A.deepEqual(a, { name: 'a', port: 'eth1', vlan: 10, slot: 10, ip: '10.213.0.42', mac: '' }); A.equal(I.place(a, POOL, 'eth0').gw, '10.213.0.41');
@@ -884,7 +894,7 @@ test('Kill switch: a bound client only ever gets into its own VPN, and nowhere w
   const fw = lanesFw(), go = (uid, s, oif) => nft.send(fw, { oif, uid, s, d: '1.1.1.1', proto: 'tcp', dport: 443 }), F = L.LANE.from;
   A.equal(go('vpngw-socks', F(10), 'vpn10'), 'vpn10'); A.equal(go('vpngw-socks', F(12), 'vpn0'), 'vpn0'); A.equal(go('vpngw-socks', '10.2.0.2', 'vpn0'), 'vpn0', 'clients without a group');
   for (const [s, oif] of [[F(10), 'vpn0'], [F(11), 'vpn0'], [F(12), 'vpn10'], [F(10), 'vpn11'], [F(11), 'vpn11'], [F(10), 'eth0'], [F(12), 'eth0'], ['192.168.70.60', 'vpn10']]) A.equal(go('vpngw-socks', s, oif), 'blocked', `${s} by ${oif}`);
-  for (const uid of ['vpngw-web', 'vpngw-alert', 'vpngw-ovpn', 'vpngw-test', 0]) for (const oif of ['vpn10', 'vpn11']) A.equal(go(uid, F(10), oif), 'blocked'); A.equal(go('vpngw-net', F(11), 'vpn11'), 'vpn11');
+  for (const uid of ['vpngw-web', 'vpngw-alert', 'vpngw-dns', 'vpngw-ovpn', 'vpngw-test', 0]) for (const oif of ['vpn10', 'vpn11']) A.equal(go(uid, F(10), oif), 'blocked'); A.equal(go('vpngw-net', F(11), 'vpn11'), 'vpn11');
 });
 test('Groups: who is best, and what a group may hold', () => {
   const G = require('../app/groups'), x = (id, speed, ping, o = {}) => ({ p: { id }, speed, ping, worth: 1, failing: false, ...o }), order = (l, by) => G.rank(l, by).map(r => r.p.id).join('');
@@ -896,7 +906,7 @@ test('Groups: who is best, and what a group may hold', () => {
 });
 test('SOCKS5: a client without a VPN of its own gets nothing, and moving it cuts its connections', async t => {
   const echo = net.createServer(s => { s.on('error', () => {}); s.once('data', d => s.end(`${s.remoteAddress}:${d}`)); }), ep = await new Promise(r => echo.listen(0, '0.0.0.0', () => r(echo.address().port))), asked = [];
-  const s = createSocks({ users: [login('ann', 'secret-a', { via: { from: '127.0.0.9', dns: '10.2.0.1' } }), login('bob', 'secret-b', { via: { from: '', dns: '' } }), login('cat', 'secret-c')] }, { allowed: () => true, lookup: async (h, v) => { asked.push(v && v.from); return '127.0.0.1'; } }), p = await listen(s); t.after(() => { echo.close(); s.close(); });
+  const s = createSocks({ users: [login('ann', 'secret-a', { via: { from: '127.0.0.9', dns: '10.2.0.1' } }), login('bob', 'secret-b', { via: { from: '', dns: '' } }), login('cat', 'secret-c')] }, { allowed: () => true, lookup: async (h, w) => { asked.push(w && w.via && w.via.from); return '127.0.0.1'; } }), p = await listen(s); t.after(() => { echo.close(); s.close(); });
   A.match((await socksReq(p, ep, 'ann', 'secret-a')).toString(), /127\.0\.0\.9:hi$/); A.match((await socksReq(p, ep, 'cat', 'secret-c')).toString(), /127\.0\.0\.1:hi$/); A.equal((await socksReq(p, ep, 'bob', 'secret-b'))[5], 1, 'refused'); A.deepEqual(asked, ['127.0.0.9', undefined]);
   const a = await socksReq(p, ep, 'ann', 'secret-a', { keep: true }); s.setUsers([login('ann', 'secret-a', { via: { from: '127.0.0.8', dns: '10.2.0.1' } })]); await wait(60); A.ok(a.destroyed, 'the old VPN is not hers any more');
 });
@@ -962,3 +972,70 @@ test('Groups: more than 100 VPNs, added switched off, and kept in exports and ba
   const list = JSON.parse((await c.call('backups')).text).list; A.equal(list[0].vpns, 153); await ok('removeProfiles', { ids: s.profiles.slice(3).map(p => p.id) }); A.equal((await c.call('status')).groups[0].vpns.length, 1);
 });
 
+// ---- DNS choices
+const LK = require('../app/lookups'), NO = (f, m) => Object.assign(new Error(m), { field: f }), LISTS = o => ({ ...LK.NONE, ...o }), TLS = 'tls://dns.example.com', DOH = 'https://dns.example.com/dns-query';
+test('Lookups: choices of clients, their numbers and the ports of the DNS service', () => {
+  const l = LK.createLookups(), T = [{ k: 0, from: '', dns: '10.2.0.1', own: '10.2.0.1', epoch: 1 }, { k: 10, from: '100.127.224.10', dns: '1.1.1.1', own: '', epoch: 2 }], a = {}, b = { dns: '9.9.9.9' }, c = { dns: TLS }, d = { dns: 'vpn' }, e = { block: false }, cfg = { dns: '', blocklists: LISTS(), clients: [a, b, c, d, e] };
+  const n = x => l.bits(x, cfg) / 2 ** 24, rule = (p, x, k) => p.rules.find(r => r.n === n(x) && r.k === k); const plan = (k = T) => l.plan(cfg, k, { also: [10], kOf: x => x === c || x === e ? 0 : 10 }); let p = plan();
+  A.deepEqual([a, e].map(n), [0, 0], 'without blocklists there is nothing to switch off'); A.equal(new Set([b, c, d].map(n)).size, 3); A.equal(p.main, rule(p, c, 0).port, 'nothing for everyone, so only a service for c'); A.deepEqual(p.rules[0], { n: 0, k: 0, ip: '10.2.0.1', all: false });
+  A.deepEqual([rule(p, b, 10).ip, rule(p, b, 10).all, rule(p, d, 10).ip, rule(p, b, 0)], ['9.9.9.9', true, '1.1.1.1', undefined]); A.deepEqual(p.ways.map(w => [w.from, w.servers[0], w.plain, w.block]), [['', TLS, '10.2.0.1', false]]);
+  A.equal(p.where(c, 0), `127.0.0.1:${rule(p, c, 0).port}`); A.equal(p.where(c, 11), ''); A.equal(p.where(null, 0), '10.2.0.1');
+  const was = rule(p, c, 0).port; cfg.dns = DOH; cfg.blocklists = LISTS({ own: 'ads.example' }); p = plan(); A.ok(n(e) > 0); A.ok(p.rules.filter(r => r.n !== n(e) && r.n !== n(b)).every(r => r.port)); A.notEqual(rule(p, c, 0).port, was, 'another way of looking up, another port');
+  const way = (x, k) => p.ways.find(w => w.port === rule(p, x, k).port); A.deepEqual([way(a, 0), way(b, 10), way(d, 10), way(e, 0)].map(w => [w.servers[0], w.plain, w.block]), [[DOH, '10.2.0.1', true], ['vpn', '9.9.9.9', true], ['vpn', '1.1.1.1', true], [DOH, '10.2.0.1', false]]);
+  const keep = way(a, 0).port; A.equal(plan().ways.find(w => w.port === keep).servers[0], DOH, 'ports stay'); { const { rules, ways, main } = plan([]); A.deepEqual([rules, ways, main], [[], [], null]); }
+  const many = Array.from({ length: 300 }, (_, i) => ({ dns: `9.9.${i >> 8}.${i & 255}` })); A.equal(l.tooMany(cfg, many), true); A.equal(l.tooMany(cfg, many.slice(0, 250)), false); cfg.clients = many.slice(0, 255); A.equal(new Set(cfg.clients.map(n)).size, 255); cfg.clients = many.slice(20, 275); l.plan(cfg, T); A.equal(new Set(cfg.clients.map(n)).size, 255); A.ok(cfg.clients.every(x => n(x) > 0 && n(x) < 256));
+});
+test('Lookups: what can be typed in', () => {
+  const o = { bad: NO, inLan: ip => ip.startsWith('192.168.70.') }, c = (v, more) => LK.checkChoice(v, { ...o, ...more }); A.equal(c(' tls://DNS.example.com , quic://b.example '), 'tls://dns.example.com, quic://b.example'); A.equal(c('vpn'), ''); A.equal(c('vpn', { client: true }), 'vpn'); A.equal(c(undefined), '');
+  for (const v of ['x', '1.1.1.1, 9.9.9.9', 'tls://dns.example.com, x', '192.168.70.1', 'tls://192.168.70.1', 'http://a.example', 'tls://a.example, tls://b.example, tls://c.example, tls://d.example']) A.throws(() => c(v), e => e.field === 'dns', v);
+  const b = v => LK.checkBlocklists(v, NO), r = b({ lists: [{ url: 'https://lists.example.com/a.txt', name: '' }, { url: 'https://lists.example.com/b.txt', name: 'B', on: false }], own: '# mine\n203.0.113.0/24\n\nads.example.com', allow: 'ok.example.com' }); A.deepEqual(r.lists.map(l => [l.name, l.on]), [['lists.example.com', true], ['B', false]]); A.notEqual(r.lists[0].id, r.lists[1].id); A.equal(r.own, '# mine\n203.0.113.0/24\nads.example.com'); A.deepEqual(b(undefined), LK.NONE);
+  for (const v of [{ lists: [{ url: 'http://lists.example.com/a' }] }, { lists: [{ url: 'https://192.168.1.2/a' }] }, { lists: [{ url: 'https://nas/a' }] }, { lists: [{ url: 'https://u:p@lists.example.com/a' }] }, { lists: [{ url: 'https://a.example/a' }, { url: 'https://a.example/a' }] }, { own: 'not a name!' }, { allow: '1.2.3.4' }]) A.throws(() => b(v), e => !!e.field, JSON.stringify(v));
+});
+const dnsFw = (cfg, o = {}) => { // clients 51 (own VPN, k 10), 52 (default), 53 (no VPN now), 55 and 56 (default, with choices of their own)
+  const l = LK.createLookups(), t = { clients: [{ n: 51, k: 10, ...cfg.a }, { n: 52, k: 12 }, { n: 55, k: 0, dns: '9.9.9.9' }, { n: 56, k: 0, dns: TLS }], dns: cfg.dns || '', blocklists: LISTS(cfg.lists) }, tunnels = [{ k: 0, from: '', dns: '10.2.0.1', own: '10.2.0.1' }, ...[10, 11, 12].map(k => ({ k, from: L.LANE.from(k), dns: '10.2.0.1', own: '10.2.0.1' }))], p = l.plan(t, tunnels, { kOf: c => c.k });
+  const mark = c => `0x${((c.k ? L.LANE.base + c.k : L.LANE.mine) + l.bits(c, t)).toString(16)}`, ip = n => `192.168.70.${n}`, [c51, c52, c55, c56] = t.clients;
+  return { p, l, t, fw: nft.load(L.firewall({ ...base, lanes: [{ k: 10, dev: 'vpn10', dns: '10.2.0.1', socks: true }, { k: 11, dev: 'vpn11', dns: '10.2.0.1' }, { k: 12, dev: 'vpn0', dns: '10.2.0.1', socks: true }], dns: p.rules, clients: { ...base.clients, ips: [51, 55, 56].map(ip), to: { ips: [[ip(51), mark(c51)], [ip(55), mark(c55)], [ip(56), mark(c56)]], macs: [[M(52), mark(c52)]], pairs: [[`${ip(53)} . ${M(53)}`, L.LANE.mark(0)]] } }, ...o })) };
+};
+test('Kill switch: with encrypted DNS no plain lookup leaves, and each goes to the service for its own tunnel', () => {
+  for (const lists of [{}, { own: 'ads.example' }]) for (const test of [false, true]) {
+    const { fw, p } = dnsFw({ dns: DOH, lists }, { test }), port = (n, k) => `service ${p.rules.find(r => r.n === n && r.k === k).port}`, GW = '192.168.70.60';
+    for (const proto of ['udp', 'tcp']) for (const d of [GW, '8.8.8.8', '203.0.113.9']) for (const oif of ['vpn0', 'vpn10', 'vpn11', 'eth0']) {
+      const ask = n => nft.ask(fw, from(n, { d, proto, dport: 53 }), oif); A.equal(ask(51), port(0, 10)); A.equal(ask(52), port(0, 12)); A.match(ask(56), /^service/); A.notEqual(ask(56), port(0, 0)); A.match(ask(55), lists.own ? /^service/ : oif === 'vpn0' ? /^9\.9\.9\.9 by vpn0$/ : /^blocked$/); for (const n of [53, 54, 99]) A.equal(ask(n), 'blocked');
+    }
+    // a lookup that Linux remembers from before the change, a direct one to a port of the service, and one to the port of another client's tunnel
+    for (const dnat of [false, true]) for (const state of ['new', 'established']) for (const n of [51, 52, 56]) for (const oif of ['vpn0', 'vpn10', 'eth0']) A.equal(nft.send(fw, from(n, { d: '10.2.0.1', proto: 'udp', dport: 53, state, dnat, oif })), 'blocked');
+    const input = (n, dport, x) => { const q = from(n, { d: GW, proto: 'udp', dport, mark: 0, ...x }); nft.run(fw, 'marks', q); return nft.run(fw, 'input', q); };
+    for (const w of p.ways) for (const n of [51, 52, 53, 54, 99]) { A.equal(input(n, w.port), 'drop'); const mine = `service ${w.port}` === { 51: port(0, 10), 52: port(0, 12) }[n]; for (const state of ['new', 'established']) A.equal(input(n, w.port, { dnat: true, state }), mine ? 'accept' : 'drop', `${n} on ${w.port}`); }
+    // the service itself: only into the tunnel whose address it uses, and never out of the LAN port
+    const go = (s, oif, uid = 'vpngw-dns', dport = 443) => nft.send(fw, { oif, uid, s, d: '1.1.1.1', proto: 'tcp', dport }), F = L.LANE.from; A.equal(go(F(10), 'vpn10'), 'vpn10'); A.equal(go(F(12), 'vpn0'), 'vpn0'); A.equal(go('10.2.0.2', 'vpn0'), 'vpn0');
+    for (const [s, oif] of [[F(10), 'vpn0'], [F(10), 'vpn11'], [F(10), 'eth0'], ['10.2.0.2', 'vpn10'], ['192.168.70.60', 'eth0'], ['192.168.70.60', 'vpn1'], ['192.168.70.60', 'vpn2']]) for (const dport of [53, 443, 853]) A.equal(go(s, oif, 'vpngw-dns', dport), 'blocked', `${s} by ${oif}`);
+    const lo = (uid, dport, proto = 'udp') => nft.run(fw, 'output', { oif: 'lo', uid, s: '127.0.0.1', d: '127.0.0.1', proto, dport }); A.equal(lo('vpngw-socks', p.ways[0].port), 'accept'); for (const x of [53, 22, 443, 1080]) A.equal(lo('vpngw-socks', x, 'tcp'), 'drop');
+  }
+});
+test('Kill switch: plain DNS of a client\'s own, and unknown devices that only look names up are still noticed', () => {
+  const { fw } = dnsFw({ a: { dns: '9.9.9.9' } }), GW = '192.168.70.60', ask = (n, d, oif, fx) => nft.ask(fw, from(n, { d, proto: 'udp', dport: 53 }), oif, fx);
+  A.equal(ask(51, GW, 'vpn10'), '9.9.9.9 by vpn10'); A.equal(ask(51, '8.8.8.8', 'vpn10'), '9.9.9.9 by vpn10', 'also what was meant for another server'); A.equal(ask(51, GW, 'vpn0'), 'blocked'); A.equal(ask(52, GW, 'vpn0'), '10.2.0.1 by vpn0'); A.equal(ask(52, '8.8.8.8', 'vpn0'), '8.8.8.8 by vpn0', 'as before');
+  const fx = {}; A.equal(ask(99, GW, 'vpn0', fx), 'blocked'); A.ok(fx.seen.has('192.168.70.99')); for (const d of [GW, '8.8.8.8']) for (const oif of ['vpn0', 'vpn10', 'eth0']) A.equal(ask(53, d, oif), 'blocked', 'a client without a VPN');
+  const down = nft.load(L.firewall({ ...base, vpnDns: '', lanes: [], dns: [] })); for (const d of [GW, '8.8.8.8']) A.equal(nft.ask(down, from(51, { d }), 'eth0'), 'blocked');
+});
+test('Gateway: encrypted DNS and blocklists for everyone, and other choices for single clients', async t => {
+  const { d, c, id, ok, rules, calls } = await grouped(t), no = async (n, x, field) => { const r = await c.call(n, x); A.equal(r.code, 400, n); A.equal(JSON.parse(r.text).field, field, r.text); }, read = f => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')), GW = '192.168.70.60', where = (n, oif = 'vpn0', to = GW) => nft.ask(rules(), from(n, { d: to, proto: 'udp', dport: 53 }), oif);
+  const a = (await ok('addClient', { name: 'A', ip: '192.168.70.51' })), b = (await ok('addClient', { name: 'B', ip: '192.168.70.55', dns: '9.9.9.9' })).id; A.equal(where(51), '10.2.0.1 by vpn0'); A.equal(where(55, 'vpn0', '8.8.8.8'), '9.9.9.9 by vpn0'); A.deepEqual(read('dns.json'), { ways: [], main: null, block: null }); A.equal(read('socks.json').users.find(u => u.ip === '192.168.70.55').dns, '9.9.9.9');
+  // an encrypted server for everyone is used at once, without connecting again
+  await no('settings', { ...SET, dns: 'tls://192.168.71.2' }, 'dns'); await no('settings', { ...SET, dns: 'ftp://x.example' }, 'dns'); const before = calls().split('wg setconf').length, r = await ok('settings', { ...SET, dns: TLS }); A.ok(!JSON.parse(r.text).reconnecting); A.equal(calls().split('wg setconf').length, before);
+  const w = read('dns.json').ways; A.equal(w.length, 1); A.deepEqual([w[0].servers, w[0].from, w[0].plain, w[0].block], [[TLS], '', '10.2.0.1', false]); A.equal(where(51), `service ${w[0].port}`); A.equal(where(51, 'vpn0', '8.8.8.8'), `service ${w[0].port}`); A.equal(where(55), '9.9.9.9 by vpn0'); A.equal(read('socks.json').dns, `127.0.0.1:${w[0].port}`);
+  let s = await c.call('status'); A.equal(s.settings.dns, TLS); A.deepEqual(s.dns.secure, { servers: [TLS], server: '', ok: null, error: '', ms: 0 }); A.equal(s.clients.find(x => x.id === b).dns, '9.9.9.9');
+  // one that fails is said once, and lookups stay blocked
+  const state = (ok, error = '') => fs.writeFileSync(path.join(d, 'dns-state.json'), JSON.stringify({ ways: { [w[0].port]: { ok, error, server: TLS, ms: 20, t: 1 } }, block: {} })); state(false, `${TLS}: It refused the connection`); s = await c.until(x => x.events.some(e => /Encrypted DNS does not work/.test(e.m)), 'the failure in the log'); A.equal(s.state, 'connected'); A.equal(s.dns.secure.ok, false); A.equal(s.dns.failing.length, 1); A.equal(where(51), `service ${w[0].port}`); state(true); await c.until(x => x.events.some(e => /Encrypted DNS works again/.test(e.m)) && x.dns.secure.ok, 'working again');
+  // a group's tunnel has a way of its own; a client can use the VPN's server instead
+  await ok('editClient', { id: b, name: 'B', ip: '192.168.70.55', via: `v:${id.ch}`, dns: '' }); await c.until(x => x.clients.find(y => y.id === b).path.state === 'connected', 'B on ch'); const x = read('dns.json').ways; A.equal(x.length, 2); const dev = 'vpn10'; A.match(x[1].from, /^100\.127\./); A.equal(where(55, dev), `service ${x[1].port}`); A.deepEqual(read('socks.json').users.find(u => u.ip === '192.168.70.55').via, { from: x[1].from, dns: `127.0.0.1:${x[1].port}` });
+  await ok('editClient', { id: b, name: 'B', ip: '192.168.70.55', dns: 'vpn' }); A.equal(where(55, dev), '10.2.0.1 by vpn10'); A.equal(read('dns.json').ways.length, 1);
+  // blocklists
+  await no('blocklists', { lists: [{ url: 'http://x.example/a' }] }, 'lists'); await no('blocklists', { own: 'a b' }, 'own'); await ok('blocklists', { lists: [{ url: 'https://lists.example.com/ips.txt', name: 'Bad IPs' }], own: '203.0.113.0/24', allow: '' }); let j = read('dns.json'); A.equal(j.block.lists.length, 1); A.ok(j.ways.every(y => y.block)); A.match(where(55, dev), /^service/, 'its plain lookups are filtered too');
+  await ok('editClient', { id: b, name: 'B', ip: '192.168.70.55', block: false }); A.equal(where(55, dev), '10.2.0.1 by vpn10'); s = await c.call('status'); A.equal(s.clients.find(y => y.id === b).block, false); A.equal(s.clients.find(y => y.id === b).dns, 'vpn', 'kept'); A.equal(s.dns.block.on, true); A.equal(s.dns.block.lists[0].name, 'Bad IPs');
+  fs.writeFileSync(path.join(d, 'dns-state.json'), JSON.stringify({ ways: {}, block: { on: true, entries: 5, lists: { [s.dns.block.lists[0].id]: { n: 4, t: 9, error: '' } }, count: 2, by: {}, recent: [{ t: 1, who: '192.168.70.51', name: 'x.example', list: s.dns.block.lists[0].id, ip: '203.0.113.9' }] } })); s = await c.call('status'); A.deepEqual(s.dns.block.recent, [{ t: 1, name: 'x.example', ip: '203.0.113.9', list: 'Bad IPs', own: false, client: 'A' }]); A.equal(s.dns.block.lists[0].n, 4); await ok('refreshLists'); A.ok(read('dns.json').block.again > 0);
+  // tried before it is saved
+  A.deepEqual(JSON.parse((await ok('tryDns', { dns: `${TLS}, tls://bad.example` })).text).results, [{ server: TLS, ok: true, ms: 12, error: '' }, { server: 'tls://bad.example', ok: false, ms: 0, error: 'It refused the connection' }]); await no('tryDns', { dns: '' }, 'dns');
+  // export and import carry all of it, and with the VPN off nobody gets an answer
+  const file = JSON.parse((await ok('export', { password: 'demo-password' })).text), keep = read('config.json'); await ok('settings', SET); await ok('blocklists', {}); await ok('removeClient', { id: b }); A.deepEqual(read('dns.json').ways, []); await ok('import', { data: file }); const now = read('config.json'); A.deepEqual([now.dns, now.blocklists, now.clients.map(y => [y.dns, y.block])], [keep.dns, keep.blocklists, [[undefined, undefined], ['vpn', false]]]); await c.until(y => y.state === 'connected' && !y.busy, 'connected again'); A.match(where(51), /^service/); await ok('disconnect'); await c.until(y => y.state === 'stopped' && !y.busy, 'off'); A.deepEqual(read('dns.json').ways, []); for (const n of [51, 55]) for (const to of [GW, '8.8.8.8']) A.equal(where(n, 'eth0', to), 'blocked'); noLeaks(d); void a;
+});

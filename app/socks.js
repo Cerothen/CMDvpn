@@ -9,11 +9,12 @@ function createCore(cfg, opts = {}) {
   const resolver = new dns.Resolver({ timeout: 4000, tries: 2 });
   if (cfg.dns) resolver.setServers([cfg.dns]);
   // A client that is bound to a group or a VPN has "via": its lookups and connections leave from the address of that tunnel. A blank one means it has none.
-  const others = new Map(), resolverOf = v => { if (!v) return resolver; const k = `${v.from} ${v.dns}`; let r = others.get(k); if (!r) { r = new dns.Resolver({ timeout: 4000, tries: 2 }); r.setServers([v.dns]); r.setLocalAddress(v.from); if (others.size > 200) others.clear(); others.set(k, r); } return r; };
-  const lookup = opts.lookup || ((h, v) => new Promise((ok, no) => resolverOf(v).resolve4(h, (e, a) => e ? no(e) : ok(a[0]))));
-  // users: [{user, salt, hash, ip?, via?, socks?, http?}]. A login with an ip only works from that address, and not for a kind of proxy that is false.
+  // One with only "dns" goes the same way as everyone, but looks names up there. The DNS service on this machine (127.0.0.1) is asked without an address of a tunnel: each of its ports belongs to one.
+  const others = new Map(), resolverOf = w => { const v = w && (w.via || (w.dns ? { from: '', dns: w.dns } : null)); if (!v) return resolver; const k = `${v.from} ${v.dns}`; let r = others.get(k); if (!r) { r = new dns.Resolver({ timeout: 4000, tries: 2 }); r.setServers([v.dns]); if (v.from && !v.dns.startsWith('127.')) r.setLocalAddress(v.from); if (others.size > 200) others.clear(); others.set(k, r); } return r; };
+  const lookup = opts.lookup || ((h, w) => new Promise((ok, no) => resolverOf(w).resolve4(h, (e, a) => e ? no(e) : ok(a[0]))));
+  // users: [{user, salt, hash, ip?, via?, dns?, socks?, http?}]. A login with an ip only works from that address, and not for a kind of proxy that is false.
   let users = cfg.users || []; const live = new Set(), fail = why => Object.assign(new Error(why), { why });
-  const same = (a, b) => a.user === b.user && a.hash === b.hash && a.ip === b.ip && JSON.stringify(a.via) === JSON.stringify(b.via), still = m => users.some(u => same(u, m.who) && u[m.kind] !== false);
+  const same = (a, b) => a.user === b.user && a.hash === b.hash && a.ip === b.ip && a.dns === b.dns && JSON.stringify(a.via) === JSON.stringify(b.via), still = m => users.some(u => same(u, m.who) && u[m.kind] !== false);
   const core = {
     needAuth: !cfg.open, // open is only for tests
     enter(sock, kind) { // a new connection from a device. Returns null if there are too many
@@ -32,7 +33,7 @@ function createCore(cfg, opts = {}) {
     // Connects to the internet for someone who is signed in. Fails with why: none (it has no VPN now), dns, private or connect.
     async open(me, host, port) {
       const via = me.who && me.who.via; if (via && !via.from) throw fail('none');
-      let addr = host; if (!net.isIPv4(host)) try { addr = await lookup(host, via); } catch { throw fail('dns'); }
+      let addr = host; if (!net.isIPv4(host)) try { addr = await lookup(host, me.who); } catch { throw fail('dns'); }
       if (me.who && !still(me)) me.sock.destroy(); // changed during the lookup
       if (me.sock.destroyed) throw fail('connect'); if (!allowed(addr)) throw fail('private');
       if (me.who && opts.seen && addr !== host) opts.seen(me.ip, me.who.user, host);

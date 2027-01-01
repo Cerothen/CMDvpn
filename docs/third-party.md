@@ -15,7 +15,8 @@ Installed from the system's own packages, except for Apprise, which comes from P
 | [iproute2](https://wiki.linuxfoundation.org/networking/iproute2) | Routes and network settings | GPL-2.0 |
 | [Node.js](https://nodejs.org) | The gateway and its web page | MIT |
 | [Apprise](https://github.com/caronc/apprise) | Alerts | BSD-2-Clause |
-| [Python](https://www.python.org) | Runs Apprise | PSF-2.0 |
+| [aioquic](https://github.com/aiortc/aioquic) | DNS over QUIC | BSD-3-Clause |
+| [Python](https://www.python.org) | Runs Apprise and aioquic | PSF-2.0 |
 | [tcpdump](https://www.tcpdump.org) | Counting hostnames | BSD-3-Clause |
 | [iperf3](https://github.com/esnet/iperf) | Speed tests | BSD-3-Clause |
 | [OpenSSL](https://www.openssl.org) | Certificates | Apache-2.0 |

@@ -37,6 +37,20 @@ function cleanLanNets(list) {
 
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$/;
 const hostOk = h => HOST.test(h) && h.includes('.') && /[A-Za-z]/.test(h.split('.').filter(Boolean).pop()); // a full name such as home.example.com, never an IP address
+// An encrypted DNS server: tls://dns.example, https://dns.example/dns-query or quic://dns.example, each with a port if it isn't the usual one.
+function secureDns(text) {
+  const m = /^(tls|https|quic):\/\/([A-Za-z0-9.-]+)(?::(\d{1,5}))?(\/[\x21-\x7e]*)?$/.exec(String(text).trim().replace(/\{\?dns\}$/, '')); if (!m) return null;
+  const [, kind, name, p, at = ''] = m, host = name.toLowerCase().replace(/\.$/, ''), port = Number(p || (kind === 'https' ? 443 : 853));
+  if (!net.isIPv4(host) && !hostOk(host) || !portOk(port) || /[,#"'\\<>]/.test(at) || kind !== 'https' && at.length > 1 || at.length > 200) return null;
+  const path = kind === 'https' ? at.length > 1 ? at : '/dns-query' : '';
+  return { kind, host, port, path, text: `${kind}://${host}${port === (kind === 'https' ? 443 : 853) ? '' : `:${port}`}${path}` };
+}
+// Where lookups go. Blank is automatic. "vpn", for a client, is the VPN's own server whatever the setting for everyone is. Returns null if it is not valid.
+function dnsPick(text) {
+  const list = String(text).split(',').map(x => x.trim()).filter(Boolean); if (!list.length) return { kind: 'auto', servers: [], text: '' };
+  if (list.length === 1 && (list[0] === 'vpn' || net.isIPv4(list[0]))) return { kind: list[0] === 'vpn' ? 'vpn' : 'plain', servers: list, text: list[0] };
+  const all = list.map(secureDns); if (all.length > 3 || all.some(x => !x)) return null; const servers = [...new Set(all.map(x => x.text))]; return { kind: 'secure', servers, text: servers.join(', ') };
+}
 const portOk = p => /^\d+$/.test(String(p)) && Number(p) >= 1 && Number(p) <= 65535;
 
 function parseWireguard(text) {
@@ -123,7 +137,7 @@ const TEST = { net: '100.127.255.252/30', gw: '100.127.255.253', ip: '100.127.25
 // and an address on "lo". A program on the gateway picks a tunnel by sending from that address, and the firewall then puts the tunnel's own
 // address on it, so it doesn't matter that many VPNs hand out the same one. Clients without a group or VPN of their own have the mark MINE.
 // What comes in through a tunnel has BACK too: it goes to the local networks, which the tables of the tunnels don't know.
-const LANE = { base: 0x10000, dns: 0x20000, mine: 0x40000, back: 0x80000, mask: 0x1ffff, first: 10, last: 3800, net: '100.127.224.0/20',
+const LANE = { base: 0x10000, dns: 0x20000, mine: 0x40000, back: 0x80000, mask: 0x1ffff, rest: 0xffffff, first: 10, last: 3800, net: '100.127.224.0/20',
   mark: k => hex(LANE.base | k), table: k => String(5200 + k), from: k => `100.127.${224 + (k >> 8)}.${k & 255}` }, hex = n => `0x${n.toString(16).padStart(8, '0')}`;
 
 // Isolated clients, each on a network port of its own (see isolated.js). mark: packets and connections from the home network to one of their
@@ -131,14 +145,17 @@ const LANE = { base: 0x10000, dns: 0x20000, mine: 0x40000, back: 0x80000, mask: 
 const ISO = { mark: 0x200000, table: 5163, inner: '100.127.224.0/19', pool: '10.213.0.0/18' };
 // Their part of the firewall. places: [{ dev, ip }], all of them. on: [[dev, ip, mark]], those with access now and the mark of their VPN.
 // forwards: from the home network, [{ proto, port, ip, toPort, only }]. ways: [[device, mark, DNS server]], the tunnels. vpnPorts: forwarded by the VPN.
-function isoRules({ places, on, pool, forwards = [] }, { L, N, home, ways, D, vpnPorts = [] }) {
-  const m = '0x' + ISO.mark.toString(16), list = a => a.length ? ` elements = { ${a.join(', ')} };` : '', key = 'ifname . ipv4_addr', at = ([dev, ip]) => `"${dev}" . ${ip}`, open = forwards.filter(f => on.some(o => o[1] === f.ip));
+function isoRules({ places, on, pool, forwards = [] }, { L, N, home, ways, D, vpnPorts = [], asks = [], choice }) {
+  const m = '0x' + ISO.mark.toString(16), list = a => a.length ? ` elements = { ${a.join(', ')} };` : '', key = 'ifname . ipv4_addr', at = ([dev, ip]) => `"${dev}" . ${ip}`, open = forwards.filter(f => on.some(o => o[1] === f.ip)), both = f => ['udp', 'tcp'].flatMap(f);
+  const served = asks.filter(r => r.port), ports = `{ ${[...new Set(served.map(r => r.port))].join(', ')} }`; // lookups, as for devices at home
   return {
     sets: [` set iso_devs { type ifname;${list(places.map(p => `"${p.dev}"`))} }`, ` set iso_on { type ${key};${list(on.map(at))} }`, ` map to_iso { type ${key} : mark;${list(on.map(o => `${at(o)} : ${o[2]}`))} }`],
+    // Lookups that the firewall sent to the DNS service. Before what is already connected, so switching a client off ends them too.
+    asked: served.length ? [...served.flatMap(r => both(p => [`  iifname . ip saddr @iso_on ${choice(r)} ${p} dport ${r.port} ct status dnat update @up { ip saddr . ether saddr counter } accept`])), ...both(p => [`  iifname @iso_devs ${p} dport ${ports} drop`])] : [],
     input: ['  iifname @iso_devs udp sport 68 udp dport 67 accept', `  iifname @iso_devs ip saddr ${pool} ip daddr ${pool} icmp type echo-request accept`],
-    output: ['  oifname @iso_devs udp sport 67 udp dport 68 meta skuid "vpngw-net" accept', `  oifname @iso_devs ip daddr ${pool} meta l4proto icmp accept`],
+    output: ['  oifname @iso_devs udp sport 67 udp dport 68 meta skuid "vpngw-net" accept', `  oifname @iso_devs ip daddr ${pool} meta l4proto icmp accept`, ...(served.length ? both(p => [`  oifname @iso_devs ip daddr ${pool} ${p} sport ${ports} ct direction reply ct status dnat accept`]) : [])],
     // Both chains end in "drop", so nothing below them in the forward chain is ever asked about an isolated client.
-    chains: [' chain from_iso {', '  iifname . ip saddr != @iso_on drop',
+    chains: [' chain from_iso {', '  iifname . ip saddr != @iso_on drop', ...served.filter(r => r.all).flatMap(r => both(p => [`  ${choice(r)} ${p} dport 53 drop`])),
       `  oifname ${L} ip daddr ${N} ct mark ${m} ct direction reply ct status dnat accept`, `  oifname ${D} tcp flags syn tcp option maxseg size set rt mtu`,
       ...ways.flatMap(([d, mark]) => [`  oifname "${d}" ${mark} ct status dnat update @up { ip saddr . ether saddr counter } accept`,
         `  oifname "${d}" ${mark} ip daddr != ${N} ip daddr != ${pool} update @up { ip saddr . ether saddr counter } accept`]), '  drop', ' }',
@@ -149,7 +166,7 @@ function isoRules({ places, on, pool, forwards = [] }, { L, N, home, ways, D, vp
     guard: [`  ip saddr ${pool} counter name leaked drop`],
     // The last one wins: a device at home that is a client too has a mark for its VPN, which must not count on the way to a forwarded port.
     marks: ['  iifname @iso_devs meta mark set iifname . ip saddr map @to_iso', `  ct mark ${m} meta mark set ${m}`],
-    nat: [...ways.flatMap(([, mark, dns]) => dns ? [pool, N].flatMap(to => ['udp', 'tcp'].map(p => `  iifname @iso_devs ${mark} ip daddr ${to} ${p} dport 53 dnat ip to ${dns}`)) : []),
+    nat: [...asks.flatMap(r => both(p => (r.all ? [''] : [pool, N].map(to => `ip daddr ${to} `)).map(to => `  iifname @iso_devs ${choice(r)} ${to}${p} dport 53 ${r.port ? `redirect to :${r.port}` : `dnat ip to ${r.ip}`}`))),
       ...open.map(f => `  iifname ${L} ip saddr ${f.only && f.only.length ? `{ ${f.only.join(', ')} }` : N} ip daddr ${home} ${f.proto} dport ${f.port} ct mark set ${m} meta mark set ${m} dnat ip to ${f.ip}:${f.toPort}`)],
   };
 }
@@ -161,7 +178,7 @@ function isoRules({ places, on, pool, forwards = [] }, { L, N, home, ways, D, vp
 // The "guard" chain is a second, independent block that also counts anything it catches.
 // The network port to the home network. Always eth0 in Proxmox and Docker. On a machine of its own, cmdvpn-setup finds it out.
 const LAN = /^[A-Za-z0-9_.-]{1,15}$/.test(process.env.VPNGW_LAN || '') ? process.env.VPNGW_LAN : 'eth0';
-function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, httpPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false, ookla = null, lanes = [], iso = null }) {
+function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, httpPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false, ookla = null, lanes = [], iso = null, dns = null }) {
   // While rules are being replaced, Linux can look something up in a { } set that isn't filled yet. So a single value goes without one.
   const braces = a => `{ ${a.join(', ')} }`, set = a => a.length === 1 ? a[0] : braces(a), L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
@@ -175,11 +192,16 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
   // client gets. One whose VPNs are all unavailable gets the mark of no tunnel, and everything it sends ends there.
   const to = clients.to || { ips: ips.map(x => [x, hex(LANE.mine)]), macs: macs.map(x => [x, hex(LANE.mine)]), pairs: pairs.map(x => [x.join(' . '), hex(LANE.mine)]) };
   const map = (n, t, a) => ` map ${n} { type ${t} : mark; ${a.length ? `elements = ${braces(a.map(([x, m]) => `${x} : ${m}`))}; ` : ''}}`;
-  const mine = `meta mark ${hex(LANE.mine)}`, marked = k => `meta mark and ${hex(LANE.mask)} == ${LANE.mark(k)}`, main = lanes.find(t => t.dev === 'vpn0'), devs = [...new Set(['vpn0', ...lanes.map(t => t.dev)])], D = set(devs.map(d => `"${d}"`));
+  // The top eight bits of the mark say which DNS choice a client has (lookups.js), and never matter for the way its traffic goes.
+  const mine = `meta mark and ${hex(LANE.rest)} == ${hex(LANE.mine)}`, marked = k => `meta mark and ${hex(LANE.mask)} == ${LANE.mark(k)}`, main = lanes.find(t => t.dev === 'vpn0'), devs = [...new Set(['vpn0', ...lanes.map(t => t.dev)])], D = set(devs.map(d => `"${d}"`));
   const fixed = (n, t, a) => ` set ${n} { type ${t}; ${a.length ? `elements = ${braces(a)}; ` : ''}}`;
-  const apart = iso ? iso.places : [], Z = apart.length ? isoRules(iso, { L, N, home: ip, ways: [['vpn0', mine, vpnDns], ...lanes.map(t => [t.dev, marked(t.k), t.dns])], D, vpnPorts: forwards.filter(f => apart.some(p => p.ip === f.ip)) }) : { sets: [], input: [], output: [], chains: [], forward: [], guard: [], marks: [], nat: [] };
   const dyn = (n, t = 'ipv4_addr') => ` set ${n} { type ${t}; size 4096; flags dynamic,timeout; timeout 10m; }`;
   const proxies = [socksPort, httpPort].filter(Boolean), PX = proxies.length && set(proxies);
+  // dns: what happens to lookups, from lookups.js. Each rule is for clients with DNS choice n in tunnel k (0: the default), and sends them to an address
+  // in that tunnel (ip), or to the DNS service on this port of the gateway. all: also those that were meant for a server on the internet.
+  const choice = r => `meta mark and 0xff05ffff == ${hex(r.n * 2 ** 24 + (r.k ? LANE.base + r.k : LANE.mine))}`, asks = dns || [{ n: 0, k: 0, ip: vpnDns }, ...lanes.map(t => ({ n: 0, k: t.k, ip: t.dns }))].filter(r => r.ip);
+  const served = asks.filter(r => r.port), PORTS = set([...new Set(served.map(r => r.port))]), both = f => ['udp', 'tcp'].flatMap(f);
+  const apart = iso ? iso.places : [], Z = apart.length ? isoRules(iso, { L, N, home: ip, ways: [['vpn0', mine, vpnDns], ...lanes.map(t => [t.dev, marked(t.k), t.dns])], D, asks, choice, vpnPorts: forwards.filter(f => apart.some(p => p.ip === f.ip)) }) : { sets: [], asked: [], input: [], output: [], chains: [], forward: [], guard: [], marks: [], nat: [] };
   return [
     'table inet vpngw {}', 'delete table inet vpngw', 'table inet vpngw {',
     fixed('ips', 'ipv4_addr', ips), fixed('macs', 'ether_addr', macs), fixed('pairs', PAIR, pairs.map(p => p.join(' . '))),
@@ -192,7 +214,12 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     `  iifname ${I} ether saddr @own_macs tcp dport { 22, 80, 443 } drop`,
     // Another device cannot borrow the address of a client that has a MAC set.
     ...(PX ? [`  iifname ${I} ip saddr @pinned tcp dport ${PX} ip saddr . ether saddr != @bound drop`] : []),
-    '  ct state established,related accept',
+    // Lookups that the firewall itself sent to the DNS service: the same check as for everything that is passed on, for every packet. The port belongs to a
+    // tunnel, so the mark must fit it too. Nobody gets there directly.
+    ...(served.length ? [...both(p => [`  iifname ${I} ${p} dport ${PORTS} ct status dnat jump gate`]), ...served.flatMap(r => both(p => [`  iifname ${I} ${choice(r)} ip saddr ${C} ${p} dport ${r.port} ct status dnat update @up { ip saddr . ether saddr counter } accept`])), ...both(p => [`  iifname ${I} ${p} dport ${PORTS} drop`])] : []),
+    // Lookups sent to the gateway that no rule passes on end here: those of unknown devices, which are noted, and of clients without a VPN.
+    ...both(p => [`  iifname ${I} ${p} dport 53 jump gate`, `  iifname ${I} ${p} dport 53 drop`]),
+    ...Z.asked, '  ct state established,related accept',
     `  iifname ${L} ip saddr ${N} tcp dport { 22, 80, 443 } accept`,
     // Open to local devices: the proxies themselves require a client login.
     ...(PX ? [`  iifname ${I} ip saddr ${C} tcp dport ${PX} accept`] : []),
@@ -207,6 +234,8 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     ...devs.flatMap(d => { const a = [...new Set(forwards.filter(f => (f.dev || 'vpn0') === d && !apart.some(p => p.ip === f.ip)).map(f => f.ip))]; return a.length ? [`  iifname "${d}" oifname ${L} ip daddr ${set(a)} ct direction original ct status dnat accept`] : []; }),
     // A DNS server on another local network would look names up over the home connection, so clients may not reach one from here.
     ...['udp', 'tcp'].map(p => `  iifname ${I} oifname ${L} ${p} dport { 53, 853 } drop`),
+    // Where the DNS service answers, no lookup is passed on, also not one that Linux still remembers from before.
+    ...served.filter(r => r.all).flatMap(r => both(p => [`  iifname ${I} ${choice(r)} ${p} dport 53 drop`])),
     `  iifname ${L} oifname ${L} ip saddr ${N} ip daddr ${N} accept`,
     `  iifname ${I} oifname ${D} tcp flags syn tcp option maxseg size set rt mtu`,
     // The routing has chosen the tunnel by the mark. This checks it again: a client never gets into a VPN that isn't its own.
@@ -216,6 +245,7 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     ' chain output {', '  type filter hook output priority filter; policy drop;',
     // Ookla's Speedtest tool isn't ours, so it can't be trusted to keep to one tunnel. It gets nowhere at all, except into the tunnel under test.
     ookla ? `  oifname != "${ookla.dev}" meta skuid "vpngw-speed" drop` : '  meta skuid "vpngw-speed" drop',
+    ...(served.length ? both(p => [`  oifname "lo" ip daddr 127.0.0.1 ${p} dport ${PORTS} meta skuid "vpngw-socks" accept`]) : []),
     '  oifname "lo" meta skuid "vpngw-socks" ct direction original drop', '  oifname "lo" accept',
     '  meta nfproto ipv6 drop',
     // The web service may only open connections to the OIDC provider, if there is one.
@@ -224,7 +254,7 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     '  meta skuid "vpngw-web" ct direction original drop',
     // What was sent from a tunnel's address on "lo" may only leave by that tunnel. The proxy does so for clients that are bound to a VPN.
     `  oifname "vpn0" ip saddr ${LANE.net} ${main ? `ip saddr != ${LANE.from(main.k)} ` : ''}drop`, '  oifname "vpn0" accept',
-    ...lanes.filter(t => t !== main).flatMap(t => [`  oifname "${t.dev}" meta skuid "vpngw-net" accept`, ...(t.socks ? [`  oifname "${t.dev}" ip saddr ${LANE.from(t.k)} meta skuid "vpngw-socks" accept`] : [])]),
+    ...lanes.filter(t => t !== main).flatMap(t => [`  oifname "${t.dev}" meta skuid "vpngw-net" accept`, ...(t.socks ? [`  oifname "${t.dev}" ip saddr ${LANE.from(t.k)} meta skuid "vpngw-socks" accept`] : []), ...(served.some(r => r.k === t.k) ? [`  oifname "${t.dev}" ip saddr ${LANE.from(t.k)} meta skuid "vpngw-dns" accept`] : [])]),
     // Alerts to a server at home, such as your own ntfy. Only to its address, only from the service that sends them, and never to a DNS
     // server there, which could pass a lookup on to the internet. Everything else it sends has to go through the VPN.
     ...(alertTo.length ? [...['udp', 'tcp'].map(p => `  oifname ${L} ${p} dport { 53, 853 } meta skuid "vpngw-alert" drop`), `  oifname ${L} ip daddr ${set(alertTo)} meta l4proto { tcp, udp } meta skuid "vpngw-alert" accept`] : []),
@@ -249,7 +279,7 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     `  iifname ${I} meta mark and ${hex(LANE.base)} == ${hex(LANE.base)} meta l4proto { tcp, udp } th dport { 53, 853 } meta mark set meta mark or ${hex(LANE.dns)}`,
     ...lanes.map(t => `  iifname "${t.dev}" meta mark set ${LANE.mark(LANE.back | t.k)}`), ...Z.marks, ' }',
     ' chain prerouting {', '  type nat hook prerouting priority dstnat; policy accept;', ...Z.nat,
-    ...[[mine, vpnDns], ...lanes.map(t => [marked(t.k), t.dns])].flatMap(([m, dns]) => dns ? ['udp', 'tcp'].map(p => `  iifname ${I} ${m} ip saddr ${C} ip daddr ${N} ${p} dport 53 dnat ip to ${dns}`) : []),
+    ...asks.flatMap(r => both(p => [`  iifname ${I} ${choice(r)} ip saddr ${C} ${r.all ? '' : `ip daddr ${N} `}${p} dport 53 ${r.port ? `redirect to :${r.port}` : `dnat ip to ${r.ip}`}`])),
     ...forwards.map(f => `  iifname "${f.dev || 'vpn0'}" ${f.proto} dport ${f.port} dnat ip to ${f.ip}:${f.toPort}`), ' }',
     // The names it looks up go to the DNS server of that tunnel, whichever one the gateway itself uses.
     ...(ookla ? [' chain speed_dns {', '  type nat hook output priority -100; policy accept;', ...['udp', 'tcp'].map(p => `  meta skuid "vpngw-speed" ${p} dport 53 dnat ip to ${ookla.dns}`), ' }'] : []),
@@ -289,4 +319,4 @@ function firewallHoles(j) {
 // The rules without what changes by itself, to notice if something else changed them.
 const rulesPrint = j => JSON.stringify(j.nftables.filter(o => o.chain || o.rule || o.set).map(o => { const [k, { handle, ...v }] = Object.entries(o)[0]; if (k === 'set') delete v.elem; return [k, v]; }));
 
-module.exports = { LAN, LANE, ISO, isoRules, firewallHoles, rulesPrint, TEST, judge, parseCidr, within, inNet, isPublic, hostOk, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };
+module.exports = { LAN, LANE, ISO, isoRules, firewallHoles, rulesPrint, TEST, judge, parseCidr, within, inNet, isPublic, hostOk, secureDns, dnsPick, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };

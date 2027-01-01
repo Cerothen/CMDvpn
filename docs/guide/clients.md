@@ -47,6 +47,12 @@ To change several clients, tick them in the list and press **Choose VPNs**. Open
 
 A client can have a network of its own, away from your home network and the other clients. Choose that under **Connects on** in its window. See [Isolated clients](isolated-clients.md).
 
+## DNS of a client
+
+**DNS of this client**, in its window, gives it another [DNS server](network.md#choose-the-server) than everyone: the VPN's own, an encrypted one, or one at an IP address. Its lookups still go through the VPN it uses, and its proxy login uses the same server.
+
+**Use the blocklists for this client** switches the [blocklists](network.md#blocklists) off for it.
+
 ## Switch a client off
 
 The switch turns gateway and proxy access on or off together, and cuts open connections.

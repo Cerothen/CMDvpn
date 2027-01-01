@@ -188,7 +188,7 @@ function createLanes(x) {
   // ---- for the firewall and the proxy
   const all = () => [...[x.live()].filter(t => t && t.plumbed), ...[...tunnels.values()].filter(t => t.plumbed)];
   const tunnelOf = via => { const l = lanes.get(via), t = l && l.vpn && up(l.vpn); return t && t.plumbed ? t : null; };
-  const rules = () => all().map(t => ({ k: t.k, dev: t.dev, dns: t.dns, socks: carrying(t.id) || t.id === x.testing() }));
+  const rules = () => all().map(t => ({ k: t.k, dev: t.dev, dns: t.dns, own: x.ownDns(t), at: t.since || 0, socks: carrying(t.id) || t.id === x.testing() }));
   const print = () => JSON.stringify([rules(), [...lanes.values()].map(l => [l.key, (tunnelOf(l.key) || {}).k || 0])]);
   function apply() { return applying = applying.catch(() => {}).then(async () => { const p = print(); await x.apply(); loaded = p; }); }
 

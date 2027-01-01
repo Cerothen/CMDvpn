@@ -103,13 +103,15 @@ exports.markPath = (dev, strict) => { if (!strict) exports.loosePath(dev); try {
 // What the System page needs to know. Only looks, apart from one test link that is removed again at once.
 let looking = null;
 exports.facts = o => looking ||= facts(o).finally(() => { looking = null; });
+exports.tryDns = (server, how) => require('./dns').tryServer(server, how);
 async function facts({ wireguard }) {
   const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
   // Some tools end with an error code after printing their version, so only the text counts.
   const version = (cmd, ...a) => new Promise(ok => execFile(cmd, a, { timeout: 5000 }, (e, out, err) => ok(e && e.code === 'ENOENT' ? '' : `${out}${err}`.trim().split('\n')[0].slice(0, 60) || 'Installed')));
   const works = (...a) => exports.run(...a).then(() => true, () => false);
   const python = new Promise(ok => execFile('python3', ['-I', '-c', 'import sys; sys.path.insert(0, "/opt/vpngw-apprise"); import apprise; print("Apprise", apprise.__version__)'], { timeout: 10000 }, (e, out) => ok(e ? '' : out.trim())));
-  const [speedtest, apprise, nft, ip, wg, openvpn, curl, tcpdump, iperf3] = await Promise.all([exports.ookla({ cmd: 'version' }).then(r => r.version || '', () => ''), python, version('nft', '--version'), version('ip', '-V'), version('wg', '--version'), version('openvpn', '--version'), version('curl', '--version'), version('tcpdump', '--version'), version('iperf3', '--version')]);
+  const quic = new Promise(ok => execFile('python3', ['-I', '-c', 'import aioquic; print("aioquic", aioquic.__version__)'], { timeout: 10000 }, (e, out) => ok(e ? '' : out.trim())));
+  const [aioquic, speedtest, apprise, nft, ip, wg, openvpn, curl, tcpdump, iperf3] = await Promise.all([quic, exports.ookla({ cmd: 'version' }).then(r => r.version || '', () => ''), python, version('nft', '--version'), version('ip', '-V'), version('wg', '--version'), version('openvpn', '--version'), version('curl', '--version'), version('tcpdump', '--version'), version('iperf3', '--version')]);
   const link = 'vpncheck'; let wire = wireguard;
   if (!wire && ip) { wire = await works('ip', ['link', 'add', link, 'type', 'wireguard']); if (wire) await works('ip', ['link', 'del', link]); }
   let tun = 'ok'; try { fs.accessSync('/dev/net/tun', fs.constants.R_OK | fs.constants.W_OK); } catch (e) { tun = e.code === 'ENOENT' ? 'missing' : 'denied'; }
@@ -121,7 +123,7 @@ async function facts({ wireguard }) {
     const running = fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).map(p => read(`/proc/${p}/cmdline`).split('\0')).filter(a => /\/(node|python3)$/.test(a[0])).map(a => a.find(x => x.startsWith('/opt/vpngw/app/')));
     for (const u of Object.keys(require('./checks').SERVICES)) services[u] = running.includes(`/opt/vpngw/app/${{ 'vpngw-test': 'tester.js', 'vpngw-alert': 'alert.py', 'vpngw-speed': 'ookla.py' }[u] || `${u.slice(6)}.js`}`);
   }
-  return { tools: { nft, ip, wg, openvpn, curl, tcpdump, iperf3, apprise, speedtest }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
+  return { tools: { nft, ip, wg, openvpn, curl, tcpdump, iperf3, apprise, speedtest, aioquic }, node: process.version, os: (/^PRETTY_NAME="?([^"\n]*)/m.exec(read('/etc/os-release')) || [])[1] || 'Linux',
     container: { kind: docker ? 'docker' : read('/opt/vpngw/package').trim() ? 'package' : read('/run/systemd/container').trim(), package: read('/opt/vpngw/package').trim(), unprivileged: !/^\s*0\s+0\s/m.test(read('/proc/self/uid_map')) }, tun, wireguard: wire, tester,
     guard: await works('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']), forward: read('/proc/sys/net/ipv4/ip_forward').trim() === '1',
     ipv6: read('/proc/sys/net/ipv6/conf/all/disable_ipv6').trim() === '0', resolv: docker || fs.existsSync('/opt/vpngw/package') || fs.existsSync('/etc/.pve-ignore.resolv.conf'), services };

@@ -9,6 +9,7 @@ import { useEditor } from '../kit/EditorStack';
 import { Line } from '../kit/parts';
 import { UnknownDevices } from './Clients';
 import { AllVpns } from './Vpns';
+import { dnsFailure, lookupsNow } from './Lookups';
 import { t } from '../i18n';
 import { say } from '../app/gateway';
 
@@ -21,6 +22,7 @@ function Warnings({ s }: { s: Status }) {
   if (s.lastLeak?.leak) list.push({ color: 'red', title: t('dashboard.theLastLeakTestFound'), text: t('dashboard.takeDevicesOffThisGateway'), label: t('dashboard.openLeakTests'), go: go('leaks') });
   if (s.watch.leak) list.push({ color: 'red', title: t('dashboard.theLeakWatchFoundA'), text: `${s.watch.checks.filter((c) => !c.ok).map((c) => say(c.detail)).join('. ')}.`, label: t('dashboard.openLeakTests'), go: go('leaks') });
   if (s.leaked) list.push({ color: 'red', title: t('dashboard.blockCaught', { count: s.leaked }), text: t('dashboard.theMainFirewallMissedThese'), label: t('dashboard.openLeakTests'), go: go('leaks') });
+  if (s.dns.failing.length) list.push({ color: 'red', title: t('lookups.encryptedDnsFails'), text: t('lookups.blockedUntilItWorks', { error: s.dns.failing.map(dnsFailure).join('. ') }), label: t('lookups.openDnsSettings'), go: go('dns', 'settings') });
   const full = s.profiles.filter((p) => p.enabled && p.quota?.full);
   if (full.length) list.push({ color: 'orange', title: full.length === 1 ? t('dashboard.reachedItsDataLimit', { name: full[0].name }) : t('dashboard.vpnsReachedTheirDataLimit', { n: full.length }), text: t('dashboard.notUsedUntilANew', { x: full.map((p) => `${full.length > 1 ? `${p.name} ` : ''}${time(p.quota!.to)}`).join(', ') }), label: t('dashboard.openVpns'), go: () => void nav({ to: '/$page', params: { page: 'vpns' } }) });
   const stuck = s.enabled ? s.clients.filter((c) => c.via && c.path.state === 'blocked') : [];
@@ -80,7 +82,7 @@ export function Dashboard() {
             <Line label={t('common.publicIp')}>{s.publicIp ? `${s.publicIp}${s.country ? ` (${s.country})` : ''}` : t('common.none')}</Line>
             <Line label={t('common.connected')}>{s.state === 'connected' ? ago(s.since) : t('dashboard.no')}</Line>
             {s.spare && <Line label={t('common.hotSpare')}>{spareText(s.spare)}</Line>}
-            <Line label={t('dashboard.dnsLookupsGoTo')}>{s.dns.upstream || t('dashboard.nowhereTheyAreBlocked')}</Line>
+            <Line label={t('dashboard.dnsLookupsGoTo')}><span style={{ overflowWrap: 'anywhere' }}>{s.dns.upstream && (s.dns.secure ? lookupsNow(s) : s.dns.upstream) || t('dashboard.nowhereTheyAreBlocked')}</span></Line>
           </Stack>
           <Stack gap={6}>
             <Line label={t('dashboard.downloadedThisConnection')}>{s.rx ? size(s.rx) : t('dashboard.nothingYet')}</Line>

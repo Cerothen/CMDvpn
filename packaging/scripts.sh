@@ -3,7 +3,7 @@
 set -uo pipefail
 [ "${1:-}" = remove ] || exit 0
 if [ -d /run/systemd/system ]; then
-  units=(vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-speed vpngw-updater.path)
+  units=(vpngw-lockdown vpngw-net vpngw-web vpngw-socks vpngw-ovpn vpngw-test vpngw-names vpngw-alert vpngw-speed vpngw-dns vpngw-updater.path)
   systemctl disable -q "${units[@]}" 2>/dev/null
   systemctl stop "${units[@]:1}" 2>/dev/null
   rm -f /etc/systemd/system/vpngw-*.service /etc/systemd/system/vpngw-updater.path /etc/tmpfiles.d/vpngw.conf /etc/NetworkManager/conf.d/cmdvpn.conf

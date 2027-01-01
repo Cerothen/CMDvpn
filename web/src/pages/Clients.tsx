@@ -15,6 +15,7 @@ import { Copy, Line, Two } from '../kit/parts';
 import { Path, ViaPick, viaError, viaText } from './Groups';
 import { PlaceFields, placeOf, placeText, toPlace, vlanOk } from './Isolation';
 import { limitError, LimitFields, QuotaBar, toDraft, toLimit } from './Limits';
+import { dnsError, DnsPick, dnsText, fromDns, toDns } from './Lookups';
 import { saveSettings } from './Settings';
 import { WayFields } from './Ways';
 import { t } from '../i18n';
@@ -54,8 +55,9 @@ function matchText(ip: string, mac: string) {
 function ClientEditor({ id, onClose, onSaved }: EditorProps) {
   const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), connect = useConnect(), confirm = useConfirm(), remove = useRemove();
   const main = s.ports.find((p) => p.main)?.name;
-  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, ways: old?.ways ?? (['gateway', 'socks', 'http'] as Way[]), until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit), via: old?.via ?? '', ...placeOf(old) }, {
+  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, ways: old?.ways ?? (['gateway', 'socks', 'http'] as Way[]), until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit), via: old?.via ?? '', dns: fromDns(old?.dns ?? ''), block: old?.block ?? true, ...placeOf(old) }, {
     vlan: (d) => (!d.port || (d.vlan === '' ? d.port !== main : vlanOk(d.vlan)) ? '' : t('isolated.enterAVlan')),
+    dns: (d) => dnsError(d.dns),
     via: (d) => viaError(d.via),
     limit: (d) => limitError(d.limit),
     ways: (d) => (d.ways.length ? '' : t('ways.chooseAtLeastOne')),
@@ -68,7 +70,7 @@ function ClientEditor({ id, onClose, onSaved }: EditorProps) {
   });
   const save = async () => {
     let made: { id: string; login: Login } | undefined;
-    if (!(await f.save(async (d) => { const r = await guarded<{ id: string; login: Login }>(old ? 'editClient' : 'addClient', { ...d, ...toPlace(d), ...(d.port ? { ip: '', mac: '', ways: undefined } : old?.port && d.ip === old.ip ? { ip: '' } : {}), limit: toLimit(d.limit), ...(old ? { id } : {}) }); if (!old) made = r; await refresh(); }))) return;
+    if (!(await f.save(async (d) => { const r = await guarded<{ id: string; login: Login }>(old ? 'editClient' : 'addClient', { ...d, ...toPlace(d), ...(d.port ? { ip: '', mac: '', ways: undefined } : old?.port && d.ip === old.ip ? { ip: '' } : {}), limit: toLimit(d.limit), dns: toDns(d.dns), ...(old ? { id } : {}) }); if (!old) made = r; await refresh(); }))) return;
     saved(); if (made) onSaved?.(made.id); onClose(); if (made) connect(made);
   };
   const renew = async () => {
@@ -94,6 +96,7 @@ function ClientEditor({ id, onClose, onSaved }: EditorProps) {
             : <PasswordInput label={t('clients.proxyPassword')} autoComplete="new-password" placeholder={t('clients.madeForYou')} {...f.text('pass')} />}</Option>
         </SimpleGrid>}
         <ViaPick value={f.d.via} error={f.errors.via} onChange={(via) => f.set({ via })} />
+        <Option id="clientDns"><Stack gap="sm"><DnsPick client value={f.d.dns} error={f.errors.dns} onChange={(dns) => f.set({ dns })} /><Switch label={t('lookups.blocklistsCount')} description={s.dns.block.on ? undefined : t('lookups.noBlocklistsYet')} checked={f.d.block} onChange={(e) => f.set({ block: e.currentTarget.checked })} /></Stack></Option>
         {!f.d.port && <WayFields ways={f.d.ways} set={(ways) => f.set({ ways })} error={f.errors.ways} known={!!(f.d.ip.trim() || f.d.mac.trim())} />}
         <AccessFields until={f.d.until} hours={f.d.hours} set={f.set} errors={f.errors} zone={s.settings.timezone} />
         <LimitFields kind="client" id={id} name={old?.name ?? ''} limit={old?.limit} quota={old?.quota} draft={f.d.limit} set={(limit) => f.set({ limit })} error={f.errors.limit} />
@@ -162,7 +165,7 @@ export function Clients() {
         bulk={[{ label: t('common.switchOn'), onClick: (c) => void turn(c, true) }, { label: t('clients.switchOff'), onClick: (c) => void turn(c, false) }, { label: t('groups.chooseVpns'), onClick: (c) => editor.open('clientbulk', c.map((x) => x.id).join()) }]}
         actions={[{ label: t('clients.howToConnect'), onClick: (c) => connect({ id: c.id }) }, { label: t('common.statistics'), onClick: (c) => editor.open('clientstats', c.id) }, { label: t('common.delete'), color: 'red', onClick: (c) => void remove([c]) }]}
         columns={[
-          { key: 'name', title: t('common.name'), card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={[accessText(c), !c.ip && c.at.length ? t('clients.nowAt', { x: c.at.join(', ') }) : ''].filter(Boolean).join(' · ')}>{c.name}</Two> },
+          { key: 'name', title: t('common.name'), card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={[accessText(c), !c.ip && c.at.length ? t('clients.nowAt', { x: c.at.join(', ') }) : '', c.dns && `${t('tabs.dns')}: ${dnsText(c.dns)}`, s.dns.block.on && !c.block && t('lookups.withoutBlocklists')].filter(Boolean).join(' · ')}>{c.name}</Two> },
           { key: 'on', title: t('clients.access'), card: 'badge', filter: 'select', value: (c) => ({ '': t('common.on'), off: t('common.off'), ended: t('common.ended'), hours: t('common.outsideItsHours'), data: t('common.dataLimitReached') })[c.access.why], render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled && c.access.why !== 'ended'} aria-label={t('clients.allow', { name: c.name })} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
           { key: 'vpn', title: t('groups.vpns'), card: 'line', filter: 'select', value: (c) => viaText(s, c.via), render: (c) => <Path s={s} c={c} /> },
           { key: 'match', title: t('clients.knownBy'), card: 'line', filter: 'text', value: (c) => [c.ip, c.mac, c.port && placeText(c)].filter(Boolean).join(' ') || t('clients.proxyOnly'), render: (c) => (c.ip || c.mac ? <Two sub={c.port ? <Text inherit component="span" c={c.fault ? 'orange' : undefined}>{c.fault ? t('isolated.notWorking') : placeText(c)}</Text> : c.ip && c.mac}>{c.ip || c.mac}</Two> : <Badge variant="light" color="gray" size="sm" tt="none">{t('clients.proxyOnly')}</Badge>) },

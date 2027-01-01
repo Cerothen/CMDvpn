@@ -36,13 +36,13 @@ scripts:
   preremove: packaging/removing.sh
 overrides:
   deb:
-    depends: [nodejs (>= 20), nftables, wireguard-tools, openvpn, iproute2, procps, kmod, util-linux, openssl, ca-certificates, curl, tcpdump, iperf3, python3, python3-requests, python3-requests-oauthlib, python3-yaml, python3-markdown, python3-click, python3-certifi, python3-cryptography, python3-paho-mqtt]
+    depends: [nodejs (>= 20), nftables, wireguard-tools, openvpn, iproute2, procps, kmod, util-linux, openssl, ca-certificates, curl, tcpdump, iperf3, python3, python3-requests, python3-requests-oauthlib, python3-yaml, python3-markdown, python3-click, python3-certifi, python3-cryptography, python3-paho-mqtt, python3-aioquic]
   rpm:
-    depends: [nodejs >= 20, nftables, wireguard-tools, openvpn, iproute, procps-ng, kmod, util-linux, shadow-utils, openssl, ca-certificates, curl, tcpdump, iperf3, python3, python3-requests, python3-requests-oauthlib, python3-pyyaml, python3-markdown, python3-click, python3-certifi, python3-cryptography, python3-paho-mqtt]
+    depends: [nodejs >= 20, nftables, wireguard-tools, openvpn, iproute, procps-ng, kmod, util-linux, shadow-utils, openssl, ca-certificates, curl, tcpdump, iperf3, python3, python3-requests, python3-requests-oauthlib, python3-pyyaml, python3-markdown, python3-click, python3-certifi, python3-cryptography, python3-paho-mqtt, python3-aioquic]
   archlinux:
-    depends: [nodejs, nftables, wireguard-tools, openvpn, iproute2, procps-ng, kmod, util-linux, openssl, ca-certificates, curl, tcpdump, iperf3, python, python-requests, python-requests-oauthlib, python-yaml, python-markdown, python-click, python-certifi, python-cryptography, python-paho-mqtt]
+    depends: [nodejs, nftables, wireguard-tools, openvpn, iproute2, procps-ng, kmod, util-linux, openssl, ca-certificates, curl, tcpdump, iperf3, python, python-requests, python-requests-oauthlib, python-yaml, python-markdown, python-click, python-certifi, python-cryptography, python-paho-mqtt, python-aioquic]
   apk:
-    depends: [bash, nodejs, nftables, wireguard-tools, openvpn, iproute2, procps-ng, kmod, util-linux, shadow, coreutils, openssl, ca-certificates, curl, tcpdump, iperf3, python3, py3-requests, py3-requests-oauthlib, py3-yaml, py3-markdown, py3-click, py3-certifi, py3-cryptography, py3-paho-mqtt]
+    depends: [bash, nodejs, nftables, wireguard-tools, openvpn, iproute2, procps-ng, kmod, util-linux, shadow, coreutils, openssl, ca-certificates, curl, tcpdump, iperf3, python3, py3-requests, py3-requests-oauthlib, py3-yaml, py3-markdown, py3-click, py3-certifi, py3-cryptography, py3-paho-mqtt, py3-aioquic]
 archlinux:
   packager: Cerothen <Cerothen@users.noreply.github.com>
   scripts:

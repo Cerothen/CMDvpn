@@ -13,22 +13,23 @@ const TOOLS = [
   ['iperf3', 'iperf3', 'Speed tests with an iperf3 provider', 'iperf3'],
   ['speedtest', '', 'Speed tests with Ookla Speedtest', 'ookla'],
   ['apprise', 'python3', 'Alerts', 'alerts'],
+  ['aioquic', 'python3-aioquic', 'DNS over QUIC', 'quic'],
   ['tcpdump', 'tcpdump', 'Hostname counts in the statistics', 'names'],
 ];
-const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'Proxies', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client', 'vpngw-names': 'Hostname counter', 'vpngw-alert': 'Alerts', 'vpngw-speed': 'Ookla Speedtest runner' };
+const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-socks': 'Proxies', 'vpngw-ovpn': 'OpenVPN runner', 'vpngw-test': 'Test client', 'vpngw-names': 'Hostname counter', 'vpngw-alert': 'Alerts', 'vpngw-speed': 'Ookla Speedtest runner', 'vpngw-dns': 'Encrypted DNS and blocklists' };
 
 // The commands below are for a Proxmox container. This turns them into the ones for a machine where CMDvpn was installed from a package.
 function ownWay(c, kind) {
   let m = /apt-get install -y (\S+)$/.exec(c);
-  if (m) { const pkg = m[1] === 'iproute2' && kind === 'rpm' ? 'iproute' : m[1]; return [{ deb: c, rpm: `dnf install -y ${pkg}`, arch: `pacman -S ${pkg.replace('python3', 'python')}`, apk: `apk add ${pkg}` }[kind]]; }
+  if (m) { const pkg = m[1] === 'iproute2' && kind === 'rpm' ? 'iproute' : m[1]; return [{ deb: c, rpm: `dnf install -y ${pkg}`, arch: `pacman -S ${pkg.replace('python3', 'python')}`, apk: `apk add ${pkg.replace('python3-', 'py3-')}` }[kind]]; }
   if (/^pct set .*tun/.test(c)) return ['modprobe tun']; if (/^pct set .*nesting/.test(c)) return [kind === 'apk' ? 'rc-service cmdvpn restart' : 'systemctl restart vpngw-test']; if (/^pct /.test(c)) return [];
   if (/setup\.sh$/.test(c)) return ['ls /opt/vpngw-apprise']; if (c === 'modinfo wireguard') return ['modprobe wireguard'];
   if (kind === 'apk') return [/^journalctl/.test(c) ? 'grep cmdvpn /var/log/messages | tail -n 50' : 'rc-service cmdvpn restart'];
   return [c];
 }
 
-// f: see facts() in real.js. types: the kinds of VPN in the list. tests: a leak test is running. iperf3, ookla: the scheduled speed tests use it. alerts: there are some.
-function judge(f, { types = [], tests = false, names = false, iperf3 = false, ookla = false, alerts = false } = {}) {
+// f: see facts() in real.js. types: the kinds of VPN in the list. tests: a leak test is running. iperf3, ookla: the scheduled speed tests use it. alerts: there are some. quic: a DNS server over QUIC is set.
+function judge(f, { types = [], tests = false, names = false, iperf3 = false, ookla = false, alerts = false, quic = false } = {}) {
   const out = [], add = (group, name, status, detail, more = {}) => out.push({ group, name, status, detail, ...more });
   const docker = f.container.kind === 'docker', own = f.container.kind === 'package';
   const INSIDE = own ? 'On this machine, as root' : IN_CONTAINER, HOST = own ? INSIDE : ON_HOST;
@@ -41,6 +42,7 @@ function judge(f, { types = [], tests = false, names = false, iperf3 = false, oo
     if (type === 'ookla') { if (ookla) add('Tools', cmd, 'bad', 'Not installed', { effect: 'Needed for: Speed tests with Ookla Speedtest. Open it under Speed test providers to see how to install it' }); continue; } // nobody has to want it
     if (type === 'names') { add('Tools', cmd, 'warn', names ? 'Not installed. Only the proxy\'s hostnames are counted' : 'Not installed. Counting hostnames is off', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
     if (type === 'alerts') { add('Tools', cmd, alerts ? 'bad' : 'warn', alerts ? 'Not installed' : 'Not installed. You have no alerts', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, 'bash /opt/vpngw/setup.sh') }); continue; }
+    if (type === 'quic') { add('Tools', cmd, quic ? 'bad' : 'warn', quic ? 'Not installed' : 'Not installed. No DNS server over QUIC is set', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
     if (type === 'iperf3') { add('Tools', cmd, iperf3 ? 'bad' : 'warn', iperf3 ? 'Not installed' : 'Not installed. The speed test providers in use don\'t need it', { effect: `Needed for: ${use}`, ...fix(`${INSIDE}, while a VPN is connected`, `apt-get update && apt-get install -y ${pkg}`) }); continue; }
     const needed = !type || types.includes(type);
     add('Tools', cmd, needed ? 'bad' : 'warn', needed ? 'Not installed' : 'Not installed. No VPN in your list needs it', { effect: `Needed for: ${use}`,

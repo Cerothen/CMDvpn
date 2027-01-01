@@ -45,8 +45,9 @@ if [ "${1:-}" != services ]; then
   mkdir -p /run/vpngw-update
   install -d -m 711 -o vpngw-net -g vpngw-net /run/vpngw
   install -d -m 700 -o vpngw-web -g vpngw-web /run/vpngw-update/ask
-  for u in socks ovpn names; do install -d -o vpngw-$u -g vpngw-$u /run/vpngw-$u; done
+  for u in socks ovpn names dns; do install -d -o vpngw-$u -g vpngw-$u /run/vpngw-$u; done
   for u in test alert speed; do install -d -m 750 -o vpngw-$u -g vpngw-$u /run/vpngw-$u; done
+  install -d -m 700 -o vpngw-dns -g vpngw-dns /var/lib/vpngw-dns
   install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
   install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web
 
@@ -83,6 +84,7 @@ service vpngw-net vpngw-net net_admin,net_bind_service $NODE $HERE/app/net.js &
 service vpngw-ovpn vpngw-ovpn net_admin $NODE $HERE/app/ovpn.js &
 service vpngw-socks vpngw-socks "" $NODE $HERE/app/socks.js &
 service vpngw-names vpngw-names net_raw $NODE $HERE/app/names.js &
+service vpngw-dns vpngw-dns "" $NODE $HERE/app/dns.js &
 service vpngw-alert vpngw-alert "" /usr/bin/python3 -I $HERE/app/alert.py &
 service vpngw-speed vpngw-speed "" /usr/bin/python3 -I $HERE/app/ookla.py &
 (until [ -f /etc/vpngw-web/auth.json ]; do sleep 1; done; service vpngw-web vpngw-web net_bind_service $NODE $HERE/app/web.js) &

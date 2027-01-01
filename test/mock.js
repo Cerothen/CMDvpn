@@ -64,7 +64,7 @@ function audit(after) {
   for (const [d, proto, dport] of to) for (const oif of ['eth0', 'vpn1', 'vpn2', 'vpnx']) for (const state of ['new', 'established']) {
     for (const w of who) if (['eth0', 'vpn1', 'vpn2', 'vpnx'].includes(nft.send(rules, { iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif, d, proto, dport, state, ...w }))) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} to ${d}:${dport} by ${oif} after ${after}\n`);
     if (d.startsWith('192.168.')) continue;
-    for (const uid of ['vpngw-socks', 'vpngw-web', 'vpngw-test', 'vpngw-alert', ...(oif === 'eth0' ? ['vpngw-speed'] : []), 0]) if (!(dport === 51820 && oif === 'eth0') && nft.send(rules, { oif, uid, s: '192.168.70.60', d, proto, dport, state }) === oif) fs.appendFileSync(path.join(D, 'LEAKS'), `${uid} to ${d}:${dport} by ${oif} after ${after}\n`);
+    for (const uid of ['vpngw-socks', 'vpngw-web', 'vpngw-test', 'vpngw-alert', 'vpngw-dns', ...(oif === 'eth0' ? ['vpngw-speed'] : []), 0]) if (!(dport === 51820 && oif === 'eth0') && nft.send(rules, { oif, uid, s: '192.168.70.60', d, proto, dport, state }) === oif) fs.appendFileSync(path.join(D, 'LEAKS'), `${uid} to ${d}:${dport} by ${oif} after ${after}\n`);
   }
   fs.appendFileSync(path.join(D, 'audits'), '.');
 }
@@ -136,6 +136,7 @@ exports.tester = async ({ cmd, socks, http }) => {
   return {};
 };
 exports.alert = async job => { fs.appendFileSync(path.join(D, 'sent'), JSON.stringify(job) + '\n'); await pause(); return flag('alert-fail') ? { error: `Failed to send to ${job.url}` } : { ok: true }; };
-exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1', tcpdump: 'tcpdump version 4.99.5', iperf3: flag('no-iperf3') ? '' : 'iperf 3.18', apprise: 'Apprise 2.4.0', speedtest: flag('ookla') ? 'Speedtest by Ookla 1.2.0.84' : '' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
+exports.tryDns = async (server, { plain }) => { fs.appendFileSync(path.join(D, 'calls'), `try dns ${server} by ${plain}\n`); await pause(); if (/bad/.test(server)) throw new Error('It refused the connection'); return { ms: 12 }; };
+exports.facts = async () => ({ tools: { nft: 'nftables v1.1.3', ip: 'iproute2-6.15.0', wg: 'wireguard-tools v1.0.20210914', openvpn: flag('no-openvpn') ? '' : 'OpenVPN 2.6.14', curl: 'curl 8.14.1', tcpdump: 'tcpdump version 4.99.5', iperf3: flag('no-iperf3') ? '' : 'iperf 3.18', apprise: 'Apprise 2.4.0', aioquic: 'aioquic 1.2.0', speedtest: flag('ookla') ? 'Speedtest by Ookla 1.2.0.84' : '' }, node: process.version, os: 'Debian GNU/Linux 13 (trixie)',
   container: { kind: 'lxc', unprivileged: true }, tun: flag('no-tun') ? 'missing' : 'ok', wireguard: true, tester: 'ok', guard: true, forward: true, ipv6: false, resolv: true,
-  services: { 'vpngw-net': true, 'vpngw-web': true, 'vpngw-socks': true, 'vpngw-ovpn': true, 'vpngw-test': true, 'vpngw-names': true, 'vpngw-alert': true, 'vpngw-speed': true } });
+  services: { 'vpngw-net': true, 'vpngw-web': true, 'vpngw-socks': true, 'vpngw-ovpn': true, 'vpngw-test': true, 'vpngw-names': true, 'vpngw-alert': true, 'vpngw-speed': true, 'vpngw-dns': true } });

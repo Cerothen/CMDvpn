@@ -9,6 +9,7 @@ import { info } from '../help/help';
 import { Copy, Line } from '../kit/parts';
 import { t } from '../i18n';
 import { say } from '../app/gateway';
+import { Blocklists, dnsError, DnsPick, DnsTrouble, fromDns, lookupsNow, toDns } from './Lookups';
 import { Option } from '../kit/Option';
 
 export type Num = number | string;
@@ -49,19 +50,20 @@ export function Network() {
 
 export function Dns() {
   const s = useStatus(), d = s.dns, fromHome = !!d.seenAs && s.home.ip === d.seenAs;
-  const f = useForm({ dns: s.settings.dns, bootstrapDns: s.settings.bootstrapDns.join(', ') }, {
-    dns: (x) => (!x.dns.trim() || IP.test(x.dns.trim()) ? '' : t('settings.enterTheDnsServerAs')),
+  const f = useForm({ dns: fromDns(s.settings.dns), bootstrapDns: s.settings.bootstrapDns.join(', ') }, {
+    dns: (x) => dnsError(x.dns),
     bootstrapDns: (x) => (list(x.bootstrapDns).every((v) => IP.test(v)) ? '' : t('settings.enterIpAddressesSeparatedBy')),
   });
   useUnsaved(f.dirty);
   return (
     <Stack>
+      <DnsTrouble />
       {fromHome && <Alert color="red" title={t('settings.lookupsComeFromYourHome')}>{t('settings.websitesSeeDnsLookupsFrom', { seenAs: d.seenAs })}</Alert>}
       <Card withBorder>
         <Title order={5} mb="xs">{t('settings.inUseNow')}</Title>
         <Stack gap={6} maw={560}>
           <Line label={t('settings.clientsAsk')}>{d.listen || t('common.notKnownYet')}</Line>
-          <Line label={t('settings.lookupsGoTo')}>{d.upstream ? (d.silent ? t('settings.fromBecauseDoesntAnswer', { upstream: d.upstream, source: say(d.source), silent: d.silent }) : t('settings.from', { upstream: d.upstream, source: say(d.source) })) : t('settings.nowhereTheyAreBlockedWhile')}</Line>
+          <Line label={t('settings.lookupsGoTo')}><span style={{ overflowWrap: 'anywhere' }}>{lookupsNow(s)}</span></Line>
           <Line label={t('settings.websitesSeeLookupsFrom')}>{d.seenAs || t('common.notKnownYet')}</Line>
           <Line label={t('settings.lookedUpOutsideTheVpn')}>{d.needed ? t('settings.onlyTheVpnServersOwn', { x: d.bootstrap.join(', ') }) : t('settings.nothingYourVpnFilesUse')}</Line>
         </Stack>
@@ -69,11 +71,12 @@ export function Dns() {
       <Card withBorder>
         <Title order={5} mb="xs">{t('settings.changeServers')}</Title>
         <Stack gap="sm" maw={716}>
-          <Option id="dns"><TextInput {...info(t('settings.dnsServerThroughTheVpn'), t('about.vpnDns'))} placeholder={t('settings.automatic')} description={t('settings.changingItReconnectsTheVpn')} {...f.text('dns')} /></Option>
+          <Option id="dns"><DnsPick value={f.d.dns} error={f.errors.dns} onChange={(dns) => f.set({ dns })} /></Option>
           <Option id="bootstrapDns"><TextInput {...info(t('settings.dnsServersForFindingThe'), t('about.bootDns'))} placeholder={t('settings.automatic')} description={t('settings.upTo3SeparatedBy')} {...f.text('bootstrapDns')} /></Option>
         </Stack>
-        <SaveBar f={f} save={(x) => saveSettings(() => ({ dns: x.dns.trim(), bootstrapDns: list(x.bootstrapDns) }))} />
+        <SaveBar f={f} save={(x) => saveSettings(() => ({ dns: toDns(x.dns), bootstrapDns: list(x.bootstrapDns) }))} />
       </Card>
+      <Blocklists />
     </Stack>
   );
 }

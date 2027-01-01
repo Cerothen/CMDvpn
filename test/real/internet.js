@@ -5,7 +5,7 @@
 //   node internet.js router LOG ADDRESS PUBLIC   the home router, which tells its public address to whoever asks (NAT-PMP)
 //   node internet.js dns ADDRESS       a VPN's own DNS server: asks the internet, so its lookups come from the VPN's address
 const dgram = require('dgram'), net = require('net'), https = require('https'), fs = require('fs'), path = require('path');
-const [mode, arg] = process.argv.slice(2), NAMES = { 'example.com': '192.0.2.1', 'cloudflare.com': '192.0.2.2', 'speed.cloudflare.com': '192.0.2.50', 'api.github.com': '192.0.2.60', 'files.test': '192.0.2.50', 'vpn1.test': '203.0.113.11', 'vpn2.test': '203.0.113.12', 'vpn3.test': '203.0.113.13' };
+const [mode, arg] = process.argv.slice(2), NAMES = { 'example.com': '192.0.2.1', 'cloudflare.com': '192.0.2.2', 'speed.cloudflare.com': '192.0.2.50', 'api.github.com': '192.0.2.60', 'files.test': '192.0.2.50', 'lists.test': '192.0.2.50', 'dns.test': '192.0.2.70', 'listed.test': '192.0.2.99', 'vpn1.test': '203.0.113.11', 'vpn2.test': '203.0.113.12', 'vpn3.test': '203.0.113.13' };
 const log = o => fs.appendFileSync(arg, JSON.stringify({ t: Date.now(), ...o }) + '\n');
 function question(q) { const labels = []; let i = 12; while (q[i]) { labels.push(q.toString('latin1', i + 1, i + 1 + q[i])); i += q[i] + 1; } return { name: labels.join('.').toLowerCase(), type: q.readUInt16BE(i + 1), end: i + 5 }; }
 function answer(q, src) {
@@ -33,8 +33,16 @@ if (mode === 'dns') {
   const pki = f => fs.readFileSync(path.join(__dirname, 'pki', f)), DIST = path.join(__dirname, 'dist');
   require('http').createServer((q, s) => { s.writeHead(302, { Location: `https://${q.headers.host}${q.url}` }); s.end(); }).listen(80, '192.0.2.50');
   require('child_process').spawn('iperf3', ['-s', '-p', '5202', '-B', '192.0.2.50'], { stdio: 'ignore' }); // nothing answers on 5201
+  // The encrypted DNS server dns.test: over TLS and QUIC on port 853, over HTTPS on 8443.
+  const pair = { key: pki('internet.key'), cert: pki('internet.crt') }, told = (q, src, kind) => { src = src.replace('::ffff:', ''); log({ src, kind, name: question(q).name }); return answer(q, src); }, framed = a => Buffer.concat([Buffer.from([a.length >> 8, a.length & 255]), a]);
+  const stream = (c, got) => { let b = Buffer.alloc(0); c.on('error', () => {}); c.on('data', d => { b = got.first ? got.first(Buffer.concat([b, d])) : Buffer.concat([b, d]); while (b.length > 2 && b.length >= 2 + b.readUInt16BE(0)) { const n = 2 + b.readUInt16BE(0); c.write(framed(got(b.subarray(2, n)))); b = b.subarray(n); } }); };
+  require('tls').createServer({ ...pair, ALPNProtocols: ['dot'] }, c => stream(c, q => told(q, c.remoteAddress, 'tls'))).listen(853, '192.0.2.70');
+  require('http2').createSecureServer(pair).on('stream', (s, h) => { const b = [], src = s.session.socket.remoteAddress; s.on('error', () => {}); s.on('data', d => b.push(d)); s.on('end', () => { s.respond({ ':status': h[':path'] === '/dns-query' ? 200 : 404, 'content-type': 'application/dns-message' }); s.end(told(Buffer.concat(b), src, 'https')); }); }).listen(8443, '192.0.2.70');
+  net.createServer(c => { let src = ''; const got = q => told(q, src, 'quic'); got.first = b => { const i = src ? -1 : b.indexOf(10); if (i >= 0) { src = b.toString('latin1', 0, i); return b.subarray(i + 1); } return b; }; stream(c, got); }).listen(5300, '192.0.2.70');
+  require('child_process').spawn('python3', ['-B', path.join(__dirname, 'doqd.py'), path.join(__dirname, 'pki/internet.crt'), path.join(__dirname, 'pki/internet.key'), '192.0.2.70', '853', '192.0.2.70:5300', 'asker'], { stdio: 'inherit' });
   https.createServer({ key: pki('internet.key'), cert: pki('internet.crt') }, (q, s) => {
     const src = q.socket.remoteAddress.replace('::ffff:', ''); log({ src, kind: 'web', name: `${q.headers.host}${q.url}` });
+    if (q.url === '/list.txt') return s.end('# a list\n192.0.2.96/30\n0.0.0.0 tracker.test\n');
     if (q.url === '/hook') { let b = ''; q.on('data', d => { b += d; }); return q.on('end', () => { log({ src, kind: 'hook', body: b }); s.end('ok'); }); }
     if (q.url === '/cdn-cgi/trace') return s.end(`ip=${src}\nloc=NL\n`);
     if (q.url === '/200MB.bin' && !q.headers.range) { s.writeHead(400); return s.end(); } // a test that would fetch all of it

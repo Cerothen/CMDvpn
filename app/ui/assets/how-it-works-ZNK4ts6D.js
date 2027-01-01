@@ -19,7 +19,7 @@ Several things would have to fail at once:
 - **Isolated clients have networks of their own.** An [isolated client](isolated-clients.md) is kept away from your home network and the others by the firewall, and by the routing in case the firewall is gone.
 - **Blocked from the start.** The firewall is up before the network. The rules stay if the gateway's own programs crash.
 - **IPv6 is blocked.**
-- **DNS goes through the VPN**, also when a device asks another DNS server at home through the gateway.
+- **DNS goes through the VPN**, also when a device asks another DNS server at home through the gateway. If you choose [encrypted DNS](network.md#choose-the-server) and it fails, lookups are blocked instead of sent unencrypted.
 
 Before it connects, the gateway looks up the name of the VPN server outside the VPN. That is the only lookup it makes that way. A VPN file with an IP address instead of a name avoids even that.
 
@@ -54,6 +54,7 @@ Each job has its own service and user, with only the rights it needs. The web pa
 | vpngw-test | vpngw-test | Simulated client for the leak tests |
 | vpngw-testlink | root | Connects the simulated client to the gateway, then exits |
 | vpngw-names | vpngw-names | Counts the hostnames clients look up. Only listens |
+| vpngw-dns | vpngw-dns | Encrypts lookups and checks them against the blocklists. Each client's only leave through its own VPN |
 | vpngw-alert | vpngw-alert | Sends alerts. Only reaches the VPN and the servers at home you entered |
 | vpngw-speed | vpngw-speed | Starts Ookla's Speedtest tool, if you installed it. Only reaches the tunnel under test |
 | vpngw-updater | root | Looks for or installs an update when the web page asks, then exits |

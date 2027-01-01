@@ -7,10 +7,10 @@ issue() { # name, extensions
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$1" -keyout "$1.key" -out "$1.csr" 2>/dev/null
   openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile <(echo "$2") -out "$1.crt" 2>/dev/null
 }
-issue internet 'subjectAltName=IP:1.1.1.1,IP:9.9.9.9,DNS:speed.cloudflare.com,DNS:api.github.com,DNS:files.test'
+issue internet 'subjectAltName=IP:1.1.1.1,IP:9.9.9.9,DNS:speed.cloudflare.com,DNS:api.github.com,DNS:files.test,DNS:dns.test,DNS:lists.test'
 issue vpn $'keyUsage=digitalSignature\nextendedKeyUsage=serverAuth'
 cp ca.crt /usr/local/share/ca-certificates/ci.crt; update-ca-certificates >/dev/null 2>&1
-for u in net web test updater; do
+for u in net web test updater dns; do
   mkdir -p "/etc/systemd/system/vpngw-$u.service.d"
   printf '[Service]\nEnvironment=NODE_EXTRA_CA_CERTS=/ci/pki/ca.crt VPNGW_VPN_WAIT=40\n' > "/etc/systemd/system/vpngw-$u.service.d/ci.conf"
 done
