@@ -79,7 +79,7 @@ if [ "${1:-}" != services ]; then
 fi
 
 trap 'trap "" TERM; kill -TERM -1; wait; exit 0' TERM INT
-service vpngw-net vpngw-net net_admin $NODE $HERE/app/net.js &
+service vpngw-net vpngw-net net_admin,net_bind_service $NODE $HERE/app/net.js &
 service vpngw-ovpn vpngw-ovpn net_admin $NODE $HERE/app/ovpn.js &
 service vpngw-socks vpngw-socks "" $NODE $HERE/app/socks.js &
 service vpngw-names vpngw-names net_raw $NODE $HERE/app/names.js &

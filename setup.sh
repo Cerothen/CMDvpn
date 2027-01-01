@@ -177,8 +177,9 @@ ExecStartPre=-+/bin/chown -h vpngw-net /etc/resolv.conf
 # Lets the controller send pings, and nothing else that needs raw network access. Skipped where everyone may already.
 ExecStartPre=-+/bin/sh -c 'g=\$\$(id -g vpngw-net); read a b < /proc/sys/net/ipv4/ping_group_range; [ \$\$a -le \$\$g ] && [ \$\$g -le \$\$b ] || sysctl -qw "net.ipv4.ping_group_range=\$\$g \$\$g"'
 ExecStart=$NODE /opt/vpngw/app/net.js
-AmbientCapabilities=CAP_NET_ADMIN
-CapabilityBoundingSet=CAP_NET_ADMIN
+# NET_BIND_SERVICE: port 67, to give isolated clients their address.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 ReadWritePaths=/etc/vpngw /run/vpngw /etc/resolv.conf
 $SAFE

@@ -30,3 +30,13 @@ export const containerIpv6 = (id: string) => [
   `pct exec ${id} -- sh -c 'mkdir -p /etc/sysctl.d && echo net.ipv6.conf.all.disable_ipv6=1 > /etc/sysctl.d/90-no-ipv6.conf'`,
   `pct reboot ${id}`,
 ].join('\n');
+/** Moves the only interface of a container to an isolated network, where it gets its address from the gateway. */
+export const isolated = (id: string, bridge: string, vlan: number) => [
+  `net=$(${interfaces(id)})`,
+  'if [ "$(echo "$net" | grep -c .)" = 1 ]; then',
+  `  keep=$(echo "\${net#*: }" | tr , '\\n' | grep -vE '^(ip|gw|ip6|gw6|bridge|tag|trunks)=' | paste -sd,)`,
+  `  pct set ${id} "-\${net%%:*}" "$keep,bridge=${bridge}${vlan ? `,tag=${vlan}` : ''},ip=dhcp"`,
+  `  pct set ${id} --delete nameserver`,
+  `  pct config ${id} | grep -E '^(net|nameserver)'`,
+  `else echo "Nothing was changed: container ${id} doesn't have exactly one network interface."; fi`,
+].join('\n');

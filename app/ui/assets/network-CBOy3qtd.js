@@ -5,6 +5,7 @@ Which networks at home may use the gateway, how names are looked up, and the pro
 ## Network
 
 - **Other local networks** are networks at home besides the gateway's own, such as another VLAN. Traffic to them stays at home and skips the VPN. Changing them reconnects the VPN.
+- **Addresses for isolated clients** is the network that [isolated clients](isolated-clients.md) get their addresses from. Change it only if it overlaps with one of yours.
 - **Home public IP or hostname** is the address of your internet connection. The [leak tests](leak-tests.md) compare with it.
 
 ## DNS

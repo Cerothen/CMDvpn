@@ -16,6 +16,7 @@ Several things would have to fail at once:
 - **A second, separate block** checks every packet that leaves the network port. **Caught by backup block** on the [dashboard](dashboard.md) counts what it stopped, and should stay at 0.
 - **A lock in the routing.** What devices send can only go into a VPN or to a network at home, never to your router. It also holds in the moment a container is killed, when Linux drops the firewall just before the network.
 - **Each VPN is kept apart.** A client that is bound to a [group](groups.md) or a VPN has its own route, firewall rules and DNS. They end in a block, so a client whose VPN is gone can't slip into another one.
+- **Isolated clients have networks of their own.** An [isolated client](isolated-clients.md) is kept away from your home network and the others by the firewall, and by the routing in case the firewall is gone.
 - **Blocked from the start.** The firewall is up before the network. The rules stay if the gateway's own programs crash.
 - **IPv6 is blocked.**
 - **DNS goes through the VPN**, also when a device asks another DNS server at home through the gateway.

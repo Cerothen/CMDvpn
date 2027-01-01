@@ -40,7 +40,7 @@ export const EDITOR_HELP: Record<string, string> = {
   client: 'clients.md#add-a-client',
   clientbulk: 'clients.md#choose-the-vpns-of-a-client',
   clientstats: 'statistics.md#clients',
-  port: 'port-forwarding.md#add-a-port',
+  port: 'port-forwarding.md',
   alert: 'alerts.md#add-an-alert',
   provider: 'speed-tests.md#providers',
   leak: 'leak-tests.md#results',

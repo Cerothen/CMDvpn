@@ -30,7 +30,7 @@ export function SaveBar<T extends object>({ f, save, label = t('common.save') }:
 
 export function Network() {
   const s = useStatus();
-  const f = useForm({ lanNets: s.settings.lanNets.join(', '), homeIp: s.settings.homeIp }, { homeIp: (d) => (!d.homeIp.trim() || IP.test(d.homeIp.trim()) || HOST.test(d.homeIp.trim()) ? '' : t('settings.enterAnIpAddressSuch')) });
+  const f = useForm({ lanNets: s.settings.lanNets.join(', '), homeIp: s.settings.homeIp, isoNet: s.settings.isoNet }, { homeIp: (d) => (!d.homeIp.trim() || IP.test(d.homeIp.trim()) || HOST.test(d.homeIp.trim()) ? '' : t('settings.enterAnIpAddressSuch')) });
   const named = !!s.settings.homeIp && !IP.test(s.settings.homeIp), h = s.home;
   useUnsaved(f.dirty);
   return (
@@ -40,8 +40,9 @@ export function Network() {
         <Option id="lanNets"><TextInput {...info(t('settings.otherLocalNetworks'), t('about.lanNets'))} description={t('settings.separateSeveralWithCommasChanging')} placeholder="192.168.71.0/24" {...f.text('lanNets')} /></Option>
         <Option id="homeIp"><TextInput {...info(t('settings.homePublicIpOrHostname'), t('about.homeIp'))} description={t('settings.searchTheWebForWhat')} placeholder="home.example.com" {...f.text('homeIp')} /></Option>
         {named && !f.dirty && <Text size="sm" c={h.error ? 'orange' : 'dimmed'}>{h.error ? [`${say(h.error)}.`, h.ip ? t('settings.stillUsing', { ip: h.ip }) : ''].join(' ') : h.ip ? t('settings.isNow', { homeIp: s.settings.homeIp, ip: h.ip }) : t('settings.lookedUpOnceAVpn')}</Text>}
+        <Option id="isoNet"><TextInput {...info(t('isolated.addressesForIsolated'), t('about.isoNet'))} description={t('isolated.changingThem')} placeholder="10.213.0.0/18" {...f.text('isoNet')} /></Option>
       </Stack>
-      <SaveBar f={f} save={(d) => saveSettings(() => ({ lanNets: list(d.lanNets), homeIp: d.homeIp.trim() }))} />
+      <SaveBar f={f} save={(d) => saveSettings(() => ({ lanNets: list(d.lanNets), homeIp: d.homeIp.trim(), isoNet: d.isoNet.trim() }))} />
     </Card>
   );
 }

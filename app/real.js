@@ -91,7 +91,7 @@ async function iperf3(dev, site, lookup) {
 }
 exports.loosePath = dev => { try { fs.writeFileSync(`${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${dev}/rp_filter`, '2'); } catch { /* already loose */ } };
 // Lets the firewall's mark decide where answers from a tunnel belong. Without it Linux drops them, because its usual way to the internet is another tunnel.
-exports.markPath = dev => { exports.loosePath(dev); try { fs.writeFileSync(`${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${dev}/src_valid_mark`, '1'); } catch (e) { console.error(`Could not prepare ${dev}: ${e.message}`); } };
+exports.markPath = (dev, strict) => { if (!strict) exports.loosePath(dev); try { fs.writeFileSync(`${process.env.VPNGW_SYSCTL || '/proc/sys/net/ipv4'}/conf/${dev}/src_valid_mark`, '1'); } catch (e) { console.error(`Could not prepare ${dev}: ${e.message}`); } };
 // What the System page needs to know. Only looks, apart from one test link that is removed again at once.
 let looking = null;
 exports.facts = o => looking ||= facts(o).finally(() => { looking = null; });
@@ -118,3 +118,5 @@ async function facts({ wireguard }) {
     guard: await works('nft', ['list', 'chain', 'inet', 'vpngw', 'guard']), forward: read('/proc/sys/net/ipv4/ip_forward').trim() === '1',
     ipv6: read('/proc/sys/net/ipv6/conf/all/disable_ipv6').trim() === '0', resolv: docker || fs.existsSync('/opt/vpngw/package') || fs.existsSync('/etc/.pve-ignore.resolv.conf'), services };
 }
+// Network ports like the one to the home network: Ethernet, and not made by this program.
+exports.ports = () => { try { return fs.readdirSync('/sys/class/net').filter(n => !require('./isolated').OWN.test(n) && !/^(docker|br-|veth|virbr|dummy|bond_masters)/.test(n) && fs.readFileSync(`/sys/class/net/${n}/type`, 'utf8').trim() === '1').sort(); } catch { return []; } };

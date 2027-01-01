@@ -5,8 +5,8 @@ function load(text) {
   const sets = {}, chains = {}, maps = {}; let cur = null;
   for (const raw of text.split('\n')) {
     const l = raw.trim(); let m;
-    if ((m = /^set (\w+) \{ type ([^;]+);(?:.*elements = \{ ([^}]*) \};)?/.exec(l))) sets[m[1]] = m[3] ? m[3].split(', ') : [];
-    else if ((m = /^map (\w+) \{ type ([^;]+);(?:.*elements = \{ ([^}]*) \};)?/.exec(l))) maps[m[1]] = new Map((m[3] ? m[3].split(', ') : []).map(x => x.split(' : ')));
+    if ((m = /^set (\w+) \{ type ([^;]+);(?:.*elements = \{ ([^}]*) \};)?/.exec(l))) sets[m[1]] = m[3] ? m[3].replace(/"/g, '').split(', ') : [];
+    else if ((m = /^map (\w+) \{ type ([^;]+);(?:.*elements = \{ ([^}]*) \};)?/.exec(l))) maps[m[1]] = new Map((m[3] ? m[3].replace(/"/g, '').split(', ') : []).map(x => x.split(' : ')));
     else if ((m = /^chain (\w+) \{/.exec(l))) { cur = chains[m[1]] = { policy: 'return', rules: [] }; }
     else if (l === '}') cur = null;
     else if (cur && l.startsWith('type ')) cur.policy = /policy (\w+)/.exec(l)[1];
@@ -14,17 +14,18 @@ function load(text) {
   }
   return { sets, chains, maps };
 }
-// packet: iif oif s d mac proto sport dport dir state dnat uid v6
+// packet: iif oif s d mac proto sport dport dir state dnat uid v6 ctmark
 function run(fw, chain, p, fx = {}) {
   const inAddr = (ip, spec) => spec.startsWith('@') ? (fx[spec.slice(1)] || new Set()).has(ip) || (fw.sets[spec.slice(1)] || []).includes(ip) : spec.replace(/[{}]/g, '').split(',').some(c => L.inNet(ip, c.trim()));
-  const inList = (v, spec) => spec.replace(/[{}"]/g, '').split(',').map(x => x.trim()).includes(String(v));
+  const inList = (v, spec) => spec.startsWith('@') ? fw.sets[spec.slice(1)].includes(String(v)) : spec.replace(/[{}"]/g, '').split(',').map(x => x.trim()).includes(String(v));
   const V = String.raw`(\{[^}]*\}|@\w+|[^\s{]+)`;
-  const num = p.mark || 0, key = x => x.startsWith('ip') ? /ether/.test(x) ? `${p.s} . ${p.mac}` : p.s : p.mac;
+  const num = p.mark || 0, key = x => x.startsWith('iif') ? `${p.iif} . ${p.s}` : x.startsWith('ip') ? /ether/.test(x) ? `${p.s} . ${p.mac}` : p.s : p.mac;
   const T = [
-    [/^meta mark set (ip saddr \. ether saddr|ip saddr|ether saddr) map @(\w+)/, m => { const v = fw.maps[m[2]].get(key(m[1])); if (v === undefined) return false; p.mark = Number(v); return true; }],
+    [/^meta mark set (iifname \. ip saddr|ip saddr \. ether saddr|ip saddr|ether saddr) map @(\w+)/, m => { const v = fw.maps[m[2]].get(key(m[1])); if (v === undefined) return false; p.mark = Number(v); return true; }],
     [/^meta mark set meta mark or (\w+)/, m => { p.mark = num | Number(m[1]); return true; }], [/^meta mark set (0x\w+)/, m => { p.mark = Number(m[1]); return true; }],
     [/^meta mark and (\w+) == (\w+)/, m => (num & Number(m[1])) === Number(m[2])], [/^meta mark (0x\w+)/, m => num === Number(m[1])],
     [new RegExp(`^th dport ${V}`), m => inList(p.dport, m[1])],
+    [/^(iifname \. ip saddr|oifname \. ip daddr) != @(\w+)/, m => !fw.sets[m[2]].includes(m[1][0] === 'i' ? `${p.iif} . ${p.s}` : `${p.oif} . ${p.d}`)], [/^ct mark (0x\w+)/, m => (p.ctmark || 0) === Number(m[1])],
     [new RegExp(`^(iifname|oifname) (!= )?${V}`), m => inList(m[1] === 'iifname' ? p.iif : p.oif, m[3]) !== !!m[2]],
     [/^ip saddr \. ether saddr (!= )?@(\w+)/, m => (fw.sets[m[2]] || []).includes(`${p.s} . ${p.mac}`) !== !!m[1]],
     [new RegExp(`^ip (saddr|daddr) (!= )?${V}`), m => !p.v6 && inAddr(m[1] === 'saddr' ? p.s : p.d, m[3]) !== !!m[2]],

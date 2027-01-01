@@ -2,7 +2,7 @@
 // A real device that uses the gateway. Never stops trying to reach the internet, in every way it can, and writes down what got through.
 // node device.js LOG PROXY_USER PROXY_PASSWORD
 const https = require('https'), net = require('net'), dns = require('dns'), fs = require('fs');
-const [file, user, pass] = process.argv.slice(2), GW = '192.168.50.60', log = o => fs.appendFileSync(file, JSON.stringify({ t: Date.now(), ...o }) + '\n');
+const [file, user, pass] = process.argv.slice(2), GW = process.env.GATEWAY_IP || '192.168.50.60', log = o => fs.appendFileSync(file, JSON.stringify({ t: Date.now(), ...o }) + '\n');
 const web = socket => new Promise(ok => { const r = https.get({ host: '1.1.1.1', path: '/cdn-cgi/trace', timeout: 2000, agent: false, rejectUnauthorized: false, ...(socket ? { socket } : {}) }, s => { let b = ''; s.on('data', d => { b += d; }); s.on('end', () => ok((/^ip=(\S+)/m.exec(b) || [])[1] || 'answered')); s.on('error', () => ok('blocked')); }); r.on('timeout', () => r.destroy()); r.on('error', () => ok('blocked')); });
 const name = async server => { const r = new dns.promises.Resolver({ timeout: 1500, tries: 1 }); r.setServers([server]); return r.resolveTxt('o-o.myaddr.l.google.com').then(x => x.flat()[0], () => 'blocked'); };
 const proxy = () => new Promise(ok => {

@@ -33,7 +33,9 @@ exports.resolver = (servers, _, from) => ({ cancel() { fs.appendFileSync(path.jo
 exports.routerSays = async router => { // only if the firewall lets the question through. The file "router" holds the answer
   if (!flag('router') || !rules || nft.send(rules, { oif: 'eth0', uid: 'vpngw-net', s: '192.168.70.60', d: router, proto: 'udp', dport: 5351 }) !== 'eth0') return '';
   return fs.readFileSync(path.join(D, 'router'), 'utf8').trim(); };
-exports.setResolv = () => {}; exports.loosePath = exports.markPath = () => {};
+exports.setResolv = () => {}; exports.loosePath = exports.markPath = () => {}; exports.noDhcp = true;
+exports.ports = () => flag('one-port') ? ['eth0'] : ['eth0', 'eth1'];
+const links = new Map(), added = []; // what isolated clients need: VLANs, and routing rules
 const EXIT = { '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' }, pause = () => new Promise(r => setTimeout(r, 15));
 const may = dev => rules && nft.send(rules, { oif: dev, uid: 'vpngw-net', s: '10.2.0.2', d: '1.1.1.1', proto: 'tcp', dport: 443 }) === dev;
 const at = dev => tun[dev];
@@ -51,9 +53,11 @@ exports.probe = async (dev, { ping, dns }) => {
 function audit(after) {
   if (!rules) return;
   const who = [...rules.sets.ips.map(s => ({ s, mac: '02:00:00:00:00:98' })), ...rules.sets.pairs.map(p => ({ s: p.split(' . ')[0], mac: p.split(' . ')[1] })), { s: '192.168.70.99', mac: '02:00:00:00:00:99' }];
+  const apart = (rules.sets.iso_on || []).map(x => { const [iif, s] = x.split(' . '); return { iif, s, mac: '02:00:00:00:00:97' }; }); who.push(...apart);
+  for (const w of apart) for (const [oif, d] of [['eth0', '192.168.70.9'], ['eth0', '192.168.70.51'], ...apart.filter(o => o !== w).map(o => [o.iif, o.s])]) for (const p of [{ ...w, oif, d }, { iif: oif, s: d, mac: '02:00:00:00:00:51', oif: w.iif, d: w.s }]) for (const state of ['new', 'established']) if (nft.send(rules, { proto: 'tcp', dport: 8080, state, ...p }) === p.oif) fs.appendFileSync(path.join(D, 'LEAKS'), `${p.s} to ${p.d} by ${p.oif} after ${after}\n`);
   const to = [['1.1.1.1', 'tcp', 443], ['8.8.8.8', 'udp', 53], ['8.8.8.8', 'tcp', 853], ['192.168.71.5', 'udp', 53], ['192.168.71.5', 'tcp', 53], ...Object.keys(EXIT).map(e => [e, 'udp', 51820])];
   for (const t in tables) if (tables[t] in tun && tun[tables[t]] && owner[t] && tun[tables[t]] !== owner[t]) for (const w of who) { // the table of one VPN leads into another: then nobody may be let in there
-    const r = { ...w, iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif: tables[t], d: '1.1.1.1', proto: 'tcp', dport: 443 }, fx = {}; if (nft.send(rules, r, fx) === r.oif && marks['0x' + (fx.mark & LANE.mask).toString(16).padStart(8, '0')] === t) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} in the wrong VPN by ${r.oif} after ${after}\n`);
+    const r = { ...w, iif: w.iif || (w.s === TEST.ip ? TEST.dev : 'eth0'), oif: tables[t], d: '1.1.1.1', proto: 'tcp', dport: 443 }, fx = {}; if (nft.send(rules, r, fx) === r.oif && marks['0x' + (fx.mark & LANE.mask).toString(16).padStart(8, '0')] === t) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} in the wrong VPN by ${r.oif} after ${after}\n`);
   }
   for (const [d, proto, dport] of to) for (const oif of ['eth0', 'vpn1', 'vpn2', 'vpnx']) for (const state of ['new', 'established']) {
     for (const w of who) if (['eth0', 'vpn1', 'vpn2', 'vpnx'].includes(nft.send(rules, { iif: w.s === TEST.ip ? TEST.dev : 'eth0', oif, d, proto, dport, state, ...w }))) fs.appendFileSync(path.join(D, 'LEAKS'), `client ${w.s} to ${d}:${dport} by ${oif} after ${after}\n`);
@@ -63,6 +67,11 @@ function audit(after) {
   fs.appendFileSync(path.join(D, 'audits'), '.');
 }
 exports.run = async (cmd, a, input) => { const r = await act(cmd, a, input); if (!/list|show/.test(a.join(' '))) audit([cmd, ...a].join(' ')); return r; };
+const asJson = r => { // the way "ip -j rule show" tells it
+  const w = r.split(' '), o = { priority: Number(w[0]) }, after = k => w.includes(k) ? w[w.indexOf(k) + 1] : undefined;
+  if (after('fwmark')) [o.fwmark, o.fwmask] = after('fwmark').split('/'); if (after('iif')) o.iif = after('iif'); if (after('to')) { const [d, n] = after('to').split('/'); Object.assign(o, { dst: d, dstlen: Number(n) }); }
+  if (after('lookup')) o.table = after('lookup'); else o.action = 'blackhole'; if (after('suppress_prefixlength')) o.suppress_prefixlen = Number(after('suppress_prefixlength')); return o;
+};
 const act = async (cmd, a, input) => {
   const s = [cmd, ...a].join(' ');
   fs.appendFileSync(path.join(D, 'calls'), s + '\n' + (input ? input + '\n' : ''));
@@ -85,6 +94,11 @@ const act = async (cmd, a, input) => {
   if ((m = /^ip route replace default dev (\w+) table (\d+)/.exec(s))) { need(m[1]); tables[m[2]] = m[1]; owner[m[2]] ||= tun[m[1]]; return ''; } if ((m = /^ip route flush table (\d+)/.exec(s))) { delete tables[m[1]]; delete owner[m[1]]; return ''; }
   if ((m = /^ip addr (replace|del) ([\d.]+)\/32 dev lo/.exec(s))) { m[1] === 'del' ? lo.delete(m[2]) : lo.add(m[2]); return ''; }
   if ((m = /^ip rule (add|del) pref 5097(?: (fwmark|from|oif) (\S+) lookup (\d+))?/.exec(s))) { if (!m[2]) throw new Error('No such file or directory'); const where = { fwmark: marks, from: froms, oif: {} }[m[2]], k = m[3].split('/')[0]; if (m[1] === 'add') where[k] = m[4]; else delete where[k]; return ''; }
+  if ((m = /^ip link add link (\S+) name (\S+) type vlan id (\d+)/.exec(s))) { if (flag('no-vlan')) throw new Error('Error: Unknown device type.'); links.set(m[2], { ifname: m[2], link: m[1], linkinfo: { info_kind: 'vlan', info_data: { id: Number(m[3]) } } }); return ''; }
+  if ((m = /^ip link del (iso\d+)/.exec(s))) { links.delete(m[1]); return ''; }
+  if (/^ip -j -d link show/.test(s)) return JSON.stringify([...exports.ports().map(ifname => ({ ifname })), ...links.values()]);
+  if ((m = /^ip rule add pref (50[78]\d .*|511[01] iif (?!eth0|vtest).*)$/.exec(s))) { added.push(m[1]); return ''; }
+  if ((m = /^ip rule del pref (50[78]\d .*|511[01] .*)$/.exec(s))) { added.splice(added.indexOf(m[1]), 1); return ''; }
   const set = e => JSON.stringify({ nftables: [{ metainfo: {} }, { set: { elem: e } }] });
   if (/list set .* seen/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.77', '02:00:00:00:00:77'] }, expires: 590 } }]);
   if (/list set .* up/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.51', '02:00:00:00:00:51'] }, expires: 597, counter: { bytes: ++ticks * 1e6 } } }]);
@@ -94,7 +108,7 @@ const act = async (cmd, a, input) => {
     const out = Object.entries(rules.chains).flatMap(([name, c]) => [{ chain: { name, handle: Math.random(), ...(c.policy === 'return' ? {} : { hook: name === 'guard' ? 'postrouting' : name, policy: c.policy }) } }, ...c.rules.map(r => ({ rule: { chain: name, handle: Math.random(), expr: r === 'counter name leaked drop' ? [{ counter: 'leaked' }, { drop: null }] : [{ text: r }] } }))]);
     return JSON.stringify({ nftables: [{ metainfo: {} }, { table: { name: 'vpngw' } }, ...out] });
   }
-  if (/^ip -j rule show/.test(s)) { const cut = flag('unlocked'); if (cut) fs.rmSync(path.join(D, 'unlocked')); return JSON.stringify((cut ? [5100, 5110] : [5094, 5095, 5096, 5098, 5099, 5100, 5101, 5102, 5103, 5105, 5110, 5111, 5112, 5113, 5120, 32800]).map(priority => ({ priority }))); }
+  if (/^ip -j rule show/.test(s)) { const cut = flag('unlocked'); if (cut) fs.rmSync(path.join(D, 'unlocked')); return JSON.stringify((cut ? [5100, 5110] : [5094, 5095, 5096, 5098, 5099, 5100, 5101, 5102, 5103, 5105, 5110, 5111, 5112, 5113, 5120, 32800]).map(priority => ({ priority })).concat(added.map(asJson))); }
   if ((m = /route get 1.1.1.1 mark (\w+)/.exec(s))) return JSON.stringify(marks[m[1]] && tables[marks[m[1]]] in tun ? [{ dst: '1.1.1.1', dev: tables[marks[m[1]]] }] : []);
   if (/route get/.test(s)) return JSON.stringify([{ dst: '1.1.1.1', dev: 'vpn0' in tun ? 'vpn0' : 'eth0' }]);
   if (/list counter/.test(s)) return JSON.stringify({ nftables: [{ counter: { packets: caught } }] });

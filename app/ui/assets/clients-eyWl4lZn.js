@@ -43,6 +43,10 @@ While none of the VPNs it may use is available, the client has no internet. It n
 
 To change several clients, tick them in the list and press **Choose VPNs**. Open connections are cut when a client moves to another VPN.
 
+## Keep a client apart
+
+A client can have a network of its own, away from your home network and the other clients. Choose that under **Connects on** in its window. See [Isolated clients](isolated-clients.md).
+
 ## Switch a client off
 
 The switch turns gateway and proxy access on or off together, and cuts open connections.

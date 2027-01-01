@@ -13,6 +13,8 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - The leak tests check that the clients of each group only use its own VPNs, also while one fails. The leak watch looks after it too.
 - **VPNs > Switching** can limit how many VPNs are connected at once. Without it there is no limit.
 - Any number of VPNs can be added, also switched off and right into groups. A VPN can be switched off in its window, and groups of several VPNs can be edited at once.
+- **Isolated clients**: choose per client which network port it connects on. On the main port with a VLAN, or on another port of the gateway with or without one, it has a network of its own and reaches nothing but its VPN. The gateway gives it its address, and **How to connect** shows what to set on Proxmox or a managed switch.
+- **Port forwarding** can also open ports from your home network to an isolated client, for every device or only some addresses.
 - **Map**: a page that shows which client goes through which VPN, with the state of each path in colour.
 - **How to connect** has commands to copy for Windows and Linux, with the addresses filled in.
 - **How to connect** has a tab for Proxmox containers. Enter the container's number, and it shows the commands that change its gateway and DNS server and keep its VLAN, bridge and MAC address. A container with more than one network interface is left alone.

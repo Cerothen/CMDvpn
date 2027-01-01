@@ -3,6 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Copy, CopyBlock, Line } from '../kit/parts';
 import { useStatus, type Client, type Login, type Status } from './api';
+import { IsolatedSteps } from './ConnectIsolated';
 import { container, containerIpv6, containerOk, interfaces, linux, windows, type Target } from './connectCommands';
 import { t } from '../i18n';
 
@@ -150,6 +151,7 @@ function Steps({ c, login, already }: { c?: Client; login?: Login; already?: boo
   const [ip, setIp] = useState(c?.ip || (lan && c?.at.find((x) => inNet(x, lan.own))) || ''), [how, setHow] = useState('commands');
   const proxy = !c || c.ways.some((w) => w === 'socks' || w === 'http');
   const closed = c?.access.why ? CLOSED()[c.access.why] : '';
+  if (c?.port) return <Stack gap="sm">{closed && <Alert color="orange">{closed}</Alert>}<IsolatedSteps c={c} /></Stack>;
   return (
     <Stack gap="sm">
       {closed && <Alert color="orange">{closed}</Alert>}

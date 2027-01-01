@@ -21,6 +21,7 @@ This gateway sends the devices you choose through a VPN, and blocks them when no
 ## Clients
 
 - [Clients](clients.md)
+- [Isolated clients](isolated-clients.md)
 - [Statistics](statistics.md)
 
 ## Checks and alerts

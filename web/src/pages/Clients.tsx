@@ -13,6 +13,7 @@ import { act, Cancelled, saved, useForm } from '../kit/form';
 import { info } from '../help/help';
 import { Copy, Line, Two } from '../kit/parts';
 import { Path, ViaPick, viaError, viaText } from './Groups';
+import { PlaceFields, placeOf, placeText, toPlace, vlanOk } from './Isolation';
 import { limitError, LimitFields, QuotaBar, toDraft, toLimit } from './Limits';
 import { saveSettings } from './Settings';
 import { WayFields } from './Ways';
@@ -52,7 +53,9 @@ function matchText(ip: string, mac: string) {
 
 function ClientEditor({ id, onClose, onSaved }: EditorProps) {
   const s = useStatus(), old = s.clients.find((c) => c.id === id), guarded = useGuarded(), show = useShowLogin(), connect = useConnect(), confirm = useConfirm(), remove = useRemove();
-  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, ways: old?.ways ?? (['gateway', 'socks', 'http'] as Way[]), until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit), via: old?.via ?? '' }, {
+  const main = s.ports.find((p) => p.main)?.name;
+  const f = useForm({ name: old?.name ?? '', ip: old?.ip ?? '', mac: old?.mac ?? '', user: old?.user ?? '', pass: '', names: old?.names ?? true, ways: old?.ways ?? (['gateway', 'socks', 'http'] as Way[]), until: old?.until ?? 0, hours: old?.hours ?? [], limit: toDraft(old?.limit), via: old?.via ?? '', ...placeOf(old) }, {
+    vlan: (d) => (!d.port || (d.vlan === '' ? d.port !== main : vlanOk(d.vlan)) ? '' : t('isolated.enterAVlan')),
     via: (d) => viaError(d.via),
     limit: (d) => limitError(d.limit),
     ways: (d) => (d.ways.length ? '' : t('ways.chooseAtLeastOne')),
@@ -65,7 +68,7 @@ function ClientEditor({ id, onClose, onSaved }: EditorProps) {
   });
   const save = async () => {
     let made: { id: string; login: Login } | undefined;
-    if (!(await f.save(async (d) => { const r = await guarded<{ id: string; login: Login }>(old ? 'editClient' : 'addClient', { ...d, limit: toLimit(d.limit), ...(old ? { id } : {}) }); if (!old) made = r; await refresh(); }))) return;
+    if (!(await f.save(async (d) => { const r = await guarded<{ id: string; login: Login }>(old ? 'editClient' : 'addClient', { ...d, ...toPlace(d), ...(d.port ? { ip: '', mac: '', ways: undefined } : old?.port && d.ip === old.ip ? { ip: '' } : {}), limit: toLimit(d.limit), ...(old ? { id } : {}) }); if (!old) made = r; await refresh(); }))) return;
     saved(); if (made) onSaved?.(made.id); onClose(); if (made) connect(made);
   };
   const renew = async () => {
@@ -78,19 +81,20 @@ function ClientEditor({ id, onClose, onSaved }: EditorProps) {
       footer={old && <Group gap="xs"><Button variant="light" color="red" onClick={async () => { if (await remove([old])) onClose(); }}>{t('common.delete')}</Button><Button variant="light" onClick={() => connect({ id: old.id })}>{t('clients.howToConnect')}</Button></Group>}>
       <Stack gap="sm">
         <TextInput label={t('common.name')} maxLength={60} data-autofocus {...f.text('name')} />
-        <Text size="sm">{t('clients.enterAnIpAddressOr')}</Text>
+        <PlaceFields d={f.d} old={old} set={f.set} errors={f.errors} />
+        {!f.d.port && <><Text size="sm">{t('clients.enterAnIpAddressOr')}</Text>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <Option id="ip"><TextInput {...info(t('common.ipAddress'), t('about.clientIp'))} placeholder="192.168.1.50" {...f.text('ip')} /></Option>
           <Option id="mac"><TextInput {...info(t('clients.macAddress'), t('about.clientMac'))} placeholder="aa:bb:cc:dd:ee:ff" {...f.text('mac')} /></Option>
         </SimpleGrid>
-        <Text size="xs" c="dimmed">{matchText(f.d.ip.trim(), f.d.mac.trim())}</Text>
-        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Text size="xs" c="dimmed">{matchText(f.d.ip.trim(), f.d.mac.trim())}</Text></>}
+        {!f.d.port && <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <Option id="proxyUser"><TextInput {...info(t('clients.proxyUsername'), t('about.proxyUser'))} autoComplete="off" placeholder={old ? undefined : t('clients.madeForYou')} {...f.text('user')} /></Option>
           <Option id="proxyPass">{old ? <><Text size="sm" fw={500} mb={4}>{t('clients.proxyPassword')}</Text><Button variant="light" onClick={() => void renew()}>{t('clients.makeNewPassword')}</Button></>
             : <PasswordInput label={t('clients.proxyPassword')} autoComplete="new-password" placeholder={t('clients.madeForYou')} {...f.text('pass')} />}</Option>
-        </SimpleGrid>
+        </SimpleGrid>}
         <ViaPick value={f.d.via} error={f.errors.via} onChange={(via) => f.set({ via })} />
-        <WayFields ways={f.d.ways} set={(ways) => f.set({ ways })} error={f.errors.ways} known={!!(f.d.ip.trim() || f.d.mac.trim())} />
+        {!f.d.port && <WayFields ways={f.d.ways} set={(ways) => f.set({ ways })} error={f.errors.ways} known={!!(f.d.ip.trim() || f.d.mac.trim())} />}
         <AccessFields until={f.d.until} hours={f.d.hours} set={f.set} errors={f.errors} zone={s.settings.timezone} />
         <LimitFields kind="client" id={id} name={old?.name ?? ''} limit={old?.limit} quota={old?.quota} draft={f.d.limit} set={(limit) => f.set({ limit })} error={f.errors.limit} />
         <Option id="names"><Switch label={t('clients.countTheHostnamesItLooks')} description={!s.settings.stats.names ? t('clients.countingIsOffForEvery') : old?.names && !f.d.names ? t('clients.savingDeletesTheOnesAlready') : undefined} checked={f.d.names} onChange={(e) => f.set({ names: e.currentTarget.checked })} /></Option>
@@ -161,7 +165,7 @@ export function Clients() {
           { key: 'name', title: t('common.name'), card: 'title', filter: 'text', value: (c) => c.name, render: (c) => <Two sub={[accessText(c), !c.ip && c.at.length ? t('clients.nowAt', { x: c.at.join(', ') }) : ''].filter(Boolean).join(' · ')}>{c.name}</Two> },
           { key: 'on', title: t('clients.access'), card: 'badge', filter: 'select', value: (c) => ({ '': t('common.on'), off: t('common.off'), ended: t('common.ended'), hours: t('common.outsideItsHours'), data: t('common.dataLimitReached') })[c.access.why], render: (c) => <span onClick={(e) => e.stopPropagation()}><Switch checked={c.enabled && c.access.why !== 'ended'} aria-label={t('clients.allow', { name: c.name })} onChange={(e) => void turn([c], e.currentTarget.checked)} /></span> },
           { key: 'vpn', title: t('groups.vpns'), card: 'line', filter: 'select', value: (c) => viaText(s, c.via), render: (c) => <Path s={s} c={c} /> },
-          { key: 'match', title: t('clients.knownBy'), card: 'line', filter: 'text', value: (c) => [c.ip, c.mac].filter(Boolean).join(' ') || t('clients.proxyOnly'), render: (c) => (c.ip || c.mac ? <Two sub={c.ip && c.mac}>{c.ip || c.mac}</Two> : <Badge variant="light" color="gray" size="sm" tt="none">{t('clients.proxyOnly')}</Badge>) },
+          { key: 'match', title: t('clients.knownBy'), card: 'line', filter: 'text', value: (c) => [c.ip, c.mac, c.port && placeText(c)].filter(Boolean).join(' ') || t('clients.proxyOnly'), render: (c) => (c.ip || c.mac ? <Two sub={c.port ? <Text inherit component="span" c={c.fault ? 'orange' : undefined}>{c.fault ? t('isolated.notWorking') : placeText(c)}</Text> : c.ip && c.mac}>{c.ip || c.mac}</Two> : <Badge variant="light" color="gray" size="sm" tt="none">{t('clients.proxyOnly')}</Badge>) },
           { key: 'user', title: t('clients.proxyUsername'), value: (c) => c.user, render: (c) => <Two sub={c.open ? t('clients.open', { open: c.open }) : undefined}>{c.user}</Two> },
           { key: 'ports', title: t('kind.port.many'), card: 'line', value: (c) => usesOf(s, 'client', c.id).length, render: (c) => <UsedBy uses={usesOf(s, 'client', c.id)} /> },
           { key: 'last', title: t('common.lastActive'), card: 'line', value: (c) => c.last, render: (c) => ago(c.last) },

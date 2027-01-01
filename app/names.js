@@ -23,20 +23,24 @@ function parseLine(l) {
   const m = /^((?:[0-9a-f]{2}:){5}[0-9a-f]{2}) > .*?: (\d+\.\d+\.\d+\.\d+)\.\d+ > \d+\.\d+\.\d+\.\d+\.53: .*? [A-Z][A-Z0-9]*\? (\S+) \(\d+\)$/.exec(l);
   return m && clean(m[3]) ? { mac: m[1], ip: m[2], name: clean(m[3]) } : null;
 }
-const ARGS = ['-Q', 'in', '-p', '-l', '-n', '-t', '-e', '-i', require('./lib').LAN, 'udp dst port 53'];
-function runner(conf, file, cmd = 'tcpdump', args = ARGS) {
-  const ring = createRing(file); let child = null, on = true, retry = 0;
+const argsFor = dev => ['-Q', 'in', '-p', '-l', '-n', '-t', '-e', '-i', dev, 'udp dst port 53'];
+function runner(conf, file, cmd = 'tcpdump', args) {
+  const ring = createRing(file), ears = new Map(); let on = true; // one for each network port: the main one, and those of isolated clients
+  const listen = dev => { let child = null, retry = 0;
   const start = () => {
-    let buf = '', note = ''; const c = child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let buf = '', note = ''; const c = child = spawn(cmd, args || argsFor(dev), { stdio: ['ignore', 'pipe', 'pipe'] });
     c.stdout.on('data', d => { buf += d; const p = buf.split('\n'); buf = p.pop().slice(-2000); for (const l of p) { const q = parseLine(l); if (q) ring.add(q.ip, q.mac, q.name); } });
     c.stderr.on('data', d => { note = (note + d).slice(-500); });
     const over = why => { if (child !== c) return; child = null; retry = Date.now() + 60000; console.error(`Hostnames are not counted: ${why}. Trying again in a minute`); };
     c.on('error', e => over(e.code === 'ENOENT' ? 'tcpdump is not installed' : e.message)); c.on('exit', () => over(note.trim().split('\n').pop() || 'tcpdump stopped'));
   };
   const kill = () => { const c = child; child = null; if (c) c.kill(); };
+  return { kill, on: () => { if (!child && Date.now() >= retry) start(); } }; };
+  const kill = () => { for (const e of ears.values()) e.kill(); ears.clear(); };
   const check = () => {
-    let want = false; try { want = JSON.parse(fs.readFileSync(conf, 'utf8')).on === true; } catch { /* off */ }
-    if (want && !child && Date.now() >= retry) start(); if (!want) { kill(); ring.clear(); retry = 0; }
+    let want = {}; try { want = JSON.parse(fs.readFileSync(conf, 'utf8')); } catch { /* off */ }
+    const devs = want.on === true ? [require('./lib').LAN, ...(want.devs || [])] : [];
+    for (const [d, e] of ears) if (!devs.includes(d)) { e.kill(); ears.delete(d); } for (const d of devs) { if (!ears.has(d)) ears.set(d, listen(d)); ears.get(d).on(); } if (!devs.length) ring.clear();
     ring.flush();
   };
   (async () => { while (on) { try { check(); } catch (e) { console.error(e.message); } await new Promise(r => setTimeout(r, 1000)); } })();

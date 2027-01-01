@@ -55,6 +55,10 @@ pct set CTID -net0 "name=eth0,bridge=vmbr0,hwaddr=MAC,tag=VLAN,ip=CLIENT_IP/24,g
 
 The container must be on the same network and VLAN as the gateway. To open its web page from another VLAN, add that VLAN under [Network](network.md#network).
 
+## An isolated client
+
+For an [isolated client](isolated-clients.md), **How to connect** shows what to set on Proxmox or your switch instead. The device itself stays on automatic addresses.
+
 ## One app or some websites
 
 Use a [proxy](network.md#proxies), with the client's proxy username and password. The password is only shown when it is made. If you no longer have it, make a new one in the client's window.
