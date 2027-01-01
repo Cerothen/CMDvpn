@@ -108,8 +108,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: x86-64, runner: ubuntu-latest }
-          - { name: ARM, runner: ubuntu-24.04-arm }
+          # Each half on a machine of its own. All on one starve each other, and then tests fail because they wait too long.
+          - { name: "x86-64, 1 of 2", runner: ubuntu-latest, part: 1/2 }
+          - { name: "x86-64, 2 of 2", runner: ubuntu-latest, part: 2/2 }
+          - { name: "ARM, 1 of 2", runner: ubuntu-24.04-arm, part: 1/2 }
+          - { name: "ARM, 2 of 2", runner: ubuntu-24.04-arm, part: 2/2 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -119,7 +122,7 @@ jobs:
           sudo modprobe wireguard
           # Ubuntu's own profile for wg keeps it from reading its settings outside /etc/wireguard, in privileged containers too.
           if [ -f /etc/apparmor.d/wg ]; then sudo apparmor_parser -R /etc/apparmor.d/wg; fi
-          sudo bash test/real/run.sh
+          sudo PART=${{ matrix.part }} JOBS=3 bash test/real/run.sh
 
   packages:
     name: Package (${{ matrix.name }})
