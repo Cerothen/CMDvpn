@@ -53,6 +53,7 @@ exports.probe = async (dev, { ping, dns }) => {
   if (ping) return { pings: Object.fromEntries(ping.map(ip => { const far = ['1.1.1.1', '9.9.9.9'].includes(ip), ms = (far ? 30 : 20) * (flag('slow-' + e) ? 10 : 1), ok = through(ip, 'icmp') && (far || !flag('noping-' + e)); return [ip, [ms, ms + 1, flag('slow-' + e) ? null : ms + 1, ms + 2, ms].map(x => ok && x !== null ? x : null)]; })) };
   if (!through(dns.server, 'udp', 53)) throw new Error('The DNS server did not answer');
   if (dns.name === 'www.speedtest.net' && flag('dns-' + dns.server[0])) throw new Error('The DNS server did not answer');
+  if (dns.type === 'AAAA') return { status: flag('no6-' + dns.server[0]) ? 'NXDOMAIN' : 'NOERROR', cut: false, ms: 20.1, answers: [] };
   return ['example.com', 'www.speedtest.net'].includes(dns.name) ? { status: 'NOERROR', cut: false, ms: 21.4, answers: [{ name: dns.name, type: dns.type, ttl: 300, value: EXIT[e] }] } : { status: 'NXDOMAIN', cut: false, ms: 20.2, answers: [] };
 };
 // After every single system change, tries to get client data, client DNS and the gateway's own traffic out past the VPN.

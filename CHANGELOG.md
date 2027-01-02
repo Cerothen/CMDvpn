@@ -8,6 +8,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 ### New
 - **Mark as false alarm**, for results of the leak tests and the leak watch that you judged to be harmless. They stay in the history but no longer count as a leak. Under **Checks > Leak tests**.
 - **View log** on a failed leak test or leak watch result: the gateway's log from around it, and its routes and firewall, to read or copy. The newest 30 are kept on the gateway.
+- **Ping an address**: choose a VPN and the name or IP address to ping through it. Under **Checks > Ping and DNS**.
 
 ### Fixed
 - The leak test "VPN fails suddenly" could report "an address that is not a known VPN address" when the provider gives each connection another public address. Addresses a VPN had earlier in the same test now count as its own. Your home address is still reported.
@@ -15,7 +16,10 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - The lock in the routing is checked every 5 seconds and put back at once. Before, missing rules waited for the next leak watch or reconnect.
 - The leak watch now also reports routing rules that were put back before it looked, and says which ones were missing. In some cases it said that the lock was complete.
 - A failed Ookla Speedtest now says why. Before, it only showed the tool's last message, "Could not retrieve or read configuration", and not the reason before it, such as an address that Ookla refuses.
-- Ookla Speedtest failed on a VPN that isn't the default if the first DNS server of that VPN didn't answer. It now uses the next one, through the same VPN.
+- Ookla Speedtest failed on a VPN that isn't the default if the first DNS server of that VPN didn't answer, or answered "no such name" to questions about IPv6. It now uses the next one, through the same VPN.
+- While Ookla Speedtest tested a VPN that isn't the default, its DNS lookups could go through the default VPN. They never left the VPNs.
+- Results of the leak watch that are marked as false alarms no longer count as problems under **Statistics**.
+- The menu button on phones was black on dark themes.
 - Ookla Speedtest and isolated clients no longer share a routing table.
 - systemd-networkd no longer removes the gateway's routes and routing rules when it restarts. If it does remove a route to a VPN server, the gateway puts it back within seconds, and the VPN no longer stands still for half a minute.
 

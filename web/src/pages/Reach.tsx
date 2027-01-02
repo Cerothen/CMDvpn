@@ -1,6 +1,6 @@
 import { Badge, Button, Card, Group, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useState } from 'react';
-import { api, refresh, useStatus, type Lookup, type Status, type Vpn } from '../app/api';
+import { api, refresh, useStatus, type Lookup, type Pinged, type Status, type Vpn } from '../app/api';
 import { ago, number } from '../app/format';
 import { say } from '../app/gateway';
 import { info } from '../help/help';
@@ -28,6 +28,7 @@ function Pings() {
         <Text size="sm" c="dimmed">{t('reach.howLongAnAnswerTakes')}</Text>
         <Text size="sm" c="dimmed" mt="xs" role="status">{s.ping.running ? t('checks.testing', { running: s.ping.running }) : why ? `${why}.` : [every ? t('reach.connectedEvery', { count: every }) : t('reach.connectedNever'), others ? t('reach.othersEvery', { count: others }) : t('reach.othersWithSpeed')].join(' ')}</Text>
       </Card>
+      <Card withBorder><Title order={5} mb="xs">{t('reach.pingOne')}</Title><PingOne /></Card>
       <DataTable rows={s.profiles} id={(v) => v.id} name={(v) => v.name} pageSize={25} sort={{ columnAccessor: 'ping', direction: 'asc' }} empty={t('vpns.noVpnYetAddOne')}
         actions={[{ label: t('reach.ping'), hidden: (v) => !!why || !!v.quota?.full, onClick: (v) => void pingNow(v) }]}
         columns={[
@@ -49,6 +50,9 @@ function verdict(r: Lookup) {
   if (r.status !== 'NOERROR') return t('reach.theServerAnsweredWithAnError', { status: r.status });
   return r.answers.length ? '' : t('reach.noRecordsOfThisType');
 }
+function ThroughVpn({ vpn, onChange }: { vpn: string; onChange: (id: string) => void }) {
+  return <Select label={t('reach.throughVpn')} allowDeselect={false} searchable data={[{ value: '', label: t('reach.theOneInUse') }, ...useStatus().profiles.map((p) => ({ value: p.id, label: p.name }))]} value={vpn} onChange={(v) => onChange(v ?? '')} />;
+}
 function Dns() {
   const s = useStatus(), [vpn, setVpn] = useState(''), [got, setGot] = useState<Lookup | null>(null);
   const f = useForm({ name: '', type: 'A', server: '' }, { name: (d) => (d.name.trim() ? '' : t('reach.enterANameToLookUp')) });
@@ -61,7 +65,7 @@ function Dns() {
       <SimpleGrid cols={{ base: 1, xs: 2, lg: 4 }}>
         <TextInput label={t('reach.nameOrAddress')} placeholder="example.com" autoComplete="off" spellCheck={false} {...f.text('name')} />
         <Select label={t('common.type')} allowDeselect={false} data={TYPES} value={f.d.type} error={f.errors.type} onChange={(v) => f.set({ type: v ?? 'A' })} />
-        <Select label={t('reach.throughVpn')} allowDeselect={false} searchable data={[{ value: '', label: t('reach.theOneInUse') }, ...s.profiles.map((p) => ({ value: p.id, label: p.name }))]} value={one ? vpn : ''} onChange={(v) => setVpn(v ?? '')} />
+        <ThroughVpn vpn={one ? vpn : ''} onChange={setVpn} />
         <TextInput {...info(t('common.dnsServer'), t('about.lookupServer'))} placeholder={t('reach.theVpnsOwn')} autoComplete="off" {...f.text('server')} />
       </SimpleGrid>
       <Group mt="sm"><Button type="submit" variant="light" loading={f.saving} disabled={!!why} title={why || undefined}>{t('reach.lookUp')}</Button><Text size="sm" c="dimmed" role="status">{f.saving && one && !one.current ? t('reach.connectingToTheVpn', { name: one.name }) : why ? `${why}.` : ''}</Text></Group>
@@ -79,6 +83,22 @@ function Dns() {
         </Stack>
       )}
     </Card>
+  );
+}
+function PingOne() {
+  const s = useStatus(), [vpn, setVpn] = useState(''), [got, setGot] = useState<Pinged | null>(null), f = useForm({ host: '' });
+  const one = s.profiles.find((p) => p.id === vpn), why = noPing(s);
+  const go = () => void f.save(async (d) => { setGot(null); setGot(await api<Pinged>('pingTo', { ...d, ...(one ? { id: one.id } : {}) })); await refresh(); });
+  const to = got && (got.name && got.name !== got.ip ? `${got.name} (${got.ip})` : got.name || got.ip || t('reach.theVpnServer'));
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (!why && !f.saving) go(); }}>
+      <SimpleGrid cols={{ base: 1, xs: 2 }}>
+        <ThroughVpn vpn={one ? vpn : ''} onChange={setVpn} />
+        <TextInput {...info(t('reach.pingWhat'), t('about.pingHost'))} placeholder={t('reach.theVpnServer')} autoComplete="off" spellCheck={false} {...f.text('host')} />
+      </SimpleGrid>
+      <Group mt="sm"><Button type="submit" variant="light" loading={f.saving} disabled={!!why && !f.saving} title={(!f.saving && why) || undefined}>{t('reach.ping')}</Button><Text size="sm" c="dimmed" role="status">{f.saving && one && !one.current ? t('reach.connectingToTheVpn', { name: one.name }) : ''}</Text></Group>
+      {got && <Text size="sm" mt="sm" style={{ overflowWrap: 'anywhere' }}>{typeof got.ms === 'number' ? t('reach.pingedIn', { to, vpn: got.vpn, ms: number(got.ms), jitter: number(got.jitter ?? 0), loss: number(got.loss) }) : t('reach.pingedNothing', { to, vpn: got.vpn })}</Text>}
+    </form>
   );
 }
 export const Reach = () => <Stack><Dns /><Pings /></Stack>;

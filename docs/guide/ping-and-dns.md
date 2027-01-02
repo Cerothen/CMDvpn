@@ -32,3 +32,5 @@ Many VPN servers don't answer pings. Then the nearest big DNS server on the inte
 **No answer** means that nothing answered in the last two tests. Some VPNs block pings altogether but work fine otherwise.
 
 Connected VPNs are pinged every 5 minutes, and the others along with their [speed test](speed-tests.md). Change that under **Schedule**, or use **Ping all**. Pings use almost no data.
+
+Under **Ping an address**, choose a VPN and what to ping through it: a name such as `example.com`, or an IP address. Names are looked up through the same VPN. Left blank, the VPN's own server is pinged. Only pings of VPN servers count in the table. Addresses on your local network can't be pinged, because a VPN doesn't lead there.

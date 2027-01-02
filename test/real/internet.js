@@ -27,7 +27,7 @@ if (mode === 'dns') {
   require('http').createServer((q, s) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', () => { log({ src: q.socket.remoteAddress, body: b }); s.end('ok'); }); }).listen(8090, process.argv[4]);
 } else {
   for (const at of ['1.1.1.1', '9.9.9.9', '8.8.8.8', '216.239.32.10']) {
-    const s = dgram.createSocket('udp4'); s.on('message', (q, from) => { try { log({ src: from.address, kind: 'dns', at, name: question(q).name }); s.send(answer(q, from.address), from.port, from.address); } catch { /* not a question */ } }); s.bind(53, at);
+    const s = dgram.createSocket('udp4'); s.on('message', (q, from) => { try { log({ src: from.address, kind: 'dns', at, name: question(q).name }); const a = answer(q, from.address), { name, type } = question(q); if (at === '216.239.32.10' && type === 28 && name === 'www.speedtest.net') a[3] |= 3; /* the VPNs' own servers keep IPv6 out like this */ s.send(a, from.port, from.address); } catch { /* not a question */ } }); s.bind(53, at);
     net.createServer(c => { log({ src: c.remoteAddress, kind: 'dns', at, name: 'over tcp' }); c.destroy(); }).listen(53, at);
   }
   const pki = f => fs.readFileSync(path.join(__dirname, 'pki', f)), DIST = path.join(__dirname, 'dist');

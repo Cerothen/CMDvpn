@@ -50,6 +50,8 @@ function createStats(dir, { write, keep, now = Date.now }) {
     // state: 'on', 'down' or 'off'. While on, the time also counts for that VPN.
     time(state, ms, id, name) { touch(); today[state] += ms; if (state === 'on' && id) vpn(id, name).ms += ms; },
     watched(ok) { touch(); today.watch++; if (!ok) today.bad++; },
+    // One look at that time was judged a false alarm (-1), or is a problem after all (1).
+    rejudge(t, n) { turn(); const d = dayOf(t), f = file('day', d), x = d === day ? today : fs.existsSync(f) && read(f, blank()); if (!x) return; x.bad = Math.min(x.watch, Math.max(0, x.bad + n)); if (d === day) dirty.day = true; else write(f, JSON.stringify(x)); },
     client(id, k, n, vpnId) { // k: 'up' or 'down'. vpnId: the VPN that carried it
       touch(); const t = now(), h = new Date(t).getHours(), c = today.clients[id] ||= { up: 0, down: 0, hours: Array(24).fill(0), vpn: {}, spells: [] };
       c[k] += n; c.hours[h] += n; today.hours[h] += n; if (!vpnId) return;

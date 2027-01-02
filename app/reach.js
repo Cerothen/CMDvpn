@@ -20,13 +20,21 @@ function result(pings, servers) {
   return { ms: tenth(middle(got)), jitter: steps.length ? tenth(steps.reduce((a, b) => a + b, 0) / steps.length) : 0, loss: Math.round((1 - got.length / all.length) * 100), to: servers.includes(ip) ? 'server' : 'internet', ip };
 }
 
+const hostname = s => { let n = ''; try { n = s && !/[\s/:@?#%\\]/.test(s) ? /^[\x21-\x7e]+$/.test(s) ? s : new URL(`http://${s}`).hostname : ''; } catch { /* not a name */ } return n && n.length <= 253 && n.split('.').every(x => /^[A-Za-z0-9_*-]{1,63}$/.test(x)) ? n : ''; };
+// What to ping: an address, a name, or blank.
+function target(v, bad, inLan) {
+  const s = typeof v === 'string' ? v.trim().replace(/\.$/, '') : ''; if (!s) return '';
+  const h = hostname(s); if (!h || /^[\d.]+$/.test(h) && !net.isIPv4(h)) throw bad('host', 'Enter a hostname such as example.com, or an IPv4 address');
+  if (net.isIPv4(h) && (/^(0|127|22[4-9]|2[3-5]\d)\./.test(h))) throw bad('host', 'Enter a hostname such as example.com, or an IPv4 address'); // this machine itself, or many at once
+  if (inLan(h)) throw bad('host', 'That address is on your local network, which can\'t be reached through a VPN'); return h;
+}
 // Checks what was typed in. Returns { name, type, server }, with a blank server for the VPN's own.
 function question(b, bad, inLan) {
   let name = typeof b.name === 'string' ? b.name.trim().replace(/\.$/, '') : ''; const server = typeof b.server === 'string' ? b.server.trim() : ''; let type = b.type === undefined ? 'A' : b.type;
   if (!TYPES.includes(type)) throw bad('type', 'Choose one of the options');
   if (net.isIPv4(name)) { name = `${name.split('.').reverse().join('.')}.in-addr.arpa`; type = 'PTR'; } // an address: which name does it have?
-  else { try { name = name && !/[\s/:@?#%\\]/.test(name) ? /^[\x21-\x7e]+$/.test(name) ? name : new URL(`http://${name}`).hostname : ''; } catch { name = ''; } }
-  if (!name || name.length > 253 || !name.split('.').every(x => /^[A-Za-z0-9_*-]{1,63}$/.test(x))) throw bad('name', 'Enter a hostname such as example.com, or an IPv4 address');
+  else name = hostname(name);
+  if (!name) throw bad('name', 'Enter a hostname such as example.com, or an IPv4 address');
   if (server && !net.isIPv4(server)) throw bad('server', `"${server.slice(0, 60)}" is not an IPv4 address`);
   if (server && inLan(server)) throw bad('server', 'That DNS server is on your local network, which can\'t be reached through a VPN');
   return { name, type, server };
@@ -51,4 +59,4 @@ function createPings(file, write, pause = 10000) {
   };
 }
 const FAILED = { ms: null, jitter: null, loss: 100, to: '', ip: '' };
-module.exports = { TYPES, INTERNET, FAILED, targets, result, question, createPings };
+module.exports = { TYPES, INTERNET, FAILED, targets, result, question, target, createPings };

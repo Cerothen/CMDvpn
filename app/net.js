@@ -651,24 +651,27 @@ async function measure(p, sources) { // returns what the first provider that wor
 }
 // Ookla's tool can't be told reliably which way to go. So its user gets a way of its own, into the tunnel under test, and the firewall closes all others.
 let ookla = null; // { dev, dns } while it may run
-// It looks names up itself, and a VPN's first DNS server may not answer. Only the VPN in use moves on to another one on its own, so this finds one that works.
+// It looks names up itself, and a VPN's first DNS server may not do. Only the VPN in use moves on to another one on its own, so this finds one that works.
+// The tool also asks for the IPv6 address and takes "no such name" there for both, as musl does. Some VPNs' servers say that to keep IPv6 out.
 async function nameServer(dev, t) {
   if (!cfg.speed.ookla) throw new Error('Accept Ookla\'s terms first. Open Ookla Speedtest under Speed test providers');
-  for (const server of new Set([t.dns, ...t.backups])) {
-    const r = await sys.probe(dev, { dns: { server, name: 'www.speedtest.net', type: 'A' } }).catch(() => null); if (!t.still()) throw new Stopped('Interrupted');
-    if (r && r.answers.some(a => a.type === 'A' && L.isPublic(a.value))) { if (server !== t.dns) log(`Ookla Speedtest: DNS server ${t.dns} gave no address through "${nameOf(t.id)}". Using ${server} through the same VPN`); return server; }
+  let first = null; const ask = async (server, type) => { const r = await sys.probe(dev, { dns: { server, name: 'www.speedtest.net', type } }).catch(() => ({ status: 'no answer', answers: [] })); if (!t.still()) throw new Stopped('Interrupted'); return r; };
+  for (const ip of new Set([t.dns, ...t.backups])) {
+    if (!(await ask(ip, 'A')).answers.some(a => a.type === 'A' && L.isPublic(a.value))) continue;
+    const { status } = await ask(ip, 'AAAA'); first ||= { ip, status }; if (status !== 'NOERROR') continue;
+    if (ip !== t.dns) log(`Ookla Speedtest can't use DNS server ${t.dns} of "${nameOf(t.id)}". It uses ${ip} through the same VPN`); return { ip, status };
   }
-  throw new Error('No DNS server of this VPN finds the address of Ookla\'s website');
+  if (first) return first; throw new Error('No DNS server of this VPN finds the address of Ookla\'s website');
 }
 async function onlyThrough(dev, dns, fn) {
-  const me = { dev, dns }, uid = sys.uid('vpngw-speed'), rule = ['rule', 'del', 'pref', '5093'];
+  const me = { dev, dns: dns.ip }, uid = sys.uid('vpngw-speed'), rule = ['rule', 'del', 'pref', '5093'];
   try {
     await lock(async () => {
-      if (!sys.iface(dev)) throw new Stopped('Interrupted'); ookla = me; await quiet('ip', rule); await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', '5164']);
-      await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5164']); await applyFirewall();
+      if (!sys.iface(dev)) throw new Stopped('Interrupted'); ookla = me; for (const _ of [1, 2]) await quiet('ip', rule); await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', '5164']);
+      await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5164']); await run('ip', ['rule', 'add', 'pref', '5093', 'fwmark', L.SPEED_MARK, 'lookup', '5164']); await applyFirewall();
     });
-    return await fn().catch(e => { throw /HostNotFound/.test(e.message) ? new Error(`${e.message}. DNS server ${dns} did answer the gateway`) : e; });
-  } finally { await lock(async () => { if (ookla !== me) return; ookla = null; await applyFirewall(); await quiet('ip', rule); await quiet('ip', ['route', 'flush', 'table', '5164']); }); }
+    return await fn().catch(e => { throw /HostNotFound/.test(e.message) ? new Error(`${e.message}. DNS server ${dns.ip} did answer the gateway (IPv6: ${dns.status})`) : e; });
+  } finally { await lock(async () => { if (ookla !== me) return; ookla = null; await applyFirewall(); for (const _ of [1, 2]) await quiet('ip', rule); await quiet('ip', ['route', 'flush', 'table', '5164']); }); }
 }
 const sameServer = (endpoints, tunnel) => endpoints.some(e => tunnel.endpoints.some(x => x.ip === e.ip));
 async function endpointsOf(c, ok) { // looked up through the VPN in use
@@ -749,6 +752,13 @@ async function pingRound(list) {
       }
     }
   } finally { reaching = ''; }
+}
+// The address, or that of the name, is pinged through one VPN. Blank: its server, as in every other ping test.
+async function pingTo(p, t, host) {
+  if (!host) { await pingVia(p, t); const r = pings.last(p.id) || reach.FAILED; return { ...r, vpn: p.name, name: '' }; }
+  let ip = host; if (!net.isIPv4(host)) { const r = await sys.probe(t.dev, { dns: { server: t.dns, name: host, type: 'A' } }); if (!t.still()) throw new Stopped('Interrupted'); ip = (r.answers.find(a => a.type === 'A') || {}).value; if (!ip) throw bad('host', `No IPv4 address was found for "${host}"`); }
+  if (inLan(ip)) throw bad('host', 'That address is on your local network, which can\'t be reached through a VPN');
+  const { pings: got } = await sys.probe(t.dev, { ping: [ip] }); if (!t.still()) throw new Stopped('Interrupted'); return { ...reach.result(got, [ip]), ip, vpn: p.name, name: host };
 }
 function canReach(p) { // p: a VPN that may have to be connected for it, if only one
   if (tests.running) throw new Error('Wait for the leak test to finish'); if (p && tunnelsUp().some(t => t.id === p.id)) return;
@@ -984,12 +994,16 @@ async function leakWatch() {
       }
     }
     if (!tests.running) for (const x of await lanes.watch(homeIp())) add(x.name, x.ok, x.detail, x.leak);
-    const ok = list.every(x => x.ok), leak = list.some(x => x.leak), before = watch.ok && !watch.leak; Object.assign(watch, { t: Date.now(), ok, leak, checks: list, at: 0, dismissed: false }); // at: which entry of the history this is stats.watched(ok);
+    const ok = list.every(x => x.ok), leak = list.some(x => x.leak), before = watch.ok && !watch.leak; Object.assign(watch, { t: Date.now(), ok, leak, checks: list, at: 0, dismissed: false }); // at: which entry of the history this is
+    stats.watched(ok);
     alertWatch(list, ok, leak);
-    if (!ok) { record('watch', { ok, leak, vpn: nameOf(on) || '', checks: list.filter(x => !x.ok) }); watch.at = hist.watch[0].t; log(`${leak ? 'LEAK WATCH: possible leak' : 'Leak watch found a problem'}. ${list.filter(x => !x.ok).map(x => x.detail).join('. ')}`); await keepLog('watch', watch.at, last); }
+    if (!ok) { record('watch', { ok, leak, counted: true, vpn: nameOf(on) || '', checks: list.filter(x => !x.ok) }); watch.at = hist.watch[0].t; log(`${leak ? 'LEAK WATCH: possible leak' : 'Leak watch found a problem'}. ${list.filter(x => !x.ok).map(x => x.detail).join('. ')}`); await keepLog('watch', watch.at, last); }
     else if (!before) log('Leak watch: everything is fine again');
   } finally { watch.running = false; }
 }
+// A look of the leak watch that was judged a false alarm is no problem in the statistics either. Some results with a log were never counted there.
+function recount(x) { const off = !!x.dismissed; if (!x.counted && x.log || !!x.uncounted === off) return false; stats.rejudge(x.t, off ? -1 : 1); x.uncounted = off; return true; }
+if (hist.watch.filter(recount).length) put(HIST, JSON.stringify(hist)); // those marked before this was so
 const lastAuto = () => (hist.leaks.find(x => x.auto) || { t: 0 }).t;
 const nextLeak = () => Math.max(lastAuto() + cfg.leakEvery * 3600 * sys.second, startedAt + 300 * sys.second), startedAt = Date.now();
 const planner = setInterval(() => {
@@ -1441,7 +1455,7 @@ const api = {
   // Someone looked at a result and judged it a false alarm. It stays in the history, but no longer counts as a leak. on: false takes that back.
   async dismiss(b) {
     const list = ['leaks', 'watch'].includes(b.kind) ? hist[b.kind] : [], x = list.find(y => y.t === b.t); if (!x || x.ok) throw new Error('This result is no longer there');
-    if (b.on === false) delete x.dismissed; else x.dismissed = true; histAt = Date.now(); put(HIST, JSON.stringify(hist));
+    if (b.on === false) delete x.dismissed; else x.dismissed = true; if (b.kind === 'watch') recount(x); histAt = Date.now(); put(HIST, JSON.stringify(hist));
     if (b.kind === 'watch' && watch.at === x.t) watch.dismissed = !!x.dismissed; return {};
   },
   async testLog(b) { // not part of the history, which the page reads again and again
@@ -1467,6 +1481,11 @@ const api = {
   async pingNow(b) { // id: only this VPN, also one that is switched off
     const only = b.id === undefined ? null : cfg.profiles[byId(b.id)]; canReach(only); if (reaching) throw new Error('A ping or DNS lookup is already running');
     pingRound(only ? [only] : usable()).catch(e => log(e.message)); return {};
+  },
+  async pingTo(b) { // one address through one VPN. Without an id, the one in use. Only pings of VPN servers are kept
+    const p = b.id === undefined ? cfg.profiles.find(x => x.id === st.current) : cfg.profiles[byId(b.id)], host = reach.target(b.host, bad, inLan); canReach(p); if (!p) throw new Error('Connect a VPN first');
+    const up = tunnelsUp().some(t => t.id === p.id);
+    try { return await through(p, t => pingTo(p, t, host)); } catch (e) { throw e instanceof Stopped ? new Error('The VPN in use changed meanwhile. Try again') : e; } finally { if (!up) reaching = ''; }
   },
   async lookup(b) { // through one VPN. Without an id, the one in use. What is looked up is not kept or logged
     const p = b.id === undefined ? cfg.profiles.find(x => x.id === st.current) : cfg.profiles[byId(b.id)], q = reach.question(b, bad, inLan); canReach(p); if (!p) throw new Error('Connect a VPN first');
