@@ -145,7 +145,7 @@ const LANE = { base: 0x10000, dns: 0x20000, mine: 0x40000, back: 0x80000, mask: 
 // reach a device that is not at home. Nothing else uses that table, and nothing that is forwarded can: see the rules in app/net.js (AWAY).
 const WG = { dev: 'wgin0', net: '100.127.250.0/24', ip: '100.127.250.1', mark: '0x5162' };
 
-const SPEED_MARK = '0x5164'; // Ookla's tool, see onlyThrough() in net.js
+const SPEED_MARK = '0x5164', CARRIER_MARK = '0x5165'; // Ookla's tool, and WireGuard's own packets that carry what it sends. See onlyThrough() in net.js
 // Isolated clients, each on a network port of its own (see isolated.js). mark: packets and connections from the home network to one of their
 // forwarded ports. inner: addresses that only mean something inside the gateway. pool: where their networks are, unless the settings say so.
 const ISO = { mark: 0x200000, table: 5163, inner: '100.127.224.0/19', pool: '10.213.0.0/18' };
@@ -268,7 +268,9 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
       ...(wg ? [`  iifname ${W} oifname "${d}" ${m} ct status dnat update @wg_up { ip saddr counter } accept`, `  iifname ${W} oifname "${d}" ${m} ip daddr != ${set([...nets, WG.net])} update @wg_up { ip saddr counter } accept`] : [])]), ' }',
     ' chain output {', '  type filter hook output priority filter; policy drop;',
     // Ookla's Speedtest tool isn't ours, so it can't be trusted to keep to one tunnel. It gets nowhere at all, except into the tunnel under test.
-    ookla ? `  oifname != "${ookla.dev}" meta skuid "vpngw-speed" drop` : '  meta skuid "vpngw-speed" drop',
+    // Linux still counts the encrypted packet that WireGuard sends to its server as the tool's own. WireGuard marks it, which the tool has no right to do,
+    // and it then has to pass the rules below like any other.
+    ookla ? `  meta mark != ${CARRIER_MARK} oifname != "${ookla.dev}" meta skuid "vpngw-speed" drop` : '  meta skuid "vpngw-speed" drop',
     ...(served.length ? both(p => [`  oifname "lo" ip daddr 127.0.0.1 ${p} dport ${PORTS} meta skuid "vpngw-socks" accept`]) : []),
     '  oifname "lo" meta skuid "vpngw-socks" ct direction original drop', '  oifname "lo" accept',
     '  meta nfproto ipv6 drop',
@@ -311,8 +313,8 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     ...forwards.map(f => `  iifname "${f.dev || 'vpn0'}" ${f.proto} dport ${f.port} dnat ip to ${f.ip}:${f.toPort}`), ' }',
     // The names it looks up go to the DNS server of that tunnel, whichever one the gateway itself uses.
     // Its packets also get a mark for the routing: once a lookup has another destination, Linux chooses its way again, and then no longer goes by the user.
-    ...(ookla ? [' chain speed_way {', '  type route hook output priority mangle; policy accept;', `  meta skuid "vpngw-speed" meta mark set ${SPEED_MARK}`, ' }'] : []),
-    ...(ookla ? [' chain speed_dns {', '  type nat hook output priority -100; policy accept;', ...['udp', 'tcp'].map(p => `  meta skuid "vpngw-speed" ${p} dport 53 dnat ip to ${ookla.dns}`), ' }'] : []),
+    ...(ookla ? [' chain speed_way {', '  type route hook output priority mangle; policy accept;', `  meta mark != ${CARRIER_MARK} meta skuid "vpngw-speed" meta mark set ${SPEED_MARK}`, ' }'] : []),
+    ...(ookla ? [' chain speed_dns {', '  type nat hook output priority -100; policy accept;', ...['udp', 'tcp'].map(p => `  meta mark != ${CARRIER_MARK} meta skuid "vpngw-speed" ${p} dport 53 dnat ip to ${ookla.dns}`), ' }'] : []),
     ' chain postrouting {', '  type nat hook postrouting priority srcnat; policy accept;', `  oifname ${D} masquerade`, ...(ookla ? [`  oifname "${ookla.dev}" meta skuid "vpngw-speed" masquerade`] : []), ' }', '}', ''].join('\n');
 }
 
@@ -349,4 +351,4 @@ function firewallHoles(j) {
 // The rules without what changes by itself, to notice if something else changed them.
 const rulesPrint = j => JSON.stringify(j.nftables.filter(o => o.chain || o.rule || o.set).map(o => { const [k, { handle, ...v }] = Object.entries(o)[0]; if (k === 'set') delete v.elem; return [k, v]; }));
 
-module.exports = { lockRules, SPEED_MARK, LAN, LANE, ISO, isoRules, firewallHoles, rulesPrint, TEST, WG, judge, parseCidr, within, inNet, isPublic, hostOk, secureDns, dnsPick, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };
+module.exports = { lockRules, SPEED_MARK, CARRIER_MARK, LAN, LANE, ISO, isoRules, firewallHoles, rulesPrint, TEST, WG, judge, parseCidr, within, inNet, isPublic, hostOk, secureDns, dnsPick, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };

@@ -18,6 +18,8 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - The leak watch now also reports routing rules that were put back before it looked, and says which ones were missing. In some cases it said that the lock was complete.
 - A failed Ookla Speedtest now says why. Before, it only showed the tool's last message, "Could not retrieve or read configuration", and not the reason before it, such as an address that Ookla refuses.
 - Ookla Speedtest failed on a VPN that isn't the default if the first DNS server of that VPN didn't answer, or answered "no such name" to questions about IPv6. It now uses the next one, through the same VPN.
+- Ookla Speedtest failed on every WireGuard VPN with "Could not resolve hostname". The firewall took the encrypted packets to the VPN server for the tool's own and dropped them.
+- A failed Ookla Speedtest has a short note in the list. **View log** has the rest.
 - While Ookla Speedtest tested a VPN that isn't the default, its DNS lookups could go through the default VPN. They never left the VPNs.
 - Results of the leak watch that are marked as false alarms no longer count as problems under **Statistics**.
 - The menu button on phones was black on dark themes.

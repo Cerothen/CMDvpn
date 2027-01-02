@@ -141,7 +141,7 @@ export function Speeds() {
           { key: 'via', title: t('checks.provider'), card: 'line', filter: 'select', value: (r) => r.via ?? 'Cloudflare' },
           { key: 'ms', title: t('checks.delay'), card: 'line', value: (r) => r.ms ?? -1, render: (r) => (r.error || !r.ms ? t('common.none') : t('checks.ms', { ms: r.ms })) },
           { key: 't', title: t('checks.when'), card: 'line', value: (r) => r.t, render: (r) => dateTime(r.t) },
-          { key: 'error', title: t('checks.note'), card: 'line', value: (r) => say(r.error ?? ''), render: (r) => <Text size="sm" style={{ whiteSpace: 'normal' }}>{say(r.error ?? '') || (r.auto ? t('checks.bySchedule') : t('checks.byYou'))}</Text> },
+          { key: 'error', title: t('checks.note'), card: 'line', value: (r) => say(r.error ?? ''), render: (r) => <Text size="sm" style={{ whiteSpace: 'normal' }}>{(r.log ? say(r.error ?? '').split(/\s?: /)[0] : say(r.error ?? '')) || (r.auto ? t('checks.bySchedule') : t('checks.byYou'))}</Text> },
         ]} />
     </Stack>
   );

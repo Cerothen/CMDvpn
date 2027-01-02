@@ -641,7 +641,7 @@ async function measure(p, sources) { // returns what the first provider that wor
   const on = st.current, ok = undisturbed(on); ok();
   const res = viaVpn(), lookup = async h => { const ip = net.isIPv4(h) ? h : (await res.resolve4(h).catch(() => [])).find(L.isPublic); ok(); if (!ip) throw new Error('Could not look up the speed test site'); return ip; };
   const run1 = async (dev, t) => {
-    const failed = []; for (const source of sources) try { const test = () => sys.speed(dev, source, lookup); return { ...await (source.kind === 'ookla' ? onlyThrough(dev, await nameServer(dev, t), test) : test()), source, failed }; } catch (e) { if (e instanceof Stopped) throw e; ok(); failed.push({ source, error: e.message, detail: e.detail }); }
+    const failed = []; for (const source of sources) try { const test = () => sys.speed(dev, source, lookup); return { ...await (source.kind === 'ookla' ? onlyThrough(dev, { ...await nameServer(dev, t), wg: parsed(cfg.profiles.find(p => p.id === t.id)).type === 'wireguard' }, test) : test()), source, failed }; } catch (e) { if (e instanceof Stopped) throw e; ok(); failed.push({ source, error: e.message, detail: e.detail }); }
     throw Object.assign(new Error(failed.at(-1).error), { failed });
   };
   if (p.id === on) { // clients share this tunnel, so count what they moved too: a busy VPN is not a slow one
@@ -664,15 +664,16 @@ async function nameServer(dev, t) {
   if (first) return first; throw new Error('No DNS server of this VPN finds the address of Ookla\'s website');
 }
 async function onlyThrough(dev, dns, fn) {
-  const me = { dev, dns: dns.ip }, uid = sys.uid('vpngw-speed'), rule = ['rule', 'del', 'pref', '5093'];
+  const me = { dev, dns: dns.ip, wg: dns.wg }, uid = sys.uid('vpngw-speed'), rule = ['rule', 'del', 'pref', '5093'];
   try {
     await lock(async () => {
       if (!sys.iface(dev)) throw new Stopped('Interrupted'); ookla = me; for (const _ of [1, 2]) await quiet('ip', rule); await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', '5164']);
-      await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5164']); await run('ip', ['rule', 'add', 'pref', '5093', 'fwmark', L.SPEED_MARK, 'lookup', '5164']); await applyFirewall();
+      await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5164']); await run('ip', ['rule', 'add', 'pref', '5093', 'fwmark', L.SPEED_MARK, 'lookup', '5164']);
+      if (me.wg) await run('wg', ['set', dev, 'fwmark', L.CARRIER_MARK]); await applyFirewall(); // the mark stays: without the tool it means nothing
     });
     return await fn().catch(async e => { // while its way is still open, it is looked at from where the tool stands
       if (e instanceof Stopped || e.missing) throw e; const seen = await Promise.all([sys.ookla({ cmd: 'why' }).then(r => r.text || r.error, x => x.message), ...[['ip', ['-4', 'rule', 'show']], ['ip', ['-4', 'route', 'show', 'table', '5164']], ['ip', ['-4', 'route', 'get', dns.ip, 'uid', String(uid)]], ['ip', ['-4', 'route', 'get', dns.ip, 'mark', L.SPEED_MARK]], ['nft', ['-t', 'list', 'table', 'inet', 'vpngw']]].map(async ([c, a]) => `$ ${c} ${a.join(' ')}\n${(await quiet(c, a) || 'no answer').trim()}`)]);
-      throw Object.assign(new Error(e.message), { detail: [`Ookla Speedtest through ${dev}, DNS server ${dns.ip} (IPv6: ${dns.status})`, ...seen].join('\n\n') });
+      throw Object.assign(new Error(e.message), { detail: [e.message, `Ookla Speedtest through ${dev}, DNS server ${dns.ip} (IPv6: ${dns.status})`, ...seen].join('\n\n') });
     });
   } finally { await lock(async () => { if (ookla !== me) return; ookla = null; await applyFirewall(); for (const _ of [1, 2]) await quiet('ip', rule); await quiet('ip', ['route', 'flush', 'table', '5164']); }); }
 }

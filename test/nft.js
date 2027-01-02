@@ -23,7 +23,7 @@ function run(fw, chain, p, fx = {}) {
   const T = [
     [/^meta mark set (iifname \. ip saddr|ip saddr \. ether saddr|ip saddr|ether saddr) map @(\w+)/, m => { const v = fw.maps[m[2]].get(key(m[1])); if (v === undefined) return false; p.mark = Number(v); return true; }],
     [/^meta mark set meta mark or (\w+)/, m => { p.mark = (num | Number(m[1])) >>> 0; return true; }], [/^meta mark set (0x\w+)/, m => { p.mark = Number(m[1]); return true; }],
-    [/^meta mark and (\w+) == (\w+)/, m => (num & Number(m[1])) >>> 0 === Number(m[2])], [/^meta mark (0x\w+)/, m => num === Number(m[1])],
+    [/^meta mark and (\w+) == (\w+)/, m => (num & Number(m[1])) >>> 0 === Number(m[2])], [/^meta mark (!= )?(0x\w+)/, m => (num === Number(m[2])) !== !!m[1]],
     [new RegExp(`^th dport ${V}`), m => inList(p.dport, m[1])],
     [/^(iifname \. ip saddr|oifname \. ip daddr) (!= )?@(\w+)/, m => fw.sets[m[3]].includes(m[1][0] === 'i' ? `${p.iif} . ${p.s}` : `${p.oif} . ${p.d}`) !== !!m[2]], [/^ct mark (0x\w+)/, m => (p.ctmark || 0) === Number(m[1])],
     [new RegExp(`^(iifname|oifname) (!= )?${V}`), m => inList(m[1] === 'iifname' ? p.iif : p.oif, m[3]) !== !!m[2]],
