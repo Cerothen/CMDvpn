@@ -24,9 +24,9 @@ const hostname = s => { let n = ''; try { n = s && !/[\s/:@?#%\\]/.test(s) ? /^[
 // What to ping: an address, a name, or blank.
 function target(v, bad, inLan) {
   const s = typeof v === 'string' ? v.trim().replace(/\.$/, '') : ''; if (!s) return '';
-  const h = hostname(s); if (!h || /^[\d.]+$/.test(h) && !net.isIPv4(h)) throw bad('host', 'Enter a hostname such as example.com, or an IPv4 address');
-  if (net.isIPv4(h) && (/^(0|127|22[4-9]|2[3-5]\d)\./.test(h))) throw bad('host', 'Enter a hostname such as example.com, or an IPv4 address'); // this machine itself, or many at once
-  if (inLan(h)) throw bad('host', 'That address is on your local network, which can\'t be reached through a VPN'); return h;
+  const h = hostname(s); if (!h || /^[\d.]+$/.test(h) && !net.isIPv4(h)) throw bad('name', 'Enter a hostname such as example.com, or an IPv4 address');
+  if (net.isIPv4(h) && (/^(0|127|22[4-9]|2[3-5]\d)\./.test(h))) throw bad('name', 'Enter a hostname such as example.com, or an IPv4 address'); // this machine itself, or many at once
+  if (inLan(h)) throw bad('name', 'That address is on your local network, which can\'t be reached through a VPN'); return h;
 }
 // Checks what was typed in. Returns { name, type, server }, with a blank server for the VPN's own.
 function question(b, bad, inLan) {

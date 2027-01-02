@@ -278,10 +278,10 @@ test('Ping and DNS lookups: through the chosen tunnel, in use, spare or beside, 
   A.equal(s.publicIp, NL, 'clients stayed where they were'); A.deepEqual([...new Set(probes().map(l => l.split(' ')[1]))], ['vpn0', 'vpn1']); A.match(probes()[0], /^probe vpn0 10\.2\.0\.1,203\.0\.113\.9,1\.1\.1\.1,9\.9\.9\.9$/);
   // one address through one VPN
   { const kept = (await c.call('status')).profiles.map(p => p.ping.last.t), to = async b => { const x = await c.call('pingTo', b); return x.code === 200 ? JSON.parse(x.text) : x; };
-    let x = await to({ host: '9.9.9.9' }); A.deepEqual([x.vpn, x.name, x.ip, x.ms, x.loss], ['nl', '9.9.9.9', '9.9.9.9', 31, 0]); A.equal(probes().at(-1), 'probe vpn0 9.9.9.9');
-    x = await to({ id: ch, host: 'example.com' }); A.deepEqual([x.vpn, x.name, x.ip], ['ch', 'example.com', CH]); A.deepEqual(probes().slice(-2).map(l => l.split(' ')[1]), ['vpn1', 'vpn1'], 'the name too'); await idle('its tunnel to go');
-    for (const host of ['192.168.70.1', '127.0.0.1', '224.0.0.1', 'a b', '1.2.3', '::1', '-c 5;x']) A.equal((await to({ host })).field, 'host', host); A.equal((await to({ host: 'no.example.com' })).field, 'host');
-    A.deepEqual((await c.call('status')).profiles.map(p => p.ping.last.t), kept, 'only pings of VPN servers are kept'); x = await to({ host: '' }); A.deepEqual([x.vpn, x.name, x.ip], ['nl', '', '10.2.0.1']); }
+    let x = await to({ name: '9.9.9.9' }); A.deepEqual([x.vpn, x.name, x.ip, x.ms, x.loss], ['nl', '9.9.9.9', '9.9.9.9', 31, 0]); A.equal(probes().at(-1), 'probe vpn0 9.9.9.9');
+    x = await to({ id: ch, name: 'example.com' }); A.deepEqual([x.vpn, x.name, x.ip], ['ch', 'example.com', CH]); A.deepEqual(probes().slice(-2).map(l => l.split(' ')[1]), ['vpn1', 'vpn1'], 'the name too'); await idle('its tunnel to go');
+    for (const name of ['192.168.70.1', '127.0.0.1', '224.0.0.1', 'a b', '1.2.3', '::1', '-c 5;x']) A.equal((await to({ name })).field, 'name', name); A.equal((await to({ name: 'no.example.com' })).field, 'name');
+    A.deepEqual((await c.call('status')).profiles.map(p => p.ping.last.t), kept, 'only pings of VPN servers are kept'); x = await to({ name: '' }); A.deepEqual([x.vpn, x.name, x.ip], ['nl', '', '10.2.0.1']); }
   // lookups
   const look = b => c.call('lookup', { name: 'example.com', ...b }); let r = JSON.parse((await look()).text); A.deepEqual([r.vpn, r.server, r.status, r.answers[0].value], ['nl', '10.2.0.1', 'NOERROR', NL]);
   r = JSON.parse((await look({ id: ch, server: '9.9.9.9', type: 'TXT' })).text); A.deepEqual([r.vpn, r.server, r.type, r.answers[0].value], ['ch', '9.9.9.9', 'TXT', CH], 'from the other VPN'); A.match(probes().at(-1), /^probe vpn1 9\.9\.9\.9/); await idle('the lookup tunnel to go'); A.equal(JSON.parse((await look({ name: 'no.example.com' })).text).status, 'NXDOMAIN');

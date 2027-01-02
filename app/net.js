@@ -759,8 +759,8 @@ async function pingRound(list) {
 // The address, or that of the name, is pinged through one VPN. Blank: its server, as in every other ping test.
 async function pingTo(p, t, host) {
   if (!host) { await pingVia(p, t); const r = pings.last(p.id) || reach.FAILED; return { ...r, vpn: p.name, name: '' }; }
-  let ip = host; if (!net.isIPv4(host)) { const r = await sys.probe(t.dev, { dns: { server: t.dns, name: host, type: 'A' } }); if (!t.still()) throw new Stopped('Interrupted'); ip = (r.answers.find(a => a.type === 'A') || {}).value; if (!ip) throw bad('host', `No IPv4 address was found for "${host}"`); }
-  if (inLan(ip)) throw bad('host', 'That address is on your local network, which can\'t be reached through a VPN');
+  let ip = host; if (!net.isIPv4(host)) { const r = await sys.probe(t.dev, { dns: { server: t.dns, name: host, type: 'A' } }); if (!t.still()) throw new Stopped('Interrupted'); ip = (r.answers.find(a => a.type === 'A') || {}).value; if (!ip) throw bad('name', `No IPv4 address was found for "${host}"`); }
+  if (inLan(ip)) throw bad('name', 'That address is on your local network, which can\'t be reached through a VPN');
   const { pings: got } = await sys.probe(t.dev, { ping: [ip] }); if (!t.still()) throw new Stopped('Interrupted'); return { ...reach.result(got, [ip]), ip, vpn: p.name, name: host };
 }
 function canReach(p) { // p: a VPN that may have to be connected for it, if only one
@@ -1486,7 +1486,7 @@ const api = {
     pingRound(only ? [only] : usable()).catch(e => log(e.message)); return {};
   },
   async pingTo(b) { // one address through one VPN. Without an id, the one in use. Only pings of VPN servers are kept
-    const p = b.id === undefined ? cfg.profiles.find(x => x.id === st.current) : cfg.profiles[byId(b.id)], host = reach.target(b.host, bad, inLan); canReach(p); if (!p) throw new Error('Connect a VPN first');
+    const p = b.id === undefined ? cfg.profiles.find(x => x.id === st.current) : cfg.profiles[byId(b.id)], host = reach.target(b.name, bad, inLan); canReach(p); if (!p) throw new Error('Connect a VPN first');
     const up = tunnelsUp().some(t => t.id === p.id);
     try { return await through(p, t => pingTo(p, t, host)); } catch (e) { throw e instanceof Stopped ? new Error('The VPN in use changed meanwhile. Try again') : e; } finally { if (!up) reaching = ''; }
   },
