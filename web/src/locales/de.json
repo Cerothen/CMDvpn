@@ -210,6 +210,9 @@
     "useAnotherDevice": "{{error}}. Nutzen Sie ein anderes Gerät oder vpngw-unlock im Container, um wieder hineinzukommen."
   },
   "checks": {
+    "viewLog": "Log ansehen",
+    "logOf": "Log, {{t}}",
+    "theLogMayShow": "Das Log des Gateways rund um dieses Ergebnis und sein Netzwerk direkt danach. Es zeigt Namen von VPNs sowie Adressen deiner Geräte und Verbindungen.",
     "falseAlarm": "Fehlalarm",
     "markAsFalseAlarm": "Als Fehlalarm markieren",
     "countItAgain": "Wieder zählen",
@@ -1575,6 +1578,8 @@
     "orderOfTheVpns": "Reihenfolge der VPNs",
     "otherSettings": "Andere Einstellungen",
     "thisResultIsNoLongerThere": "Dieses Ergebnis ist nicht mehr da",
+    "thisLogIsNoLongerThere": "Dieses Log ist nicht mehr da",
+    "theLogOfAFailedTest": "Das Log eines fehlgeschlagenen Tests konnte nicht gespeichert werden: {{message}}",
     "partOfItWasGone": "Ein Teil fehlte. Er wurde wieder hinzugefügt",
     "partOfItWasGone2": "Ein Teil fehlte. Er wurde wieder hinzugefügt. Gefehlt haben: {{list}}",
     "passwordSignInIsTurned": "Die Anmeldung mit Passwort ist ausgeschaltet. Verwenden Sie Single Sign-on",

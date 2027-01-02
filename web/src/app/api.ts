@@ -54,8 +54,8 @@ export interface Status {
   /** Devices connecting by WireGuard. address: what those outside the home connect to. */ wg: { error: string; address: string };
   dns: { listen: string; upstream: string; source: string; silent: string; seenAs: string; bootstrap: string[]; needed: boolean; /** The encrypted server of everyone, null without one. ok is null until it is known. */ secure: { servers: string[]; server: string; ok: boolean | null; error: string; ms: number } | null; /** What is wrong with encrypted servers that don't work, also those of single clients. */ failing: string[]; block: Blocking }; /** ip: what the home address or hostname stands for now. */ home: { ip: string; error: string; /** Home's public address, from the home router or else from the settings. Blank if neither knows. */ now: string }; /** Every VPN that traffic gets through now, the one in use first. spare: it is only kept ready. */ connected: { id: string; ip: string; spare: boolean }[]; forwards: Forward[]; settings: Settings;
 }
-export interface LeakRun { t: number; auto: boolean; vpn: string; ok: boolean; leak: boolean; /** Someone judged it a false alarm. */ dismissed?: boolean; list: TestResult[] }
-export interface WatchRun { t: number; leak: boolean; dismissed?: boolean; vpn: string; checks: Check[] }
+export interface LeakRun { t: number; auto: boolean; vpn: string; ok: boolean; leak: boolean; /** Someone judged it a false alarm. */ dismissed?: boolean; /** The gateway's log was saved with it. */ log?: boolean; list: TestResult[] }
+export interface WatchRun { t: number; leak: boolean; dismissed?: boolean; log?: boolean; vpn: string; checks: Check[] }
 export interface History { leaks: LeakRun[]; speeds: Speed[]; watch: WatchRun[] }
 export interface Session { vpn: string; name: string; ip: string; country: string; why: string; from: number; to: number; end: string }
 export interface Host { name: string; n: number; last: number; by: Record<string, number> }

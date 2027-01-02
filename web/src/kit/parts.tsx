@@ -14,9 +14,9 @@ export const Copy = ({ value, label }: { value: string; label?: string }) => (
   </Group>
 );
 /** One or more lines for a terminal. Long ones scroll, so that what is copied is also what is read. */
-export const CopyBlock = ({ value }: { value: string }) => (
+export const CopyBlock = ({ value, tall }: { value: string; /** Scrolls instead of growing. */ tall?: boolean }) => (
   <Stack gap={4}>
-    <Code block tabIndex={0}>{value}</Code>
+    <Code block tabIndex={0} mah={tall ? '60vh' : undefined} style={{ overflow: 'auto' }}>{value}</Code>
     <CopyButton value={value}>{({ copied, copy }) => <Button variant="light" size="xs" style={{ alignSelf: 'flex-start' }} leftSection={copied ? <IconCheck size={14} /> : <IconCopy size={14} />} onClick={copy}>{copied ? t('parts.copied') : t('parts.copy2')}</Button>}</CopyButton>
   </Stack>
 );

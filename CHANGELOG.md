@@ -7,6 +7,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ### New
 - **Mark as false alarm**, for results of the leak tests and the leak watch that you judged to be harmless. They stay in the history but no longer count as a leak. Under **Checks > Leak tests**.
+- **View log** on a failed leak test or leak watch result: the gateway's log from around it, and its routes and firewall, to read or copy. The newest 30 are kept on the gateway.
 
 ### Fixed
 - The leak test "VPN fails suddenly" could report "an address that is not a known VPN address" when the provider gives each connection another public address. Addresses a VPN had earlier in the same test now count as its own. Your home address is still reported.

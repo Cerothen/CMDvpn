@@ -20,6 +20,8 @@ Each result opens with the single checks and what they found. If one failed, tak
 
 **Mark as false alarm** is for a result that you looked into and judged to be harmless. It stays in the history but no longer counts as a leak: not on the dashboard, and not for a monitor that reads `/health`. **Count it again** takes it back. New findings are always reported.
 
+**View log** shows what the gateway logged from a minute before a failed test, and its routes and firewall right after, with a button to copy it all. The leak watch has the same. The newest 30 are kept, on the gateway only.
+
 ## Groups
 
 Two tests are about clients that are bound to a [group](groups.md) or a single VPN. A client of a group that comes out through any other VPN counts as a leak.

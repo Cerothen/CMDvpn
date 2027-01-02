@@ -210,6 +210,9 @@
     "useAnotherDevice": "{{error}}. Usa un altro dispositivo, o vpngw-unlock nel contenitore, per rientrare."
   },
   "checks": {
+    "viewLog": "Mostra il registro",
+    "logOf": "Registro, {{t}}",
+    "theLogMayShow": "Il registro del gateway intorno a questo risultato, e la sua rete subito dopo. Mostra nomi di VPN e indirizzi dei tuoi dispositivi e connessioni.",
     "falseAlarm": "Falso allarme",
     "markAsFalseAlarm": "Segna come falso allarme",
     "countItAgain": "Conta di nuovo",
@@ -1575,6 +1578,8 @@
     "orderOfTheVpns": "Ordine delle VPN",
     "otherSettings": "Altre impostazioni",
     "thisResultIsNoLongerThere": "Questo risultato non c'è più",
+    "thisLogIsNoLongerThere": "Questo registro non c'è più",
+    "theLogOfAFailedTest": "Il registro di un test fallito non è stato salvato: {{message}}",
     "partOfItWasGone": "Ne mancava una parte. È stata aggiunta di nuovo",
     "partOfItWasGone2": "Ne mancava una parte. È stata aggiunta di nuovo. Mancavano: {{list}}",
     "passwordSignInIsTurned": "L'accesso con password è disattivato. Usa il single sign-on",

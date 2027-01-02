@@ -45,6 +45,7 @@ export const EDITOR_HELP: Record<string, string> = {
   alert: 'alerts.md#add-an-alert',
   provider: 'speed-tests.md#providers',
   leak: 'leak-tests.md#results',
+  testLog: 'leak-tests.md#results',
 };
 export const pageHelp = (page: string, tab?: string) => PAGE_HELP[tab ? `${page}/${tab}` : page] ?? 'index.md';
 export const editorHelp = (kind: string) => EDITOR_HELP[kind] ?? 'index.md';

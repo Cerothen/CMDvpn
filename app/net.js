@@ -12,7 +12,8 @@ const DNS_STATE = process.env.DNS_STATE || '/run/vpngw-dns/state.json';
 const CFG = path.join(DIR, 'config.json'), LAN = L.LAN, DEFAULT_DNS = '1.1.1.1', BACKUP_DNS = ['1.1.1.1', '9.9.9.9'];
 const sleep = s => new Promise(r => setTimeout(r, s * sys.second));
 const run = sys.run, quiet = (...a) => run(...a).catch(() => '');
-const events = [], log = m => { console.log(m); events.unshift({ t: Date.now(), m }); events.length = Math.min(events.length, 80); };
+const lines = [], trace = m => { lines.push([Date.now(), m]); if (lines.length > 1500) lines.splice(0, 500); }; // what testLogs saves with a failed result
+const events = [], log = m => { console.log(m); trace(m); events.unshift({ t: Date.now(), m }); events.length = Math.min(events.length, 80); };
 function put(f, s, group) { // group: which other service may read it
   fs.writeFileSync(f + '.tmp', s, { mode: 0o600 });
   if (group && !MOCK) { fs.chownSync(f + '.tmp', -1, sys.gid(group)); fs.chmodSync(f + '.tmp', 0o640); }
@@ -75,6 +76,17 @@ const load = (f, d) => { try { return { ...d, ...JSON.parse(fs.readFileSync(f, '
 const hist = load(HIST, { leaks: [], speeds: [], watch: [], drops: [] }), totals = load(TOTALS, { since: Date.now(), vpn: {}, clients: {}, proxy: {}, limits: {} });
 const stats = createStats(path.join(DIR, 'stats'), { write: put, keep: () => ({ days: cfg.stats.keep, names: cfg.stats.keepNames }) });
 let histAt = Date.now(), dirty = false, savedAt = 0;
+// The gateway's own log from around a failed leak test or look of the leak watch, and its network as it was right after. Kept in a file each, for the newest ones.
+const LOGS = path.join(DIR, 'testlogs'), logFile = (kind, t) => path.join(LOGS, `${kind}-${t}.txt`), KEEP_LOGS = 30;
+async function keepLog(kind, t, since) {
+  try {
+    const utc = x => new Date(x).toISOString().replace('T', ' ').slice(0, 19), said = lines.filter(l => l[0] >= since - 60000).slice(-400).map(([at, m]) => `${utc(at)} ${m}`);
+    const seen = await Promise.all([['ip', ['-4', 'rule', 'show']], ['ip', ['-4', 'route', 'show', 'table', 'all']], ['ip', ['-br', '-4', 'addr', 'show']], ['nft', ['-t', 'list', 'table', 'inet', 'vpngw']]].map(async ([c, a]) => `$ ${c} ${a.join(' ')}\n${(await quiet(c, a) || 'no answer').split('\n').filter(l => !/ table local /.test(l)).join('\n').trim()}`));
+    fs.mkdirSync(LOGS, { recursive: true, mode: 0o700 }); put(logFile(kind, t), [`CMDvpn ${require('./version')}, times in UTC`, said.join('\n'), ...seen].join('\n\n').slice(0, 200000) + '\n');
+    const x = hist[kind].find(y => y.t === t); if (x) x.log = true; const old = fs.readdirSync(LOGS).sort((a, b) => Number(/\d+/.exec(b)) - Number(/\d+/.exec(a))).slice(KEEP_LOGS); for (const f of old) fs.rmSync(path.join(LOGS, f), { force: true });
+    for (const k of ['leaks', 'watch']) for (const y of hist[k]) if (y.log && old.includes(`${k}-${y.t}.txt`)) delete y.log; histAt = Date.now(); put(HIST, JSON.stringify(hist));
+  } catch (e) { log(`The log of a failed test could not be saved: ${e.message}`); }
+}
 function record(kind, o) { hist[kind].unshift({ t: Date.now(), ...o }); hist[kind].length = Math.min(hist[kind].length, kind === 'leaks' ? 300 : kind === 'speeds' ? Math.max(2000, cfg.profiles.length * 30) : 2000); histAt = Date.now(); put(HIST, JSON.stringify(hist)); }
 // Data limits. What was used in the current period is counted apart from the statistics, so clearing those changes nothing. A limit that is
 // new, or whose period was changed, starts with what the statistics know about its period.
@@ -930,7 +942,7 @@ async function guardRoutes() {
 // catch anything, and do websites and DNS servers still see the VPN's address? The leak tests below try much harder, but less often.
 const watch = { t: 0, ok: true, leak: false, checks: [], next: Date.now() + 60 * sys.second, caught: 0, running: false };
 async function leakWatch() {
-  watch.next = Date.now() + cfg.leakWatch * 60 * sys.second; watch.running = true;
+  const last = watch.t || Date.now() - 600000; watch.next = Date.now() + cfg.leakWatch * 60 * sys.second; watch.running = true;
   try {
     const list = [], add = (name, ok, detail = '', leak = false) => list.push({ name, ok, detail, leak });
     const look = () => inTurn(async () => { try { const j = JSON.parse(await run('nft', ['-j', '-t', 'list', 'table', 'inet', 'vpngw'])), print = L.rulesPrint(j), holes = L.firewallHoles(j); if (rulesNow && rulesNow !== print) holes.push('The rules were changed by something else'); if (!holes.length) rulesNow = print; return holes; } catch { return ['The firewall rules are not loaded']; } });
@@ -960,7 +972,7 @@ async function leakWatch() {
     if (!tests.running) for (const x of await lanes.watch(homeIp())) add(x.name, x.ok, x.detail, x.leak);
     const ok = list.every(x => x.ok), leak = list.some(x => x.leak), before = watch.ok && !watch.leak; Object.assign(watch, { t: Date.now(), ok, leak, checks: list, at: 0, dismissed: false }); // at: which entry of the history this is stats.watched(ok);
     alertWatch(list, ok, leak);
-    if (!ok) { record('watch', { ok, leak, vpn: nameOf(on) || '', checks: list.filter(x => !x.ok) }); watch.at = hist.watch[0].t; log(`${leak ? 'LEAK WATCH: possible leak' : 'Leak watch found a problem'}. ${list.filter(x => !x.ok).map(x => x.detail).join('. ')}`); }
+    if (!ok) { record('watch', { ok, leak, vpn: nameOf(on) || '', checks: list.filter(x => !x.ok) }); watch.at = hist.watch[0].t; log(`${leak ? 'LEAK WATCH: possible leak' : 'Leak watch found a problem'}. ${list.filter(x => !x.ok).map(x => x.detail).join('. ')}`); await keepLog('watch', watch.at, last); }
     else if (!before) log('Leak watch: everything is fine again');
   } finally { watch.running = false; }
 }
@@ -1077,21 +1089,22 @@ const scenario = {
 };
 const TITLES = { current: 'Connection right now', drop: 'VPN fails suddenly', switching: 'Switching between every VPN', none: 'No VPN at all', groups: 'Groups and clients with a VPN of their own', groupDrop: 'A group\'s VPN fails suddenly' };
 async function runTests(which, auto = false) {
-  Object.assign(tests, { running: true, list: [], at: Date.now() }); const vpn = nameOf(st.current) || ''; inTest.clear(); for (const [id, ip] of exits) inTest.add(`${id} ${ip}`);
+  const began = Date.now(); Object.assign(tests, { running: true, list: [], at: began }); const vpn = nameOf(st.current) || ''; inTest.clear(); for (const [id, ip] of exits) inTest.add(`${id} ${ip}`);
   try {
     await dropProbe(); await lookHome();
     const on = cfg.enabled;
     await withTester(async () => { for (const k of which) {
       if (on && !cfg.enabled) { tests.list.push({ title: TITLES[k], ok: false, checks: [{ name: 'Could not run', ok: false, skipped: true, detail: 'All VPNs were switched off' }] }); continue; }
-      tests.step = TITLES[k]; let checks;
+      tests.step = TITLES[k]; trace(`Leak test "${TITLES[k]}" started`); let checks;
       try { checks = await scenario[k](); } catch (e) { checks = [{ name: 'Could not run', ok: false, skipped: true, detail: e.message }]; await sys.tester({ cmd: 'stop' }).catch(() => {}); }
-      tests.list.push({ title: TITLES[k], ok: checks.every(c => c.ok), checks });
+      tests.list.push({ title: TITLES[k], ok: checks.every(c => c.ok), checks }); for (const c of checks) trace(`  ${c.ok ? 'passed' : c.skipped ? 'not run' : c.leak ? 'LEAK' : 'problem'}: ${c.name}${c.detail ? `. ${c.detail}` : ''}`);
     } });
   } catch (e) { tests.list.push({ title: 'Leak test', ok: false, checks: [{ name: 'Could not run', ok: false, skipped: true, detail: e.message }] }); }
   tests.running = false; tests.step = ''; tests.at = Date.now();
-  record('leaks', { auto, vpn, ok: tests.list.every(x => x.ok), leak: tests.list.some(x => x.checks.some(c => c.leak)), list: tests.list });
+  record('leaks', { auto, vpn, ok: tests.list.every(x => x.ok), leak: tests.list.some(x => x.checks.some(c => c.leak)), list: tests.list }); const { t, ok } = hist.leaks[0];
   if (hist.leaks[0].leak) announce('leak', 'failure', 'A leak test found a leak', [...new Set(tests.list.flatMap(x => x.checks.filter(c => c.leak).map(c => `${x.title}: ${c.detail || c.name}`)))].join('\n'));
   log(hist.leaks[0].leak ? 'LEAK FOUND. See the leak test results' : tests.list.every(x => x.ok) ? `${auto ? 'Scheduled leak check' : 'Leak tests'} passed` : 'Leak tests finished with problems. See the results');
+  if (!ok) await keepLog('leaks', t, began);
 }
 
 // ---- alerts
@@ -1416,6 +1429,9 @@ const api = {
     const list = ['leaks', 'watch'].includes(b.kind) ? hist[b.kind] : [], x = list.find(y => y.t === b.t); if (!x || x.ok) throw new Error('This result is no longer there');
     if (b.on === false) delete x.dismissed; else x.dismissed = true; histAt = Date.now(); put(HIST, JSON.stringify(hist));
     if (b.kind === 'watch' && watch.at === x.t) watch.dismissed = !!x.dismissed; return {};
+  },
+  async testLog(b) { // not part of the history, which the page reads again and again
+    try { if (!['leaks', 'watch'].includes(b.kind) || !Number.isInteger(b.t)) throw new Error(); return { text: fs.readFileSync(logFile(b.kind, b.t), 'utf8') }; } catch { throw new Error('This log is no longer there'); }
   },
   async history() { return { leaks: hist.leaks.slice(0, 100), speeds: hist.speeds.slice(0, 200), watch: hist.watch.slice(0, 100) }; },
   async stats(b) { return { ...await stats.overview(span(b.days)), quietHour: stats.quietClock() }; },

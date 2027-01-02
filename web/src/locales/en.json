@@ -210,6 +210,9 @@
     "useAnotherDevice": "{{error}}. Use another device, or vpngw-unlock in the container, to get back in."
   },
   "checks": {
+    "viewLog": "View log",
+    "logOf": "Log, {{t}}",
+    "theLogMayShow": "The gateway's log from around this result, and its network right after. It shows names of VPNs, and addresses of your devices and connections.",
     "falseAlarm": "False alarm",
     "markAsFalseAlarm": "Mark as false alarm",
     "countItAgain": "Count it again",
@@ -1575,6 +1578,8 @@
     "orderOfTheVpns": "Order of the VPNs",
     "otherSettings": "Other settings",
     "thisResultIsNoLongerThere": "This result is no longer there",
+    "thisLogIsNoLongerThere": "This log is no longer there",
+    "theLogOfAFailedTest": "The log of a failed test could not be saved: {{message}}",
     "partOfItWasGone": "Part of it was gone. It was added again",
     "partOfItWasGone2": "Part of it was gone. It was added again. Missing: {{list}}",
     "passwordSignInIsTurned": "Password sign-in is turned off. Use single sign-on",

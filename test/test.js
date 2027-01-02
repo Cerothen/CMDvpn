@@ -573,6 +573,8 @@ test('Leak tests: a provider that gives each connection another address is no le
   await add(c, 'ch'); r = await c.tests(['drop', 'switching']); A.deepEqual(r.map(x => x.ok), [true, true], JSON.stringify(r)); await c.on();
   flag('weak-both'); r = await c.tests(['drop']); A.ok(!r[0].checks[0].ok); A.match(r[0].checks[0].detail, /192\.0\.2\.77/, 'the home address still counts as a leak');
   A.ok((await c.call('status')).lastLeak.leak); const l = JSON.parse((await c.call('history')).text).leaks[0]; await c.call('dismiss', { kind: 'leaks', t: l.t }); const s = await c.call('status'); A.ok(!s.lastLeak.leak && s.lastLeak.dismissed && !s.lastLeak.ok);
+  let x; for (let i = 0; i < 60 && !(x && x.log); i++) { x = JSON.parse((await c.call('history')).text).leaks[0]; await new Promise(r => setTimeout(r, 50)); } const text = (await c.call('testLog', { kind: 'leaks', t: x.t })).text; A.match(text, /Leak test "VPN fails suddenly" started[^]*LEAK: No traffic left[^]*192\.0\.2\.77[^]*\$ ip -4 rule show/); A.doesNotMatch(text, /PrivateKey/);
+  for (const b of [{ kind: 'leaks', t: 1 }, { kind: '../x', t: x.t }, { kind: 'leaks', t: '../config' }]) A.equal((await c.call('testLog', b)).code, 400);
 });
 test('Leak watch: quiet when sound, repairs a removed kill switch, and notices the home address', async t => {
   const { d, port, c, flag } = await boot(t), W = { ...SET, leakWatch: 1 }; await c.call('login', { password: 'demo-password' }); await c.call('settings', W); let s = await c.until(x => x.watch.t, 'runs without a VPN too'); A.ok(s.watch.ok);

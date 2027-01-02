@@ -7,6 +7,7 @@ import { useConfirm } from '../kit/Confirm';
 import { DataTable } from '../kit/DataTable';
 import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../kit/EditorStack';
 import { act, useForm, useUnsaved } from '../kit/form';
+import { CopyBlock } from '../kit/parts';
 import { info } from '../help/help';
 import { loads } from './Providers';
 import { between, SaveBar, saveSettings, type Num } from './Settings';
@@ -36,9 +37,19 @@ function Results({ list }: { list: TestResult[] }) {
 const verdict = (r: LeakRun) => (r.dismissed ? t('checks.falseAlarm') : r.leak ? t('common.leakFound') : r.ok ? t('common.passed') : t('common.incomplete'));
 const Verdict = ({ r }: { r: LeakRun }) => <Badge variant="light" tt="none" color={r.dismissed ? 'gray' : r.leak ? 'red' : r.ok ? 'green' : 'orange'}>{verdict(r)}</Badge>;
 /** Marks a result as a false alarm, so it no longer counts as a leak, or takes that back. */
-function Judge({ kind, r }: { kind: 'leaks' | 'watch'; r: { t: number; dismissed?: boolean } }) {
-  return <Button size="compact-sm" variant="default" style={{ flexShrink: 0 }} onClick={() => void act(async () => { await api('dismiss', { kind, t: r.t, on: !r.dismissed }); await refresh(); })}>{r.dismissed ? t('checks.countItAgain') : t('checks.markAsFalseAlarm')}</Button>;
+function Judge({ kind, r }: { kind: 'leaks' | 'watch'; r: { t: number; dismissed?: boolean; log?: boolean } }) {
+  const editor = useEditor();
+  return <Group gap="xs">{r.log && <Button size="compact-sm" variant="default" onClick={() => editor.open('testLog', `${kind} ${r.t}`)}>{t('checks.viewLog')}</Button>}<Button size="compact-sm" variant="default" style={{ flexShrink: 0 }} onClick={() => void act(async () => { await api('dismiss', { kind, t: r.t, on: !r.dismissed }); await refresh(); })}>{r.dismissed ? t('checks.countItAgain') : t('checks.markAsFalseAlarm')}</Button></Group>;
 }
+function TestLogWindow({ id }: EditorProps) {
+  const [kind, at] = (id ?? '').split(' '), { data, error } = useQuery({ queryKey: ['testLog', id], queryFn: () => api<{ text: string }>('testLog', { kind, t: Number(at) }), retry: false });
+  return (
+    <EditorWindow title={t('checks.logOf', { t: dateTime(Number(at)) })}>
+      {data ? <Stack><Text size="sm" c="dimmed">{t('checks.theLogMayShow')}</Text><CopyBlock value={data.text} tall /></Stack> : error ? <Text size="sm">{say(error.message)}</Text> : <Loader size="sm" />}
+    </EditorWindow>
+  );
+}
+registerEditor('testLog', TestLogWindow);
 
 function LeakRunWindow({ id }: EditorProps) {
   const { data } = useHistory(), run = data?.leaks.find((r) => String(r.t) === id);
