@@ -267,6 +267,8 @@ echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"
       check(`Speed: ${what}: no way out but the tunnel under test`, /TRIED eth0/.test(tried) && tried.includes(`TRIED ${dev}`) && tried.split('\n').filter(l => l.startsWith('OUT')).every(l => l.includes(dev)), tried);
       check(`Speed: ${what}: its DNS lookups arrive from that VPN`, asked.length > 0 && asked.every(x => x.src === EXIT(i + 1)), asked); const o = await open(); check(`Speed: ${what}: nowhere to go afterwards`, o === '', o);
     }
+    { const s = (await must('status')).settings, was = names().length; await must('settings', { ...s, dns: '192.0.2.123' }); await on(1); await run('Ookla, beside, when the first DNS server does not answer', { id: ids[1], source: 'ookla' }, 2);
+      const asked = names().slice(was); check('Speed: Ookla used another DNS server through the same VPN', asked.length > 0 && asked.every(x => x.src === EXIT(2)), asked); await must('settings', s); await on(1); }
     check('Speed: clients stayed on the first VPN', (await must('status')).publicIp === EXIT(1)); await working('After the tests', 1);
     await must('mainSource', { id: iperf }); check('System: iperf3 is there', (await must('system')).checks.find(x => x.name === 'iperf3').status === 'ok'); check('No iperf3 server runs on the gateway', !(await inside('ps -eo args')).split('\n').some(l => /^\S*iperf3 .*-s/.test(l)));
     for (const id of ids) { await must('speedNow', { id, source: iperf }); await sleep(id === ids[0] ? 1000 : 4000); await power(1, false); await settled('failover during iperf3', x => x.state === 'connected' && x.publicIp === EXIT(2) && !x.speed.running, 90); await power(1, true); await must('use', { id: ids[0] }); await on(1); }

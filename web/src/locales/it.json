@@ -1997,6 +1997,8 @@
     "isoOwnPort": "Il gateway usa già questa porta. Scegline un'altra, ad esempio 8443",
     "acceptOoklasTermsFirstOpenOoklaSpeedtestUnderSpeedTestProvid": "Accetta prima i termini di Ookla. Apri Ookla Speedtest in Fornitori dei test di velocità",
     "ooklaSpeedtestIsNotInstalledOpenItUnderSpeedTestProvidersToS": "Ookla Speedtest non è installato. Aprilo in Fornitori dei test di velocità per vedere come fare",
+    "noDnsServerFindsOokla": "Nessun server DNS di questa VPN trova l’indirizzo del sito di Ookla",
+    "ooklaUsesAnotherDns": "Ookla Speedtest: il server DNS {{old}} non ha dato alcun indirizzo tramite «{{vpn}}». Si usa {{server}} tramite la stessa VPN",
     "ooklaRefusesAddress": "Ookla rifiuta l’indirizzo pubblico di questa VPN (403)",
     "ooklaSpeedtestFailed": "Ookla Speedtest non è riuscito: {{error}}",
     "ooklaSpeedtestGaveNoResult": "Ookla Speedtest non ha dato alcun risultato",

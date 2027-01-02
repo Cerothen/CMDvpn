@@ -640,26 +640,34 @@ class Untestable extends Error {}
 async function measure(p, sources) { // returns what the first provider that works measured, and which ones failed before it
   const on = st.current, ok = undisturbed(on); ok();
   const res = viaVpn(), lookup = async h => { const ip = net.isIPv4(h) ? h : (await res.resolve4(h).catch(() => [])).find(L.isPublic); ok(); if (!ip) throw new Error('Could not look up the speed test site'); return ip; };
-  const run1 = async (dev, { dns }) => {
-    const failed = []; for (const source of sources) try { const test = () => sys.speed(dev, source, lookup); return { ...await (source.kind === 'ookla' ? onlyThrough(dev, dns, test) : test()), source, failed }; } catch (e) { if (e instanceof Stopped) throw e; ok(); failed.push({ source, error: e.message }); }
+  const run1 = async (dev, t) => {
+    const failed = []; for (const source of sources) try { const test = () => sys.speed(dev, source, lookup); return { ...await (source.kind === 'ookla' ? onlyThrough(dev, await nameServer(dev, t), test) : test()), source, failed }; } catch (e) { if (e instanceof Stopped) throw e; ok(); failed.push({ source, error: e.message }); }
     throw Object.assign(new Error(failed.at(-1).error), { failed });
   };
   if (p.id === on) { // clients share this tunnel, so count what they moved too: a busy VPN is not a slow one
-    const r = await run1('vpn0', live); ok(); return { ...r, bps: Math.max(r.bps, r.all) };
+    const r = await run1('vpn0', { ...live, backups: live.choices.map(x => x.ip), still: () => true }); ok(); return { ...r, bps: Math.max(r.bps, r.all) };
   }
   const shared = lanes.tunnels.has(p.id), r = await beside(p, run1); return shared ? { ...r, bps: Math.max(r.bps, r.all) } : r;
 }
 // Ookla's tool can't be told reliably which way to go. So its user gets a way of its own, into the tunnel under test, and the firewall closes all others.
 let ookla = null; // { dev, dns } while it may run
-async function onlyThrough(dev, dns, fn) {
+// It looks names up itself, and a VPN's first DNS server may not answer. Only the VPN in use moves on to another one on its own, so this finds one that works.
+async function nameServer(dev, t) {
   if (!cfg.speed.ookla) throw new Error('Accept Ookla\'s terms first. Open Ookla Speedtest under Speed test providers');
+  for (const server of new Set([t.dns, ...t.backups])) {
+    const r = await sys.probe(dev, { dns: { server, name: 'www.speedtest.net', type: 'A' } }).catch(() => null); if (!t.still()) throw new Stopped('Interrupted');
+    if (r && r.answers.some(a => a.type === 'A' && L.isPublic(a.value))) { if (server !== t.dns) log(`Ookla Speedtest: DNS server ${t.dns} gave no address through "${nameOf(t.id)}". Using ${server} through the same VPN`); return server; }
+  }
+  throw new Error('No DNS server of this VPN finds the address of Ookla\'s website');
+}
+async function onlyThrough(dev, dns, fn) {
   const me = { dev, dns }, uid = sys.uid('vpngw-speed'), rule = ['rule', 'del', 'pref', '5093'];
   try {
     await lock(async () => {
       if (!sys.iface(dev)) throw new Stopped('Interrupted'); ookla = me; await quiet('ip', rule); await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', '5164']);
       await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5164']); await applyFirewall();
     });
-    return await fn();
+    return await fn().catch(e => { throw /HostNotFound/.test(e.message) ? new Error(`${e.message}. DNS server ${dns} did answer the gateway`) : e; });
   } finally { await lock(async () => { if (ookla !== me) return; ookla = null; await applyFirewall(); await quiet('ip', rule); await quiet('ip', ['route', 'flush', 'table', '5164']); }); }
 }
 const sameServer = (endpoints, tunnel) => endpoints.some(e => tunnel.endpoints.some(x => x.ip === e.ip));
@@ -710,7 +718,7 @@ const pings = reach.createPings(path.join(DIR, 'pings.json'), put, 10 * sys.seco
 let reaching = '', pingAt = Date.now() + 30 * sys.second, othersAt = 0, pingingUp = false; // reaching: the VPN that is connected for a ping or a lookup
 const planPings = () => { pingAt = Date.now() + 30 * sys.second; othersAt = Date.now() + cfg.ping.others * 3600 * sys.second; }; planPings();
 // dns: what its lookups use. servers: every address that may be the VPN server's own.
-const tunnelOf = (c, dev, { id, endpoints, gateway = '' }, pushed = '') => ({ id, dev, dns: plainOnly(cfg.dns) || pushed || c.dns[0] || DEFAULT_DNS, servers: reach.targets({ gateway, dns: [pushed, ...c.dns], endpoints }) });
+const tunnelOf = (c, dev, { id, endpoints, gateway = '' }, pushed = '') => ({ id, dev, dns: plainOnly(cfg.dns) || pushed || c.dns[0] || DEFAULT_DNS, backups: dnsChoices(c, pushed, { endpoints }).map(x => x.ip), servers: reach.targets({ gateway, dns: [pushed, ...c.dns], endpoints }) });
 const laneTunnel = t => { const dev = t.dev, p = cfg.profiles.find(x => x.id === t.id); return p && { ...tunnelOf(parsed(p), dev, t, (t.choices.find(x => x.source === 'the VPN server') || {}).ip), dns: t.dns, still: () => lanes.tunnels.get(t.id) === t && t.dev === dev }; }; // one that a group or a client uses
 // Every tunnel that passes traffic now.
 function tunnelsUp() {

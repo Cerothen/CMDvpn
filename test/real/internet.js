@@ -5,7 +5,7 @@
 //   node internet.js router LOG ADDRESS PUBLIC   the home router, which tells its public address to whoever asks (NAT-PMP)
 //   node internet.js dns ADDRESS       a VPN's own DNS server: asks the internet, so its lookups come from the VPN's address
 const dgram = require('dgram'), net = require('net'), https = require('https'), fs = require('fs'), path = require('path');
-const [mode, arg] = process.argv.slice(2), NAMES = { 'example.com': '192.0.2.1', 'cloudflare.com': '192.0.2.2', 'speed.cloudflare.com': '192.0.2.50', 'api.github.com': '192.0.2.60', 'files.test': '192.0.2.50', 'lists.test': '192.0.2.50', 'dns.test': '192.0.2.70', 'listed.test': '192.0.2.99', 'vpn1.test': '203.0.113.11', 'vpn2.test': '203.0.113.12', 'vpn3.test': '203.0.113.13' };
+const [mode, arg] = process.argv.slice(2), NAMES = { 'www.speedtest.net': '192.0.2.50', 'example.com': '192.0.2.1', 'cloudflare.com': '192.0.2.2', 'speed.cloudflare.com': '192.0.2.50', 'api.github.com': '192.0.2.60', 'files.test': '192.0.2.50', 'lists.test': '192.0.2.50', 'dns.test': '192.0.2.70', 'listed.test': '192.0.2.99', 'vpn1.test': '203.0.113.11', 'vpn2.test': '203.0.113.12', 'vpn3.test': '203.0.113.13' };
 const log = o => fs.appendFileSync(arg, JSON.stringify({ t: Date.now(), ...o }) + '\n');
 function question(q) { const labels = []; let i = 12; while (q[i]) { labels.push(q.toString('latin1', i + 1, i + 1 + q[i])); i += q[i] + 1; } return { name: labels.join('.').toLowerCase(), type: q.readUInt16BE(i + 1), end: i + 5 }; }
 function answer(q, src) {
