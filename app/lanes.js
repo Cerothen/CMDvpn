@@ -20,6 +20,7 @@ function createLanes(x) {
   const up = id => { const d = x.live(); if (d && d.id === id && x.state().state === 'connected') return d; const t = tunnels.get(id); return t && t.ready ? t : null; };
   let moving = ''; // the VPN that the default is about to connect or take over from here. Until it has, nothing here may connect it a second time
   const coming = id => { const d = x.live(), s = x.state(); return moving === id || s.state === 'connecting' && (s.current === id || !!d && d.id === id); }; // the default is connecting it
+  const going = id => [...x.closing].some(t => t.id === id); // it is being closed, and only connected again after that
   const sinceOf = t => t === x.live() ? x.state().since : t.since;
 
   // ---- tunnels
@@ -63,7 +64,7 @@ function createLanes(x) {
     if (used() >= most() && !await makeRoom(p.id)) throw new Crowded(`${most()} VPNs are connected already, which is the maximum you chose`);
     if (tunnels.has(p.id)) throw new Stopped('Interrupted'); tunnels.set(p.id, t);
     try {
-      const c = x.parse(p); t.type = c.type; await x.release(p.id); alive(); if (coming(p.id) || up(p.id)) throw new Stopped('Interrupted'); // the hot spare and speed tests may have it, and the default may have taken it meanwhile
+      const c = x.parse(p); t.type = c.type; await x.release(p.id); alive(); if (coming(p.id) || going(p.id) || up(p.id)) throw new Stopped('Interrupted'); // the hot spare and speed tests may have it, and the default may have taken it meanwhile
       t.k = number(); t.dev = `vpn${t.k}`; t.slot = `-g${t.k}`; t.endpoints = await x.servers(c); alive();
       await apply(); await x.routeTo(t.endpoints); const token = await x.startTunnel(p, c, t.endpoints, t.slot, t.dev);
       const s = token ? await x.waitOpenvpn(token, alive, t.slot) : {}; alive(); await plumb(t); t.gateway = s.gateway || ''; t.choices = x.dnsChoices(c, s.dns || '', t); Object.assign(t, { dns: t.choices[0].ip, source: t.choices[0].source }); await apply();
@@ -118,8 +119,8 @@ function createLanes(x) {
   async function hold(p) { // makes sure that the VPN has a tunnel which a lane can use
     for (let i = 0; i < 200; i++) {
       const t = up(p.id); if (t) { if (!t.plumbed) await plumb(t); return; }
-      if (coming(p.id)) { await sleep(0.3); continue; } const o = tunnels.get(p.id); if (o && !o.opening) { await remove(o); continue; }
-      try { await (o ? o.opening : open(p)); } catch (e) { if (!(e instanceof Stopped && (coming(p.id) || up(p.id)))) throw e; } // the default has it, so it is shared
+      if (coming(p.id) || going(p.id)) { await sleep(0.3); continue; } const o = tunnels.get(p.id); if (o && !o.opening) { await remove(o); continue; }
+      try { await (o ? o.opening : open(p)); } catch (e) { if (!(e instanceof Stopped && (coming(p.id) || going(p.id) || up(p.id)))) throw e; } // the default has it, so it is shared
     }
     throw new Error('The VPN did not connect in time');
   }
@@ -260,6 +261,7 @@ function createLanes(x) {
     move(id) { moving = id; }, // the default is going to this VPN, or has arrived
     // The default takes over a tunnel from here. What is left to do is giving it the name vpn0.
     release(p) { const t = tunnels.get(p.id); if (!t || !t.ready || t.signature !== x.signature(p)) return null; tunnels.delete(p.id); return t; },
+    async gone(id) { for (let i = 0; i < 50 && going(id); i++) await sleep(0.1); },
     async drop(id) { const t = tunnels.get(id); if (t) await remove(t); },
     async replumb() { for (const t of all()) if (t.plumbed) await plumb(t); }, // after something else removed their routes and rules
     async closeAll() { await Promise.all([...tunnels.values()].map(t => remove(t))); },

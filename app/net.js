@@ -446,10 +446,14 @@ async function teardown(end = 'switched') {
   if (!spare || live && live.renamed) await dropSpare(); // OpenVPN takes its address back from the name it started with, which the spare has now
   const old = live, kept = old && await lanes.adopt(old); // clients of a group or this VPN may still use it
   if (kept) for (const n of ['0.0.0.0/1', '128.0.0.0/1', ...old.choices.map(c => `${c.ip}/32`)]) await quiet('ip', ['route', 'del', n, 'dev', old.dev]);
-  live = null; for (const x of SLOTS) if (!spare || spare.slot !== x) await stopOpenvpn(x);
-  if (!kept && old && SLOTS.indexOf(old.slot) < 0) await stopOpenvpn(old.slot);
-  if (sys.iface('vpn0')) await quiet('ip', ['link', 'del', 'vpn0']);
-  if (old && !kept) { await lanes.unplumb(old); await dropRoutes(old); }
+  if (old && !kept) closing.add(old); // no group connects this VPN again before it is closed
+  try {
+    live = null; for (const x of SLOTS) if (!spare || spare.slot !== x) await stopOpenvpn(x);
+    if (!kept && old && SLOTS.indexOf(old.slot) < 0) await stopOpenvpn(old.slot);
+    if (sys.iface('vpn0')) await quiet('ip', ['link', 'del', 'vpn0']);
+    if (old && !kept) await lanes.unplumb(old);
+  } finally { closing.delete(old); }
+  if (old && !kept) await dropRoutes(old);
   pace = { t: 0, n: 0 }; rate = quietFrom = 0; setState({ current: '', publicIp: '', country: '', resolver: '' });
 }
 class Stopped extends Error {}
@@ -464,7 +468,7 @@ async function bringUp(p, my, why) {
   setState({ state: 'connecting', current: p.id, since: Date.now() });
   const c = L.parseVpn(p.text), endpoints = byWhom(c, await resolveAll(c.remotes)); alive();
   if (spare && (spare.id === p.id || sameServer(endpoints, spare))) await dropSpare(spare.id === p.id ? '' : 'The VPN that is used now has the same server');
-  await lanes.drop(p.id); alive(); // it isn't ready there, or raise() would have taken it
+  await lanes.drop(p.id); await lanes.gone(p.id); alive(); // it isn't ready there, or raise() would have taken it
   live = { id: p.id, type: c.type, signature: signature(p), movable: c.type === 'wireguard', dev: 'vpn0', slot: freeSlot(), endpoints: c.type === 'wireguard' ? endpoints.slice(0, 1) : endpoints, choices: [] }; useChoices(c, '');
   while (lanes.used() > lanes.most()) if (!await lanes.makeRoom(p.id) && !await lanes.yield()) break; alive(); // the default comes first
   await applyFirewall(); await routeServers();
