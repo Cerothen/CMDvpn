@@ -130,12 +130,17 @@ export function Proxy() {
 
 export function Statistics() {
   const s = useStatus().settings.stats, confirm = useConfirm(), queries = useQueryClient();
-  const f = useForm<{ names: boolean; keepNames: Num; keep: Num }>(s, { keepNames: (d) => between(d.keepNames, 1, 400, t('settings.daysToKeepHostnames')), keep: (d) => between(d.keep, 7, 1825, t('settings.daysToKeepStatistics')) });
+  const f = useForm<{ names: boolean; keepNames: Num; keep: Num; keepActivity: Num; keepLog: Num }>(s, { keepNames: (d) => between(d.keepNames, 1, 400, t('settings.daysToKeepHostnames')), keep: (d) => between(d.keep, 7, 1825, t('settings.daysToKeepStatistics')),
+    keepActivity: (d) => between(d.keepActivity, 1, 1825, t('settings.keepActivityFor')), keepLog: (d) => between(d.keepLog, 1, 90, t('settings.keepLogFor')) });
   useUnsaved(f.dirty);
-  const num = (k: 'keepNames' | 'keep') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
+  const num = (k: 'keepNames' | 'keep' | 'keepActivity' | 'keepLog') => ({ value: f.d[k], error: f.errors[k], onBlur: f.text(k).onBlur, onChange: (v: Num) => f.set({ [k]: v }) });
   const clear = async (what: 'names' | 'all') => {
     if (!(await confirm({ title: what === 'names' ? t('settings.deleteAllHostnameCounts') : t('settings.deleteAllStatistics'), body: what === 'names' ? t('settings.theRestOfTheStatistics') : t('settings.theTotalsOfEachVpn'), confirmLabel: t('common.delete'), danger: true }))) return;
     await act(async () => { await api('clearStats', { what }); await queries.invalidateQueries(); }, t('common.deleted'));
+  };
+  const empty = async (what: 'activity' | 'log') => {
+    if (!(await confirm({ title: what === 'log' ? t('settings.deleteTheLog') : t('settings.deleteTheActivity'), confirmLabel: t('common.delete'), danger: true }))) return;
+    await act(async () => { await api('clearLog', { what }); await queries.invalidateQueries(); }, t('common.deleted'));
   };
   return (
     <Stack>
@@ -146,11 +151,13 @@ export function Statistics() {
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <Option id="keepNames"><NumberInput {...info(t('settings.keepHostnamesFor'), t('about.keepNames'))} suffix={t('settings.days')} min={1} max={400} {...num('keepNames')} /></Option>
             <Option id="keep"><NumberInput {...info(t('settings.keepTheRestFor'), t('about.keep'))} suffix={t('settings.days')} min={7} max={1825} {...num('keep')} /></Option>
+            <Option id="keepActivity"><NumberInput {...info(t('settings.keepActivityFor'), t('about.keepActivity'))} suffix={t('settings.days')} min={1} max={1825} {...num('keepActivity')} /></Option>
+            <Option id="keepLog"><NumberInput {...info(t('settings.keepLogFor'), t('about.keepLog'))} suffix={t('settings.days')} min={1} max={90} {...num('keepLog')} /></Option>
           </SimpleGrid>
         </Stack>
-        <SaveBar f={f} save={(d) => saveSettings(() => ({ stats: { names: d.names, keepNames: Number(d.keepNames), keep: Number(d.keep) } }))} />
+        <SaveBar f={f} save={(d) => saveSettings(() => ({ stats: { names: d.names, keepNames: Number(d.keepNames), keep: Number(d.keep), keepActivity: Number(d.keepActivity), keepLog: Number(d.keepLog) } }))} />
       </Card>
-      <Card withBorder><Title order={5} mb="xs">{t('common.delete')}</Title><Option id="deleteStatistics"><Group><Button variant="light" color="red" onClick={() => void clear('names')}>{t('settings.deleteHostnameCounts')}</Button><Button variant="light" color="red" onClick={() => void clear('all')}>{t('settings.deleteAllStatistics2')}</Button></Group></Option></Card>
+      <Card withBorder><Title order={5} mb="xs">{t('common.delete')}</Title><Option id="deleteStatistics"><Group><Button variant="light" color="red" onClick={() => void clear('names')}>{t('settings.deleteHostnameCounts')}</Button><Button variant="light" color="red" onClick={() => void clear('all')}>{t('settings.deleteAllStatistics2')}</Button><Button variant="light" color="red" onClick={() => void empty('activity')}>{t('settings.deleteActivity')}</Button><Button variant="light" color="red" onClick={() => void empty('log')}>{t('settings.deleteLog')}</Button></Group></Option></Card>
     </Stack>
   );
 }

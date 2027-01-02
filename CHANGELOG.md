@@ -6,7 +6,13 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 ## Unreleased
 
 ### New
+- **Activity** says much more: every VPN that was chosen and why, what it was chosen from with speed, ping and drops, hot spares that were connected, changed or closed, VPNs that work again, the result of speed tests, sign-ins, and every change to clients, forwarded ports and settings. It is kept through restarts, for 90 days.
+- **Application log**, a new tab under **Activity**: the messages of every part of the gateway, to filter, copy or download. It is kept for 7 days.
+- **Settings > Statistics** sets how long both are kept, and deletes them.
 - **Alerts** can go to Fluxer, through a webhook: on fluxer.com, or on a server of your own.
+
+### Changed
+- While no VPN works, the same failure is listed once under **Activity**. Each try is in the application log.
 
 ## v2027.01.02.1337
 

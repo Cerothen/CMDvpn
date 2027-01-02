@@ -1,7 +1,7 @@
 import { IconActivity, IconBell, IconChartBar, IconDevices, IconHelpCircle, IconLayoutDashboard, IconServerCog, IconSettings, IconShieldCheck, IconSitemap, IconWorld } from '@tabler/icons-react';
 import type { ComponentType } from 'react';
 import { tk } from '../i18n';
-import { Activity } from '../pages/Activity';
+import { Activity, Log } from '../pages/Activity';
 import { Alerts } from '../pages/Alerts';
 import { Logins } from '../pages/Logins';
 import { Leaks, Schedule, Speeds } from '../pages/Checks';
@@ -48,7 +48,7 @@ export const tree: PageGroup[] = [
       { id: 'leakEvery', label: tk('checks.leakCheckEvery'), about: tk('about.leakEvery') }, { id: 'leakWatch', label: tk('checks.leakWatchEvery'), about: tk('about.leakWatch') }, { id: 'speedMode', label: tk('common.speedTests'), about: tk('about.speedEvery') }, { id: 'pingEvery', label: tk('reach.pingConnectedEvery'), about: tk('about.pingEvery') }, { id: 'pingOthers', label: tk('reach.pingTheOthersEvery'), about: tk('about.pingOthers') }, { id: 'timezone', label: tk('checks.timeZone'), about: tk('about.timezone') }] }] },
   ] },
   { id: 'gateway', label: tk('nav.gateway'), pages: [
-    { id: 'activity', label: tk('nav.activity'), icon: IconActivity, render: Activity },
+    { id: 'activity', label: tk('nav.activity'), icon: IconActivity, tabs: [{ id: 'list', label: tk('tabs.activity'), render: Activity }, { id: 'log', label: tk('tabs.log'), render: Log }] },
     { id: 'alerts', label: tk('nav.alerts'), icon: IconBell, render: Alerts },
     { id: 'system', label: tk('nav.system'), icon: IconServerCog, tabs: [{ id: 'status', label: tk('tabs.status'), render: System }, { id: 'updates', label: tk('tabs.updates'), render: Updates, options: [
       { id: 'updateMode', label: tk('updates.whatToDo'), about: tk('about.updateMode') }, { id: 'updateEvery', label: tk('updates.checkEvery'), when: (s) => s.settings.updates.mode !== 'off' }, { id: 'preReleases', label: tk('updates.includePreReleases') }] }, { id: 'backup', label: tk('tabs.backup'), render: Backup, options: [
@@ -61,7 +61,7 @@ export const tree: PageGroup[] = [
       { id: 'wireguard', label: tk('tabs.wireguard'), render: WireGuard, options: [
       { id: 'wgOn', label: tk('wireguard.on') }, { id: 'wgAway', label: tk('wireguard.away') }, { id: 'wgPort', label: tk('wireguard.port'), about: tk('about.wgPort') }, { id: 'wgHost', label: tk('wireguard.host'), about: tk('about.wgHost') }] },
       { id: 'ports', label: tk('tabs.ports'), render: Ports }, { id: 'statistics', label: tk('tabs.statistics'), render: Statistics, options: [
-      { id: 'countNames', label: tk('settings.countTheHostnamesClientsLook') }, { id: 'keepNames', label: tk('settings.keepHostnamesFor'), about: tk('about.keepNames') }, { id: 'keep', label: tk('settings.keepTheRestFor'), about: tk('about.keep') }, { id: 'deleteStatistics', label: tk('settings.deleteAllStatistics2') }] }, { id: 'sso', label: tk('tabs.sso'), render: Sso, options: [
+      { id: 'countNames', label: tk('settings.countTheHostnamesClientsLook') }, { id: 'keepNames', label: tk('settings.keepHostnamesFor'), about: tk('about.keepNames') }, { id: 'keep', label: tk('settings.keepTheRestFor'), about: tk('about.keep') }, { id: 'keepActivity', label: tk('settings.keepActivityFor'), about: tk('about.keepActivity') }, { id: 'keepLog', label: tk('settings.keepLogFor'), about: tk('about.keepLog') }, { id: 'deleteStatistics', label: tk('settings.deleteAllStatistics2') }] }, { id: 'sso', label: tk('tabs.sso'), render: Sso, options: [
       { id: 'sso', label: tk('settings.allowSingleSignOn') }, { id: 'issuer', label: tk('settings.issuer'), about: tk('about.issuer') }, { id: 'baseUrl', label: tk('settings.thisPagesAddress'), about: tk('about.baseUrl') }, { id: 'clientId', label: tk('settings.clientId') }, { id: 'clientSecret', label: tk('settings.clientSecret') }, { id: 'users', label: tk('settings.allowedUsers'), about: tk('about.users') }, { id: 'groups', label: tk('settings.allowedGroups'), about: tk('about.groups') }, { id: 'oidcIp', label: tk('settings.providersLocalIp'), about: tk('about.oidcIp') }, { id: 'oidcCa', label: tk('settings.privateCertificate'), about: tk('about.oidcCa') }, { id: 'redirect', label: tk('settings.redirectAddressToEnterAt') }, { id: 'passwordSignIn', label: tk('settings.allowSigningInWithThe') }] }, { id: 'password', label: tk('tabs.password'), render: Password, options: [
       { id: 'webPassword', label: tk('common.changePassword') }] }, { id: 'personal', label: tk('tabs.personal'), render: Personal, options: [
       { id: 'language', label: tk('personal.language') }, { id: 'theme', label: tk('personal.theme') }] }] },

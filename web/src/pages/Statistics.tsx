@@ -14,8 +14,8 @@ import { say } from '../app/gateway';
 
 // ---- the period, the same on every tab
 const PERIODS = () => [{ value: '1', label: t('statistics.today') }, { value: '7', label: t('statistics.n7Days') }, { value: '30', label: t('statistics.n30Days') }, { value: '90', label: t('statistics.n90Days') }, { value: '365', label: t('statistics.year') }];
-const usePeriod = () => useLocalStorage({ key: 'cmdvpn-period', defaultValue: '7', getInitialValueInEffect: false });
-function Period() { const [days, set] = usePeriod(); return <SegmentedControl size="xs" aria-label={t('statistics.period')} data={PERIODS()} value={days} onChange={set} style={{ alignSelf: 'flex-start' }} />; }
+export const usePeriod = () => useLocalStorage({ key: 'cmdvpn-period', defaultValue: '7', getInitialValueInEffect: false });
+export function Period() { const [days, set] = usePeriod(); return <SegmentedControl size="xs" aria-label={t('statistics.period')} data={PERIODS()} value={days} onChange={set} style={{ alignSelf: 'flex-start' }} />; }
 function useStats<T>(name: string, more: object = {}) {
   const [days] = usePeriod();
   return useQuery({ queryKey: [name, days, more], queryFn: () => api<T>(name, { days: Number(days), ...more }), refetchInterval: 60_000, placeholderData: keepPreviousData });

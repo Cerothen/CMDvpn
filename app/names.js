@@ -48,4 +48,4 @@ function runner(conf, file, cmd = 'tcpdump', args) {
   return () => { on = false; kill(); };
 }
 module.exports = { createRing, parseLine, runner };
-if (require.main === module) { const stop = runner('/run/vpngw/names.json', '/run/vpngw-names/names.json'); process.on('SIGTERM', () => { stop(); process.exit(0); }); }
+if (require.main === module) { require('./say')('names'); const stop = runner('/run/vpngw/names.json', '/run/vpngw-names/names.json'); process.on('SIGTERM', () => { stop(); process.exit(0); }); }

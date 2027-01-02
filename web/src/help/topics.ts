@@ -16,7 +16,8 @@ export const PAGE_HELP: Record<string, string> = {
   'checks/providers': 'speed-tests.md#providers',
   'checks/reach': 'ping-and-dns.md',
   'checks/schedule': 'speed-tests.md#schedule',
-  activity: 'activity.md',
+  'activity/list': 'activity.md',
+  'activity/log': 'activity.md#application-log',
   alerts: 'alerts.md',
   'system/status': 'system.md',
   'system/updates': 'updates.md',
@@ -44,6 +45,7 @@ export const EDITOR_HELP: Record<string, string> = {
   port: 'port-forwarding.md',
   alert: 'alerts.md#add-an-alert',
   provider: 'speed-tests.md#providers',
+  event: 'activity.md#reasons',
   leak: 'leak-tests.md#results',
   testLog: 'leak-tests.md#results',
 };

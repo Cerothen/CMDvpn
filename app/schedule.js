@@ -20,7 +20,7 @@ function createSchedule({ file, status, write, settings, quiet, announce, log, h
       const f = s.found, was = mem.told; keep({ seen: s.at, checked: s.error && s.step === 'check' ? s.at - (settings().every - 1) * HOUR : s.at, ...(f ? { version: f.newer && !s.installed ? f.version : '' } : {}) }); // an answer that failed is tried again in an hour
       if (s.step === 'install' && s.auto) {
         if (s.installed) { log(`Version ${f.version} was installed automatically`); return announce('update', 'success', `Version ${f.version} is installed`, 'It was installed automatically, and the VPN is connected again.'); }
-        if (s.error) { keep({ tried: f ? f.version : mem.tried }); log(`The automatic update failed: ${s.error}`); return announce('update', 'failure', 'The automatic update failed', `${s.error}\nIt is not tried again by itself until there is a newer version.`); }
+        if (s.error) { keep({ tried: f ? f.version : mem.tried }); log(`The automatic update failed: ${s.error}`, { level: 'warn' }); return announce('update', 'failure', 'The automatic update failed', `${s.error}\nIt is not tried again by itself until there is a newer version.`); }
       }
       if (f && f.newer && !s.installed && f.version !== was && settings().mode !== 'off') {
         keep({ told: f.version }); log(`Version ${f.version} is out`);

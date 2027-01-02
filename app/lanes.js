@@ -7,7 +7,7 @@ const G = require('./groups'), { LANE } = require('./lib');
 
 // x: what this needs from the controller. See the call in net.js.
 function createLanes(x) {
-  const { sys, run, quiet, log, sleep, Stopped } = x, S = sys.second, MIN = 60 * S, now = Date.now;
+  const { sys, run, quiet, log, trace, oops, sleep, Stopped } = x, S = sys.second, MIN = 60 * S, now = Date.now;
   const tunnels = new Map(), lanes = new Map(), benched = new Map(); // tunnels: VPN id -> the tunnel beside the default's. benched: VPN id -> { n, until }, could not be kept ready
   let last = LANE.first - 1, loaded = '', applying = Promise.resolve(), timeAt = now();
   class Crowded extends Error {}
@@ -71,8 +71,8 @@ function createLanes(x) {
   // Closes a tunnel. Its server stays allowed until it is gone, or its last packets would run into the backup block.
   async function remove(t) {
     if (tunnels.get(t.id) === t) tunnels.delete(t.id); x.closing.add(t); x.tally(t, t.dev);
-    await apply().catch(e => log(e.message)); if (t.slot) await x.stopOpenvpn(t.slot); if (t.dev && sys.iface(t.dev)) await quiet('ip', ['link', 'del', t.dev]);
-    await unplumb(t); x.closing.delete(t); await x.dropRoutes(t); await apply().catch(e => log(e.message));
+    await apply().catch(oops); if (t.slot) await x.stopOpenvpn(t.slot); if (t.dev && sys.iface(t.dev)) await quiet('ip', ['link', 'del', t.dev]);
+    await unplumb(t); x.closing.delete(t); await x.dropRoutes(t); await apply().catch(oops);
   }
   async function answers(t, server) { const r = sys.resolver([server], 2000, LANE.from(t.k)); try { await Promise.any(['example.com', 'cloudflare.com'].map(async n => { if (!(await r.resolve4(n)).length) throw new Error('empty'); })); return true; } catch { return false; } }
   async function pickDns(t) {
@@ -83,10 +83,10 @@ function createLanes(x) {
     const gone = () => tunnels.get(t.id) !== t || !t.ready; if (!sys.iface(t.dev)) return lost(t, 'the tunnel closed');
     const ok = await sys.healthy(LANE.from(t.k)); if (gone()) return; if (!ok) { if (++t.fails >= 3) await lost(t, 'it stopped passing traffic'); return; } t.fails = 0;
     const heard = await answers(t, t.dns); if (gone()) return; if (heard) { t.dnsFails = 0; if (t.dns !== t.choices[0].ip && now() >= t.dnsBack) await pickDns(t); return; }
-    if (++t.dnsFails < 3) return; const was = t.dns; if (!await pickDns(t)) { if (!gone()) await lost(t, 'its DNS stopped working'); } else if (t.dns !== was) log(`DNS server ${was} stopped answering. Using ${t.dns} through "${nameOf(t.id)}"`);
+    if (++t.dnsFails < 3) return; const was = t.dns; if (!await pickDns(t)) { if (!gone()) await lost(t, 'its DNS stopped working'); } else if (t.dns !== was) log(`DNS server ${was} stopped answering. Using ${t.dns} through "${nameOf(t.id)}"`, { level: 'warn' });
   }
   async function lost(t, why) {
-    const using = carrying(t.id), cut = x.testing() === t.id; log(`"${nameOf(t.id)}" dropped: ${why}.${using ? ' Its clients are blocked until their next VPN works' : ''}`);
+    const using = carrying(t.id), cut = x.testing() === t.id; log(`"${nameOf(t.id)}" dropped: ${why}.${using ? ' Its clients are blocked until their next VPN works' : ''}`, { level: 'warn' });
     x.result(t.id, { ok: false, error: why }); if (using && !cut) { x.noteVpn(t.id, 'drops'); x.recordDrop(t.id, why); } else if (!using) bench(t.id); // cut: by the leak test, which is no fault of the VPN
     for (const l of lanes.values()) if (l.vpn === t.id) { l.lost = why; if (cut) continue; if (l.why === 'failback' && now() - l.since < 60 * MIN) l.strikes.set(t.id, (l.strikes.get(t.id) || 0) + 1); else l.strikes.delete(t.id); }
     await remove(t); poke();
@@ -94,7 +94,7 @@ function createLanes(x) {
   const bench = id => { const n = (benched.get(id) || { n: 0 }).n; benched.set(id, { n: n + 1, until: now() + Math.min(360, 10 * 2 ** n) * MIN }); }, rests = id => (benched.get(id) || { until: 0 }).until > now();
 
   // ---- lanes
-  const fresh = key => ({ key, vpn: '', state: 'connecting', since: now(), error: '', retryAt: 0, rounds: 0, busy: false, opening: '', trial: '', standby: '', better: null, ripe: 0, next: 0, due: 0, lost: '', why: '', strikes: new Map(), outage: 0 });
+  const fresh = key => ({ key, vpn: '', state: 'connecting', since: now(), error: '', retryAt: 0, rounds: 0, busy: false, opening: '', trial: '', standby: '', better: null, ripe: 0, next: 0, due: 0, lost: '', why: '', strikes: new Map(), outage: 0, told: new Map(), tried: [], heard: '', kept: '' }); // told, heard, kept: what the activity page knows already
   const ordered = (l, all) => { const g = group(l); return g && g.order === 'best' ? x.rank(all, g.by).map(r => r.p) : all; };
   // Which to try, in order. After a drop the next ones come first, and among those the ones that are connected already.
   function queue(l, was) {
@@ -111,13 +111,13 @@ function createLanes(x) {
     throw new Error('The VPN did not connect in time');
   }
   async function seek(l, was = '') {
-    l.busy = true; let crowded = '';
+    l.busy = true; l.tried = []; let crowded = '';
     try {
       for (const p of queue(l, was)) {
         if (lanes.get(l.key) !== l || !cfg().enabled) return; if (!x.ready(p) || !list(l).includes(p)) continue; l.opening = p.id;
-        try { await hold(p); if (lanes.get(l.key) !== l) return; if (!up(p.id)) continue; await take(l, p, was && was !== p.id ? 'failover' : 'start'); return; } catch (e) {
+        try { await hold(p); if (lanes.get(l.key) !== l) return; if (!up(p.id)) continue; await take(l, p, was && was !== p.id ? 'failover' : 'start', was); return; } catch (e) {
           if (e instanceof Crowded) { crowded = e.message; continue; } if (e instanceof Stopped) { if (!cfg().enabled) return; continue; }
-          x.noteVpn(p.id, 'fails'); x.result(p.id, { ok: false, error: e.message }); log(`"${p.name}" failed: ${e.message}`); l.error = `"${p.name}": ${e.message}`;
+          x.noteVpn(p.id, 'fails'); x.result(p.id, { ok: false, error: e.message }); (l.told.get(p.id) === e.message ? trace : log)(`"${p.name}" failed: ${e.message}`, l.told.get(p.id) === e.message ? 'warn' : { level: 'warn' }); l.told.set(p.id, e.message); l.tried.push(`"${p.name}" was tried before and failed: ${e.message}`); l.error = `"${p.name}": ${e.message}`;
         }
       }
       l.retryAt = now() + (crowded ? 10 : Math.min(300, 15 * 2 ** l.rounds++)) * S; if (crowded) l.error = crowded; block(l);
@@ -125,11 +125,14 @@ function createLanes(x) {
   }
   function block(l) { // says so. The clients are blocked already, because their lane has no tunnel
     if (l.state === 'blocked') return; Object.assign(l, { state: 'blocked', since: now() }); l.outage ||= now(); const n = clientsOf(l).length;
-    log(`${title(l)}: none of its VPNs is available. Traffic of its clients stays blocked`); x.announce('down', 'failure', `${title(l)} has no VPN`, `None of its VPNs is available, so ${n === 1 ? 'its client has' : `its ${n} clients have`} no internet. The gateway keeps trying.${l.error ? `\nLast error: ${l.error}` : ''}`);
+    log(`${title(l)}: none of its VPNs is available. Traffic of its clients stays blocked`, { level: 'error', list: x.field(G.members(l.key, cfg().profiles, cfg().groups), by(l)) }); x.announce('down', 'failure', `${title(l)} has no VPN`, `None of its VPNs is available, so ${n === 1 ? 'its client has' : `its ${n} clients have`} no internet. The gateway keeps trying.${l.error ? `\nLast error: ${l.error}` : ''}`);
   }
-  async function take(l, p, why) {
+  const by = l => { const g = group(l); return g && g.order === 'best' ? g.by : ''; };
+  const reason = (l, why, was, dropped) => why === 'failback' ? 'It works again and is higher in the list' : why === 'better' ? `It was at least ${cfg().speed.slower}% better than "${nameOf(was)}"` : dropped ? `"${nameOf(was)}" dropped: ${dropped}` : was && was !== l.vpn ? `"${nameOf(was)}" can no longer be used` : 'Its clients need a VPN';
+  async function take(l, p, why, before = l.vpn) {
     const was = l.vpn, dropped = l.lost; Object.assign(l, { vpn: p.id, state: 'connected', since: now(), error: '', retryAt: 0, rounds: 0, trial: '', better: null, ripe: 0, next: now() + cfg().failback.every * MIN, due: 0, lost: '', why });
-    await apply(); log(`${title(l)} uses "${p.name}"`);
+    await apply(); l.heard = l.kept = ''; l.told.clear(); const tried = l.tried; l.tried = [];
+    log(`${title(l)} uses "${p.name}"`, { why: [reason(l, why, before, dropped), group(l) && (by(l) ? x.RULES[by(l)] : 'VPNs are used in the order of the list'), ...tried], list: group(l) && x.field(G.members(l.key, cfg().profiles, cfg().groups), by(l)) });
     if (l.outage) { x.announce('down', 'success', `${title(l)} has a VPN again`, `"${p.name}" is connected.`); l.outage = 0; } else if (why !== 'start' && (was !== p.id || dropped)) x.announce('switch', 'warning', `${title(l)} switched to "${p.name}"`, dropped ? `The one before dropped: ${dropped}.` : why === 'failback' ? 'It works again and is higher in the list.' : 'It is clearly better.');
   }
   async function shift(l, p, why) { // to a better VPN. The one in use stays until the other works, so nobody is blocked in between
@@ -141,15 +144,17 @@ function createLanes(x) {
   function improve(l, all) {
     const g = group(l); if (!g || l.trying) return; const c = cfg(), f = c.failback, t = now(), best = g.order === 'best';
     const next = g.spare ? ordered(l, all).find(p => p.id !== l.vpn && (up(p.id) || !rests(p.id))) : null; l.standby = next ? next.id : ''; if (next && !up(next.id) && !coming(next.id)) return tryOut(l, next);
+    if (l.kept !== l.standby) { l.kept = l.standby; if (next) log(`${title(l)} keeps "${next.name}" ready as its hot spare`, { kind: 'spare', why: [`It is the next one after "${nameOf(l.vpn)}"`, best ? x.RULES[g.by] : 'VPNs are used in the order of the list'], list: x.field(G.members(l.key, c.profiles, c.groups), by(l)) }); }
     if (best) {
       const r = x.rank(all, g.by), top = r[0], mine = r.find(y => y.p.id === l.vpn); l.trial = '';
       if (!top || !mine || !mine.score || top.p.id === l.vpn || rests(top.p.id) || mine.score >= top.score * (1 - c.speed.slower / 100)) { l.better = null; return; }
-      if (!l.better || l.better.id !== top.p.id) l.better = { id: top.p.id, at: t + c.speed.delay * MIN }; if (t >= l.better.at) void shift(l, top.p, 'better'); return;
+      if (!l.better || l.better.id !== top.p.id) { l.better = { id: top.p.id, at: t + c.speed.delay * MIN }; log(`${title(l)} may switch to "${top.p.name}"`, { why: [`It is at least ${c.speed.slower}% better than "${nameOf(l.vpn)}"`, `It is used if that is still so in ${c.speed.delay} minutes`], list: x.field(G.members(l.key, c.profiles, c.groups), by(l)) }); } if (t >= l.better.at) void shift(l, top.p, 'better'); return;
     }
     const i = all.findIndex(p => p.id === l.vpn), above = f.to === 'first' ? all.slice(0, Math.min(1, i)) : all.slice(0, i); if (f.mode === 'off' || !above.length) { l.trial = ''; return; }
     if (f.mode === 'daily') { l.due ||= x.daily(f.at); if (t < l.due) return; if (t > l.due + (f.wait + 1) * 60 * MIN) { l.due = x.daily(f.at); l.trial = ''; l.ripe = 0; return; } }
     const p = above.find(y => up(y.id)); // one that works is kept connected until it has worked long enough
     if (!p) { l.trial = ''; l.ripe = 0; if (t < l.next) return; l.next = t + f.every * MIN; const y = above.find(z => !rests(z.id)); if (y) { l.trial = y.id; tryOut(l, y); } return; }
+    if (l.heard !== p.id) { l.heard = p.id; log(`"${p.name}" works again`, { why: [`It is higher in the list than "${nameOf(l.vpn)}"`] }); }
     l.trial = p.id; const n = l.strikes.get(p.id) || 0, last = Math.min(1440, (n ? Math.max(f.after, 5) : f.after) * 2 ** n) * MIN; if (f.mode !== 'daily' && t - sinceOf(up(p.id)) < last) { l.ripe = 0; return; }
     l.ripe ||= t; const q = (up(l.vpn) || {}).quietFrom; if (f.wait && !(q && t - q >= 2 * MIN) && t - l.ripe < f.wait * 60 * MIN) return; void shift(l, p, 'failback');
   }
@@ -174,15 +179,15 @@ function createLanes(x) {
       }
       for (const y of [...tunnels.values()]) if (y.ready && !needed(y.id)) await remove(y);
       if (print() !== loaded) await apply();
-    } catch (e) { log(e.message); } finally { ticking = false; } if (again) setTimeout(() => void tick(), 20);
+    } catch (e) { oops(e); } finally { ticking = false; } if (again) setTimeout(() => void tick(), 20);
   }
   // Closes the tunnel of the lane that is lowest in the list of groups. Those of single clients go before those.
   async function yieldOne() {
     const t = [...lanes.values()].sort((a, b) => place(b) - place(a)).map(l => tunnels.get(l.vpn)).find(Boolean); if (!t) return false;
-    log(`"${nameOf(t.id)}" is closed, because more VPNs would be connected than the maximum you chose`); await remove(t); return true;
+    log(`"${nameOf(t.id)}" is closed, because more VPNs would be connected than the maximum you chose`, { level: 'warn' }); await remove(t); return true;
   }
   const place = l => l.key[0] === 'g' ? cfg().groups.findIndex(g => `g:${g.id}` === l.key) : 1e6;
-  let checking = false; async function checks() { if (checking) return; checking = true; await Promise.all([...tunnels.values()].filter(t => t.ready).map(t => check(t).catch(e => log(e.message)))); checking = false; }
+  let checking = false; async function checks() { if (checking) return; checking = true; await Promise.all([...tunnels.values()].filter(t => t.ready).map(t => check(t).catch(oops))); checking = false; }
   const clocks = [setInterval(() => void tick(), S), setInterval(() => void checks(), 5 * S)];
 
   // ---- for the firewall and the proxy

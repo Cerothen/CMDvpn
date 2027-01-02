@@ -33,6 +33,13 @@ test('the way updates are installed can be chosen', async ({ page: p }) => {
   await expect(save).toBeDisabled(); await pick('Check, and install it'); await expect(main(p)).toContainText('Time of day'); await expect(save).toBeEnabled();
   await pick('Nothing. I look myself'); await expect(p.getByLabel('Check every')).toHaveCount(0); await pick('Check, and tell me'); await expect(save).toBeDisabled();
 });
+test('an entry of the activity opens with its reasons, and the log can be filtered', async ({ page: p }) => {
+  await go(p, '/activity/list'); const find = p.getByRole('textbox', { name: 'What happened' }); await expect(main(p)).toContainText('Signed in');
+  if (!await find.isVisible()) await main(p).getByRole('columnheader', { name: /^What happened/ }).getByRole('button').last().click();
+  await find.fill('198.51.101.22'); await p.keyboard.press('Escape'); await main(p).getByText('Connected to "Switzerland", public IP 198.51.101.22').first().click(); const w = p.getByRole('dialog').filter({ hasText: 'What it chose from' }); await expect(w).toContainText('it took over at once'); await expect(w).toContainText('What it chose from'); await expect(w).toContainText('81 Mbps'); await expect(w).toContainText('DNS lookups go to'); await expect(w).not.toContainText('2026.12.31.1646 started');
+  await w.getByRole('button', { name: 'Close' }).first().click(); await expect(w).toHaveCount(0); await go(p, '/activity/log'); const log = p.getByRole('region', { name: 'Application log' }); await expect(log).toContainText('"Netherlands" did not pass traffic');
+  await p.getByLabel('Contains').fill('did not pass'); await expect(log).not.toContainText('works again'); await expect(log).toContainText('did not pass traffic');
+});
 test('the map follows the path of a client, and opens its editor', async ({ page: p }) => {
   await go(p, '/map'); await main(p).getByRole('button', { name: /^Media server/ }).click(); await expect(main(p).getByRole('status')).toContainText('"United States", from "Streaming"');
   await main(p).getByRole('button', { name: 'Edit' }).click(); await expect(p.getByRole('dialog').getByRole('textbox', { name: 'IP address' })).toHaveValue('192.168.70.51');

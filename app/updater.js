@@ -32,4 +32,4 @@ async function vpnWatch({ up = vpnUp, wait = (Number(process.env.VPNGW_VPN_WAIT)
   return async () => { for (const end = Date.now() + wait; Date.now() < end; await new Promise(r => setTimeout(r, step))) if (await up()) return; throw new Error('no VPN connected in time'); };
 }
 module.exports = { serve };
-if (require.main === module) serve().catch(e => { console.error(e.message); process.exit(1); });
+if (require.main === module) { require('./say')('updater'); serve().catch(e => { console.error(e.message); process.exit(1); }); }

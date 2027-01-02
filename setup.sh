@@ -76,7 +76,12 @@ usermod -aG vpngw-key vpngw-web
 install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
 install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web
 # The web service may only write in "ask". What the updater reports back is root's.
-printf '%s\n' 'd /run/vpngw 0711 vpngw-net vpngw-net' 'd /run/vpngw-update 0755 root root' 'd /run/vpngw-update/ask 0700 vpngw-web vpngw-web' > /etc/tmpfiles.d/vpngw.conf
+{
+  printf '%s\n' 'd /run/vpngw 0711 vpngw-net vpngw-net' 'd /run/vpngw-update 0755 root root' 'd /run/vpngw-update/ask 0700 vpngw-web vpngw-web'
+  # What each service says, for the log on the web page. The controller reads it.
+  printf '%s\n' 'd /run/vpngw-log 0755 root root' 'd /run/vpngw-log/updater 0750 root vpngw-net'
+  for u in web socks ovpn names dns; do echo "d /run/vpngw-log/$u 0750 vpngw-$u vpngw-$u"; done
+} > /etc/tmpfiles.d/vpngw.conf
 chown -R root:root /opt/vpngw
 chmod -R go+rX,go-w /opt/vpngw
 
@@ -201,7 +206,7 @@ ExecStart=$NODE /opt/vpngw/app/web.js
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
-ReadWritePaths=/etc/vpngw-web /run/vpngw-update/ask
+ReadWritePaths=/etc/vpngw-web /run/vpngw-update/ask -/run/vpngw-log/web
 InaccessiblePaths=/etc/vpngw
 $SAFE
 [Install]
@@ -215,6 +220,7 @@ After=vpngw-net.service
 User=vpngw-socks
 ExecStart=$NODE /opt/vpngw/app/socks.js
 RuntimeDirectory=vpngw-socks
+ReadWritePaths=-/run/vpngw-log/socks
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
 LimitNOFILE=8192
@@ -231,6 +237,7 @@ User=vpngw-ovpn
 ExecStartPre=-+/bin/chmod 0666 /dev/net/tun
 ExecStart=$NODE /opt/vpngw/app/ovpn.js
 RuntimeDirectory=vpngw-ovpn
+ReadWritePaths=-/run/vpngw-log/ovpn
 AmbientCapabilities=CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_ADMIN
 $SAFE
@@ -245,6 +252,7 @@ After=vpngw-net.service
 User=vpngw-names
 ExecStart=$NODE /opt/vpngw/app/names.js
 RuntimeDirectory=vpngw-names
+ReadWritePaths=-/run/vpngw-log/names
 # Only lets it listen on the network port. The controller keeps the counts.
 AmbientCapabilities=CAP_NET_RAW
 CapabilityBoundingSet=CAP_NET_RAW
@@ -280,6 +288,7 @@ After=vpngw-net.service
 User=vpngw-dns
 ExecStart=$NODE /opt/vpngw/app/dns.js
 RuntimeDirectory=vpngw-dns
+ReadWritePaths=-/run/vpngw-log/dns
 # The last copy of each blocklist.
 StateDirectory=vpngw-dns
 StateDirectoryMode=0700

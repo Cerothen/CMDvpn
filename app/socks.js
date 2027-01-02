@@ -130,4 +130,4 @@ function runner(file, statsFile, namesFile = path.join(path.dirname(statsFile), 
   return () => { on = false; return stop(); };
 }
 module.exports.runner = runner;
-if (require.main === module) runner(process.env.SOCKS_CONFIG || '/run/vpngw/socks.json', process.env.SOCKS_STATS || '/run/vpngw-socks/stats.json');
+if (require.main === module) { require('./say')('socks'); runner(process.env.SOCKS_CONFIG || '/run/vpngw/socks.json', process.env.SOCKS_STATS || '/run/vpngw-socks/stats.json'); }

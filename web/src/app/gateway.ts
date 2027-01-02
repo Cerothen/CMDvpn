@@ -19,7 +19,7 @@ for (const [key, text] of Object.entries(en.gw)) {
 }
 // The most exact one first.
 const fixed = (k: Known) => k.is.source.replaceAll('([^]+?)', '').length;
-known.sort((a, b) => fixed(b) - fixed(a));
+known.sort((a, b) => fixed(b) - fixed(a) || b.holes.length - a.holes.length);
 
 function look(text: string): string | null {
   const same = plain.get(text) ?? (text.endsWith('.') ? undefined : plain.get(`${text}.`));

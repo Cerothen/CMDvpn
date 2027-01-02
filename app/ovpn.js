@@ -1,7 +1,7 @@
 'use strict';
 // Runs OpenVPN whenever the controller leaves a config file, as a user that can only manage network links.
 const fs = require('fs'), { spawn } = require('child_process');
-function runner(conf, statusFile, cmd = '/usr/sbin/openvpn', pre = []) {
+function runner(conf, statusFile, cmd = '/usr/sbin/openvpn', pre = [], say = l => console.log(l)) { // say: gets each line of OpenVPN, and the id of its tunnel
   let id = '', child = null, on = true;
   const status = o => { fs.writeFileSync(statusFile + '.tmp', JSON.stringify(o)); fs.renameSync(statusFile + '.tmp', statusFile); };
   const kill = () => new Promise(r => { const c = child; child = null; if (!c || c.exitCode !== null || c.signalCode !== null || !c.pid) return r(); const t = setTimeout(() => c.kill('SIGKILL'), 3000); c.once('exit', () => { clearTimeout(t); r(); }); c.kill(); });
@@ -18,7 +18,7 @@ function runner(conf, statusFile, cmd = '/usr/sbin/openvpn', pre = []) {
         dns = (/dhcp-option DNS (\d+\.\d+\.\d+\.\d+)/.exec(l) || [])[1] || dns;
         gateway = (/route-gateway (\d+\.\d+\.\d+\.\d+)/.exec(l) || /ifconfig \d+\.\d+\.\d+\.\d+ ((?!255\.)\d+\.\d+\.\d+\.\d+)/.exec(l) || [])[1] || gateway;
       }
-      else console.log(l);
+      else say(l, me);
       if (/AUTH_FAILED/.test(l)) error = 'The VPN rejected the username or password';
       else if (/error|cannot|failed/i.test(l) && !error) error = l.slice(0, 200);
       if (/Initialization Sequence Completed/.test(l)) status({ id: me, state: 'up', dns, gateway });
@@ -33,7 +33,7 @@ function runner(conf, statusFile, cmd = '/usr/sbin/openvpn', pre = []) {
 }
 module.exports = { runner };
 if (require.main === module) { // two that take turns as the VPN in use and the hot spare, one for testing another, and any number for groups, which the controller lists
-  const all = new Map(), add = x => all.set(x, runner(`/run/vpngw/openvpn${x}.conf`, `/run/vpngw-ovpn/status${x}.json`)), fixed = ['', '-b', '-test']; fixed.forEach(add);
+  const say = require('./say')('ovpn'), all = new Map(), add = x => all.set(x, runner(`/run/vpngw/openvpn${x}.conf`, `/run/vpngw-ovpn/status${x}.json`, undefined, undefined, (l, id) => say(l, id, /AUTH_FAILED|error|cannot|failed/i.test(l) ? 'warn' : 'info'))), fixed = ['', '-b', '-test']; fixed.forEach(add);
   const look = setInterval(() => {
     let want; try { want = JSON.parse(fs.readFileSync('/run/vpngw/openvpn.list', 'utf8')).filter(x => /^-g\d+$/.test(x)); } catch { return; }
     for (const x of want) if (!all.has(x)) add(x);

@@ -177,4 +177,4 @@ function runner(file, stateFile, { dir = path.dirname(stateFile), ca, every } = 
   return () => { on = false; blocker.stop(); for (const w of ways.values()) w.close(); ways.clear(); quicStop(); };
 }
 module.exports = { question, reply, room, encode, createLink, createWay, tryServer, runner, quicStop };
-if (require.main === module) { const stop = runner(process.env.DNS_CONFIG || '/run/vpngw/dns.json', process.env.DNS_STATE || '/run/vpngw-dns/state.json', { dir: process.env.DNS_LISTS || '/var/lib/vpngw-dns' }); process.on('SIGTERM', () => { stop(); process.exit(0); }); }
+if (require.main === module) { require('./say')('dns'); const stop = runner(process.env.DNS_CONFIG || '/run/vpngw/dns.json', process.env.DNS_STATE || '/run/vpngw-dns/state.json', { dir: process.env.DNS_LISTS || '/var/lib/vpngw-dns' }); process.on('SIGTERM', () => { stop(); process.exit(0); }); }

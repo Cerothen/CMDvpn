@@ -120,6 +120,8 @@ async function call(api, body = {}) { // as an administrator's browser would
   const out = await sh(`ip netns exec admin curl -sk -m 95 -b ${T}/jar -c ${T}/jar -H 'Content-Type: application/json' -d @- https://${GW}/api/${api}`, JSON.stringify(body)); return JSON.parse(out);
 }
 const must = async (api, body) => { const r = await call(api, body); if (r.error) throw new Error(`${api}: ${r.error}`); return r; };
+const logOf = async b => (await must('lines', { days: 1, level: 'debug', ...b })).list.map(l => l.m).join('\n'); // what the page shows of the application log
+const logs = async names => { for (const n of names) check(`The application log has lines of ${n}`, !!await logOf({ service: n })); const { list } = await must('activity', { days: 1 }); check('The activity says why this VPN was chosen', list.some(e => /^Connected to/.test(e.m) && e.why && e.why.length)); };
 const settled = (what, f, s) => until(what, async () => { const x = await call('status'); return x.settings && f(x) && x; }, s).catch(async e => { const x = await call('status').catch(() => ({})); throw new Error(`${e.message}\n    now: ${x.state} ${x.error || ''} ${x.publicIp || ''}\n    ${(x.events || []).slice(0, 8).map(v => v.m).join('\n    ')}`); });
 const on = n => settled(`a connection through VPN ${n}`, s => s.state === 'connected' && !s.busy && s.publicIp === EXIT(n), 120); // GitHub's ARM machines are slow with this many gateways at once
 const use = async i => { await must('use', { id: (await must('status')).profiles[i].id }); return on(i + 1); };
@@ -170,6 +172,7 @@ const scenarios = {
   },
   async openvpn() {
     await start({ ...await openvpn(1, { host: 'vpn1.test' }), pass: 'wrong' }, await openvpn(2, { proto: 'tcp' })); let s = await on(2);
+    await logs(['net', 'ovpn', 'web', 'socks']); check('The log says that the provider refused the login', /AUTH_FAILED/.test(await logOf({ service: 'ovpn' })));
     check('OpenVPN: a wrong password is named as the reason', /password/.test(s.profiles[0].result.error), s.profiles[0].result); await working('OpenVPN over TCP', 2);
     await must('addLogin', { name: 'Provider', user: 'user', pass: 'right', vpns: s.profiles.map(p => p.id) }); await use(0); await working('OpenVPN over UDP, with a saved login', 1);
     check('OpenVPN: commands in the file did not run', !(await inside('ls /tmp')).includes('evil')); await builtIn('current', 'drop', 'switching', 'none');
@@ -388,6 +391,7 @@ echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"
   // The Docker image, with exactly the rights in compose.yaml.
   async docker() {
     await start(await wireguard(1, { host: 'vpn1.test' }), await openvpn(2)); await on(1); await working('Docker', 1);
+    await logs(['net', 'web', 'socks']);
     const wrong = (await must('system')).checks.filter(c => c.status !== 'ok' && c.name !== 'WireGuard in the kernel'); check('Docker: the System page finds nothing wrong', !wrong.length, wrong); await pinged();
     await builtIn('current', 'drop', 'switching', 'none'); await use(1); await working('OpenVPN', 2); await use(0);
     await inside('touch /etc/vpngw-web/password-off; vpngw-password-on; [ ! -e /etc/vpngw-web/password-off ]');

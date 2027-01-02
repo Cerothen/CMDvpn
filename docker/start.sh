@@ -47,6 +47,8 @@ if [ "${1:-}" != services ]; then
   install -d -m 700 -o vpngw-web -g vpngw-web /run/vpngw-update/ask
   for u in socks ovpn names dns; do install -d -o vpngw-$u -g vpngw-$u /run/vpngw-$u; done
   for u in test alert speed; do install -d -m 750 -o vpngw-$u -g vpngw-$u /run/vpngw-$u; done
+  install -d /run/vpngw-log; install -d -m 750 -g vpngw-net /run/vpngw-log/updater # what each service says, for the log on the web page
+  for u in web socks ovpn names dns; do install -d -m 750 -o vpngw-$u -g vpngw-$u /run/vpngw-log/$u; done
   install -d -m 700 -o vpngw-dns -g vpngw-dns /var/lib/vpngw-dns
   install -d -m 700 -o vpngw-net -g vpngw-net /etc/vpngw
   install -d -m 700 -o vpngw-web -g vpngw-web /etc/vpngw-web

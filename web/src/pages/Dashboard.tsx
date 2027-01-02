@@ -112,4 +112,4 @@ export function Dashboard() {
     </Stack>
   );
 }
-export const Events = ({ list }: { list: Status['events'] }) => <Stack gap={6}>{list.map((e, i) => <Group key={`${e.t}-${i}`} gap="sm" wrap="nowrap" align="baseline"><Text size="xs" c="dimmed" miw={64} style={{ flexShrink: 0 }}>{time(e.t)}</Text><Text size="sm" style={{ overflowWrap: 'anywhere' }}>{say(e.m)}</Text></Group>)}</Stack>;
+const Events = ({ list }: { list: Status['events'] }) => <Stack gap={6}>{list.map((e, i) => <Group key={`${e.t}-${i}`} gap="sm" wrap="nowrap" align="baseline"><Text size="xs" c="dimmed" miw={64} style={{ flexShrink: 0 }}>{time(e.t)}</Text><div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><Text size="sm" c={e.level === 'error' ? 'red' : undefined}>{say(e.m)}</Text>{e.why && <Text size="xs" c="dimmed">{say(e.why)}</Text>}</div></Group>)}</Stack>;

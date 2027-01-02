@@ -2,6 +2,7 @@
 // HTTPS page and sign-in. Runs as vpngw-web, which cannot touch the network settings or read VPN keys;
 // it can only pass signed-in requests to the controller's socket.
 const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto = require('crypto');
+if (require.main === module) require('./say')('web');
 const DIR = process.env.WEB_DIR || '/etc/vpngw-web', SOCK = process.env.VPNGW_SOCK || '/run/vpngw/control.sock';
 const PORT = Number(process.env.WEB_PORT || 443), HTTP = Number(process.env.WEB_HTTP_PORT || 80), HOST = process.env.WEB_HOST || '0.0.0.0';
 const AUTH = path.join(DIR, 'auth.json'), OIDC = path.join(DIR, 'oidc.json'), oidc = require('./oidc');
@@ -27,6 +28,7 @@ const ask = (name, body) => new Promise((ok, no) => {
   const r = http.request({ socketPath: SOCK, path: '/' + name, method: 'POST', timeout: 90000 }, s => { let b = ''; s.on('data', d => { b += d; }); s.on('end', () => { try { ok({ code: s.statusCode, body: JSON.parse(b) }); } catch (e) { no(e); } }); });
   r.on('timeout', () => r.destroy()); r.on('error', () => no(new Error('The gateway controller is not responding. Traffic stays blocked or on the current VPN'))); r.end(body);
 });
+const from = q => (q.socket.remoteAddress || '').replace(/^::ffff:/, ''), tellOf = (what, q) => void ask('webNote', JSON.stringify({ what, ip: q && from(q) })).catch(() => {}); // for the activity page
 const newSession = extra => { const tok = crypto.randomBytes(32).toString('hex'); sessions.set(tok, { exp: Date.now() + 7 * 864e5, pw: current(), ...extra }); return `vpngw=${tok}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=604800`; };
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const go = (s, url, cookies) => { s.writeHead(302, { Location: url, 'Cache-Control': 'no-store', 'Set-Cookie': cookies }); s.end(); };
@@ -44,7 +46,7 @@ async function oidcPage(q, s) {
     if (!flow || state !== mine || flow.exp < Date.now()) throw new Error('This sign-in has expired. Start again');
     flows.delete(state); // one use only
     if (u.searchParams.get('error')) throw new Error(`The provider said: ${(u.searchParams.get('error_description') || u.searchParams.get('error')).slice(0, 200)}`);
-    const who = await oidc.finish(c, flow, u.searchParams.get('code') || ''); console.log(`Signed in with OIDC: ${JSON.stringify(who)}`);
+    const who = await oidc.finish(c, flow, u.searchParams.get('code') || ''); console.log(`Signed in with OIDC: ${JSON.stringify(who)}`); tellOf('sso', q);
     go(s, '/', [newSession({ oidc: print(c) }), drop]);
   } catch (e) {
     console.log(`OIDC sign-in failed: ${JSON.stringify(e.message)}`);
@@ -79,7 +81,7 @@ async function setPasswords(on, session) {
     await oidc.discover(oidcCfg()); if (session.oidc !== print(oidcCfg())) throw new Error('The single sign-on settings have just changed. Sign in again');
     fs.writeFileSync(PWOFF, session.oidc, { mode: 0o600 });
   } else passwordOn();
-  console.log(`Password sign-in turned ${on ? 'on' : 'off'}`); return {};
+  console.log(`Password sign-in turned ${on ? 'on' : 'off'}`); tellOf(on ? 'on' : 'off'); return {};
 }
 // The controller keeps the settings backups, so it has to know the single sign-on settings too. join: this belongs to what was just saved there.
 const report = async join => { const c = oidcCfg(); if (c && c.issuer && !c.secret) return true; const r = await ask('signOnNow', JSON.stringify({ signOn: c, join })).catch(() => null); return !!r && r.code === 200; }; // without its secret (the key file was replaced) it isn't worth keeping
@@ -142,7 +144,6 @@ async function updates() {
   return { version: VERSION, branch: BRANCH, docker: !!process.env.VPNGW_DOCKER, pre: BRANCH === 'main' && p.pre, clock: p.clock, next: p.next, waiting: p.waiting, failed: p.failed, running: !!(s && s.running || waiting && !late), step: s ? s.step : '', at: s && s.at || 0, lines: s && s.lines || [], installed: !!(s && s.installed), found: s && s.found || null, recent: s && s.recent || [],
     error: late ? 'The updater did not start. In the container, run: update' : waiting ? '' : s && s.error || '' };
 }
-const from = q => (q.socket.remoteAddress || '').replace(/^::ffff:/, '');
 // For uptime monitors: 200 when the VPN is up and the last leak test found no leak, otherwise 503. Needs no sign-in.
 async function health(s) {
   const r = await ask('health', '{}').catch(() => null), o = r && r.code === 200 ? r.body : { ok: false, status: 'not responding' };
@@ -168,8 +169,8 @@ function handle(q, s) {
         if (t.until > Date.now()) return send(429, { error: 'Too many attempts. Try again in a minute' });
         if (passwordOff()) return send(403, { error: 'Password sign-in is turned off. Use single sign-on' });
         const pw = current();
-        if (!checkPw(String(b.password || '').slice(0, 200), pw)) { if (++t.n >= 5) { t.n = 0; t.until = Date.now() + 60000; } if (tries.size > 5000) tries.clear(); tries.set(ip, t); return send(401, { error: 'Wrong password' }); }
-        tries.delete(ip); return send(200, {}, { 'Set-Cookie': newSession() });
+        if (!checkPw(String(b.password || '').slice(0, 200), pw)) { if (++t.n >= 5) { t.n = 0; t.until = Date.now() + 60000; tellOf('wrong', q); } if (tries.size > 5000) tries.clear(); tries.set(ip, t); return send(401, { error: 'Wrong password' }); }
+        tries.delete(ip); tellOf('in', q); return send(200, {}, { 'Set-Cookie': newSession() });
       }
       if (m[1] === 'methods') { const c = oidcCfg(); return send(200, { oidc: !!(c && c.enabled), password: !passwordOff() }); }
       if (!authed(q)) return send(401, { error: 'Sign in first' });
@@ -177,7 +178,7 @@ function handle(q, s) {
       if (m[1] === 'password') {
         if (!checkPw(String(b.current || '').slice(0, 200), current())) throw bad('current', 'Current password is wrong');
         if (typeof b.next !== 'string' || b.next.length < 10 || b.next.length > 200) throw bad('next', 'Use at least 10 characters');
-        fs.writeFileSync(AUTH, JSON.stringify({ password: hashPw(b.next) })); sessions.clear(); return send(200, {});
+        fs.writeFileSync(AUTH, JSON.stringify({ password: hashPw(b.next) })); sessions.clear(); tellOf('password', q); return send(200, {});
       }
       if (m[1] === 'oidc') { const { secret, ...c } = oidcCfg() || {}; return send(200, { ...c, hasSecret: !!secret, passwords: !passwordOff(), viaSso: !!sessions.get(cookie(q)).oidc }); }
       if (m[1] === 'oidcSave') return send(200, await saveOidc(b));
@@ -202,7 +203,7 @@ function handle(q, s) {
         const r = await ask('rollback', JSON.stringify({ id: b.id, from: ip, confirmSelf: b.confirmSelf === true })); if (r.code !== 200) return send(r.code, r.body);
         return send(200, { reconnecting: r.body.reconnecting, warning: await restoreOidc(r.body.signOn) || undefined });
       }
-      if (['webAccess', 'exportSettings', 'importSettings', 'signOnNow', 'updateDue', 'updatePlan'].includes(m[1])) return send(404, { error: 'Not found' });
+      if (['webAccess', 'exportSettings', 'importSettings', 'signOnNow', 'updateDue', 'updatePlan', 'webNote'].includes(m[1])) return send(404, { error: 'Not found' });
       b.from = ip; // lets the controller warn before someone locks out their own device
       const r = await ask(m[1], JSON.stringify(b)); send(r.code, r.body);
     } catch (e) { send(400, { error: e.message, field: e.field }); }
