@@ -239,7 +239,7 @@
     "export": "Exporter",
     "importSettings": "Importer des paramètres",
     "replacesEverythingSetUpHere": "Remplace tout ce qui est configuré ici par le contenu du fichier. Le fichier entier est d'abord vérifié, donc un mauvais fichier ne change rien.",
-    "useAnotherDevice": "{{error}}. Utilisez un autre appareil, ou vpngw-unlock dans le conteneur, pour retrouver l'accès."
+    "useAnotherDevice": "{{error}}. Utilisez un autre appareil, ou cmdvpn unlock dans le conteneur, pour retrouver l'accès."
   },
   "checks": {
     "viewLog": "Voir le journal",
@@ -388,7 +388,7 @@
     "traffic": "Trafic",
     "forEverythingThroughTheVpn": "Pour que tout passe par le VPN, entrez ces valeurs sur l'appareil et désactivez-y IPv6. Pour une seule application, utilisez le proxy avec les identifiants du client.",
     "showTheSteps": "Afficher les étapes",
-    "toUndoIt": "{{error}}. Pour annuler, lancez vpngw-unlock dans le conteneur."
+    "toUndoIt": "{{error}}. Pour annuler, lancez cmdvpn unlock dans le conteneur."
   },
   "dashboard": {
     "neverRun": "Jamais lancé",
@@ -601,7 +601,7 @@
     "beforeYouDo": "Avant de le faire",
     "everyoneWhoSignedInWith": "Toutes les personnes connectées avec le mot de passe sont déconnectées.",
     "theProviderIsReachedThrough": "Le fournisseur est joint par le VPN. Tant que le VPN est en panne ou désactivé, personne ne peut se connecter ici.",
-    "ifSingleSignOnStops": "Si l'authentification unique ne marche plus, lancez vpngw-password-on dans le conteneur pour retrouver l'accès.",
+    "ifSingleSignOnStops": "Si l'authentification unique ne marche plus, lancez cmdvpn password-on dans le conteneur pour retrouver l'accès.",
     "passwordSignInIsOn": "La connexion par mot de passe est activée",
     "passwordSignInIsOff": "La connexion par mot de passe est désactivée",
     "allowSigningInWithThe": "Autoriser la connexion avec le mot de passe",
@@ -1084,7 +1084,7 @@
     "signInToYourVpn": "Connectez-vous à votre passerelle VPN",
     "signIn": "Se connecter",
     "useSingleSignOn": "Utiliser l'authentification unique",
-    "passwordSignInIsTurned": "La connexion par mot de passe est désactivée. Si l'authentification unique ne marche pas, lancez vpngw-password-on dans le conteneur."
+    "passwordSignInIsTurned": "La connexion par mot de passe est désactivée. Si l'authentification unique ne marche pas, lancez cmdvpn password-on dans le conteneur."
   },
   "proxyLogin": {
     "proxyLogin": "Identifiants du proxy"
@@ -1776,11 +1776,11 @@
     "theSpeedTestSiteRefused": "Le site de test de débit a refusé ce VPN ({{code}})",
     "fastComNamedNoServersToTestWithItMayHaveChanged": "fast.com n'a indiqué aucun serveur pour le test. Le site a peut-être changé",
     "theSpeedTestWasInterrupted": "Le test de débit a été interrompu",
-    "theTestClientHasNo": "Le client de test n'a pas de lien avec la passerelle. Dans le conteneur, lancez : systemctl restart vpngw-test; journalctl -u vpngw-testlink -n 20",
+    "theTestClientHasNo": "Le client de test n'a pas de lien avec la passerelle. Dans le conteneur, lancez : cmdvpn restart test; cmdvpn logs testlink",
     "theTestClientIsNot": "Le client de test n'est pas isolé du vrai réseau, donc ses résultats ne voudraient rien dire. Vérifiez que l'imbrication (nesting) est activée pour ce conteneur",
     "theTestClientIsNotRunning": "Le client de test est arrêté",
     "theUpdateFailedSoIs": "La mise à jour a échoué, donc {{current}} est de nouveau en place : {{error}}.",
-    "theUpdateFailedGoingBack": "La mise à jour a échoué : {{error}}. Le retour à {{current}} a aussi échoué : {{error2}}. Regardez : journalctl -u 'vpngw-*' -n 50",
+    "theUpdateFailedGoingBack": "La mise à jour a échoué : {{error}}. Le retour à {{current}} a aussi échoué : {{error2}}. Regardez : cmdvpn logs",
     "theUpdateFailedGoingBackTo": "La mise à jour a échoué : {{error}}. Le retour à {{current}} a aussi échoué : {{error2}}. L'ancien paquet est {{kept}}",
     "theUpdaterDidNotStart": "Le programme de mise à jour n'a pas démarré. Dans le conteneur, lancez : update",
     "theUpdaterIsNotSet": "Le programme de mise à jour n'est pas configuré. Dans le conteneur, lancez : update",
@@ -1961,7 +1961,7 @@
     "pingThroughFailed": "Échec du ping à travers « {{name}} » : {{error}}",
     "pythonIsNotInstalled": "Python n'est pas installé. La page Système explique comment l'ajouter",
     "theTestThroughTheTunnel": "Le test à travers le tunnel s'est arrêté de façon inattendue",
-    "pingsAreNotAllowedHere": "Les pings ne sont pas autorisés ici. Dans le conteneur, exécutez : systemctl restart vpngw-net",
+    "pingsAreNotAllowedHere": "Les pings ne sont pas autorisés ici. Dans le conteneur, exécutez : cmdvpn restart net",
     "theTunnelCantBeUsed": "Le tunnel ne peut pas servir à cela",
     "theDnsServerDidNot": "Le serveur DNS n'a pas répondu",
     "theDnsServerSentAn": "Le serveur DNS a envoyé une réponse illisible",

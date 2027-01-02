@@ -7,12 +7,6 @@ HERE=/opt/vpngw NODE=/usr/local/bin/node
 mkdir -p /usr/local/sbin
 part() { sed -n "/^# >>> $1/,/^# <<< $1/p" $HERE/setup.sh; }
 eval "$(part lan)"; eval "$(part users)"; eval "$(part lockdown)"; eval "$(part commands)"
-cat > /usr/local/sbin/vpngw-update <<'C'
-#!/bin/sh
-# Updates the gateway. Only one can run at a time. See vpngw-update --help.
-exec flock -n -E 75 /run/vpngw-update.lock /usr/local/bin/node /opt/vpngw/app/update.js "$@"
-C
-chmod 755 /usr/local/sbin/vpngw-*
 cat > /etc/init.d/cmdvpn-lockdown <<'C'
 #!/sbin/openrc-run
 description="CMDvpn: block all traffic until the gateway is ready"

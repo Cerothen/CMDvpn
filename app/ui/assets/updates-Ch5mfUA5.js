@@ -20,5 +20,5 @@ To get a message about new versions, turn that on for one of your [alerts](alert
 
 ## In the terminal
 
-The \`update\` command does the same, and can install an older version. See [Commands](commands.md#update).
+The \`cmdvpn update\` command does the same, and can install an older version. See [Commands](commands.md#update).
 `;export{e as default};

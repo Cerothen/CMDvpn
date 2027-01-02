@@ -196,16 +196,20 @@ put_app() {
 }
 # Passwords are sent on stdin so they never show in the process list.
 set_root_password() { printf 'root:%s\n' "$ROOT_PASSWORD" | run chpasswd; }
-set_web_password() { printf '%s\n' "$WEB_PASSWORD" | run /usr/local/sbin/vpngw-password; run systemctl restart vpngw-web; }
+set_web_password() {
+  # REF can name a release from before there was a cmdvpn command.
+  printf '%s\n' "$WEB_PASSWORD" | run sh -c 'cd /usr/local/sbin; if [ -x cmdvpn ]; then exec ./cmdvpn password; else exec ./vpngw-password; fi'
+  run systemctl restart vpngw-web
+}
 check_running() {
   local u on=${CT:+pct exec $CT -- }
   sleep 5
   for u in lockdown net web socks ovpn test names; do
-    run systemctl is-active -q "vpngw-$u" || die "vpngw-$u did not start. See: ${on}journalctl -u vpngw-$u -n 50"
+    run systemctl is-active -q "vpngw-$u" || die "vpngw-$u did not start. See: ${on}cmdvpn logs $u"
   done
   run nft list chain inet vpngw forward | grep 'policy drop' >/dev/null || die "the firewall did not load. Do not use this gateway"
   # The full rules replace the start-up lockdown within seconds. If they were rejected, only the lockdown is there.
-  run nft list chain inet vpngw guard >/dev/null 2>&1 || die "only the start-up lockdown is loaded, so nothing can connect. See: ${on}journalctl -u vpngw-net -n 50"
+  run nft list chain inet vpngw guard >/dev/null 2>&1 || die "only the start-up lockdown is loaded, so nothing can connect. See: ${on}cmdvpn logs net"
   ok "The services are running and the kill switch is loaded"
 }
 wireguard_works() { # the kernel normally loads its WireGuard support by itself when a container first asks for it

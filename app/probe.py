@@ -200,7 +200,7 @@ def main():
     try:
         return ping(dev, job['ping']) if 'ping' in job else lookup(dev, job['dns']['server'], job['dns']['name'], job['dns']['type'])
     except PermissionError:
-        return {'error': 'Pings are not allowed here. In the container, run: systemctl restart vpngw-net'} if 'ping' in job else {'error': 'The tunnel can\'t be used for this'}
+        return {'error': 'Pings are not allowed here. In the container, run: cmdvpn restart net'} if 'ping' in job else {'error': 'The tunnel can\'t be used for this'}
     except OSError:
         return {'error': 'The tunnel closed'}
 

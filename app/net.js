@@ -1079,7 +1079,7 @@ async function withTester(fn) {
   const h = await sys.tester({ cmd: 'hello' });
   if (!h.isolated) throw new Error('The test client is not isolated from the real network, so its results would mean nothing. Check that nesting is on for this container');
   // Plugged in by vpngw-testlink.service, because only root may reach into another service's network.
-  if (!h.linked || !sys.iface(TEST.dev)) throw new Error('The test client has no link to the gateway. In the container, run: systemctl restart vpngw-test; journalctl -u vpngw-testlink -n 20');
+  if (!h.linked || !sys.iface(TEST.dev)) throw new Error('The test client has no link to the gateway. In the container, run: cmdvpn restart test; cmdvpn logs testlink');
   testing = true; testApproved = true;
   try {
     await run('ip', ['addr', 'replace', `${TEST.gw}/30`, 'dev', TEST.dev]); await run('ip', ['link', 'set', TEST.dev, 'up']);

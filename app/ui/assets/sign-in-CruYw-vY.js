@@ -9,7 +9,7 @@ Change it under **Application › Settings › Password**. Changing it signs eve
 If you forget it, run this in the container:
 
 \`\`\`
-vpngw-password
+cmdvpn password
 \`\`\`
 
 Exporting settings asks for the web password, even when signing in with it is turned off.
@@ -32,12 +32,12 @@ For a provider at home, also enter the local IP address of whatever answers HTTP
 First sign in through the provider. Then turn off **Allow signing in with the password**. If the provider stops working later, run this in the container:
 
 \`\`\`
-vpngw-password-on
+cmdvpn password-on
 \`\`\`
 
 Changing the single sign-on settings also turns the password back on.
 
 ## A device can't open the page
 
-A [client](clients.md) with an IP or MAC address can't open this page. If you locked yourself out that way, run \`vpngw-unlock\` in the container.
+A [client](clients.md) with an IP or MAC address can't open this page. If you locked yourself out that way, run \`cmdvpn unlock\` in the container.
 `;export{e as default};

@@ -1,4 +1,4 @@
-// The release build and vpngw-update, against a made-up GitHub. Usage: node --test test/update.test.js
+// The release build and cmdvpn update, against a made-up GitHub. Usage: node --test test/update.test.js
 const test = require('node:test'), A = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), { execFileSync } = require('child_process');
 const { find, newest, source, update } = require('../app/update');
 const repo = path.join(__dirname, '..'), quiet = () => {};

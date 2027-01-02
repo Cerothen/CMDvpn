@@ -22,9 +22,8 @@ const SERVICES = { 'vpngw-net': 'Controller', 'vpngw-web': 'Web page', 'vpngw-so
 function ownWay(c, kind) {
   let m = /apt-get install -y (\S+)$/.exec(c);
   if (m) { const pkg = m[1] === 'iproute2' && kind === 'rpm' ? 'iproute' : m[1]; return [{ deb: c, rpm: `dnf install -y ${pkg}`, arch: `pacman -S ${pkg.replace('python3', 'python')}`, apk: `apk add ${pkg.replace('python3-', 'py3-')}` }[kind]]; }
-  if (/^pct set .*tun/.test(c)) return ['modprobe tun']; if (/^pct set .*nesting/.test(c)) return [kind === 'apk' ? 'rc-service cmdvpn restart' : 'systemctl restart vpngw-test']; if (/^pct /.test(c)) return [];
+  if (/^pct set .*tun/.test(c)) return ['modprobe tun']; if (/^pct set .*nesting/.test(c)) return ['cmdvpn restart test']; if (/^pct /.test(c)) return [];
   if (/setup\.sh$/.test(c)) return ['ls /opt/vpngw-apprise']; if (c === 'modinfo wireguard') return ['modprobe wireguard'];
-  if (kind === 'apk') return [/^journalctl/.test(c) ? 'grep cmdvpn /var/log/messages | tail -n 50' : 'rc-service cmdvpn restart'];
   return [c];
 }
 
@@ -66,11 +65,11 @@ function judge(f, { types = [], tests = false, names = false, iperf3 = false, oo
   if (f.tester === 'ok') add('Container', 'Separate test network', 'ok', 'The simulated client is isolated and linked');
   else if (f.tester === 'not isolated') add('Container', 'Separate test network', 'bad', 'The simulated client shares the real network', { effect: 'Leak tests can\'t run', ...fix(HOST, 'pct set CTID --features nesting=1', 'pct reboot CTID') });
   else if (tests) add('Container', 'Separate test network', 'unknown', 'Busy with a leak test. Check again when it has finished');
-  else add('Container', 'Separate test network', 'bad', f.tester === 'not linked' ? 'The simulated client has no link to the gateway' : 'The simulated client does not answer', { effect: `Leak tests can\'t run${docker ? '. compose.yaml needs SYS_ADMIN under cap_add' : ''}`, ...fix(INSIDE, 'systemctl restart vpngw-test', 'journalctl -u vpngw-testlink -n 20') });
+  else add('Container', 'Separate test network', 'bad', f.tester === 'not linked' ? 'The simulated client has no link to the gateway' : 'The simulated client does not answer', { effect: `Leak tests can\'t run${docker ? '. compose.yaml needs SYS_ADMIN under cap_add' : ''}`, ...fix(INSIDE, 'cmdvpn restart test', 'cmdvpn logs testlink') });
 
   add('Protection', 'Kill switch', f.guard ? 'ok' : 'bad', f.guard ? 'Loaded, with the backup block' : 'The full firewall rules are not loaded', f.guard ? {} : {
-    effect: 'Point no device at this gateway until this is fixed', ...fix(INSIDE, 'systemctl restart vpngw-lockdown vpngw-net', 'journalctl -u vpngw-net -n 50') });
-  add('Protection', 'Forwarding', f.forward ? 'ok' : 'bad', f.forward ? 'On' : 'Off', f.forward ? {} : { effect: 'Devices can\'t use this as their gateway. The proxy is not affected', ...fix(INSIDE, 'systemctl restart vpngw-lockdown') });
+    effect: 'Point no device at this gateway until this is fixed', ...fix(INSIDE, 'cmdvpn restart lockdown net', 'cmdvpn logs net') });
+  add('Protection', 'Forwarding', f.forward ? 'ok' : 'bad', f.forward ? 'On' : 'Off', f.forward ? {} : { effect: 'Devices can\'t use this as their gateway. The proxy is not affected', ...fix(INSIDE, 'cmdvpn restart lockdown') });
   add('Protection', 'IPv6', 'ok', f.ipv6 ? 'On in this container, and blocked by the firewall' : 'Off');
   add('Protection', 'DNS settings', f.resolv ? 'ok' : 'warn', f.resolv ? 'Managed by the gateway' : 'Proxmox may overwrite them when the container starts', f.resolv ? {} : {
     effect: 'The gateway\'s own lookups could go to the wrong server. They stay blocked, so they can\'t leak', ...fix(INSIDE, 'touch /etc/.pve-ignore.resolv.conf') });
@@ -78,7 +77,7 @@ function judge(f, { types = [], tests = false, names = false, iperf3 = false, oo
   for (const [unit, name] of Object.entries(SERVICES)) {
     const up = f.services[unit];
     add('Services', name, up ? 'ok' : up === undefined ? 'unknown' : 'bad', up ? 'Running' : up === undefined ? 'Could not be checked from here' : 'Not running',
-      up === false ? fix(INSIDE, `systemctl restart ${unit}`, `journalctl -u ${unit} -n 50`) : {});
+      up === false ? fix(INSIDE, `cmdvpn restart ${unit.slice(6)}`, `cmdvpn logs ${unit.slice(6)}`) : {});
   }
   return out;
 }

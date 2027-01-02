@@ -1,4 +1,4 @@
-// Updates the gateway from inside the container, from GitHub. Run as root, as "update" or vpngw-update.
+// Updates the gateway from inside the container, from GitHub. Run as root, by "cmdvpn update".
 // On the branch main it installs releases. On any other branch it installs that branch's newest commit.
 const crypto = require('crypto'), fs = require('fs'), path = require('path'), zlib = require('zlib'), { spawnSync } = require('child_process');
 const REPO = 'Cerothen/CMDvpn';
@@ -130,7 +130,7 @@ async function update({ check = false, root = '/opt/vpngw', current = require('.
     try { swap(next, root); apply(root, false); if (after) await after(); }
     catch (e) {
       swap(root, bad); swap(old, root);
-      try { apply(root, true); } catch (e2) { throw new Error(`The update failed: ${e.message}. Going back to ${current} also failed: ${e2.message}. Look at: journalctl -u 'vpngw-*' -n 50`); }
+      try { apply(root, true); } catch (e2) { throw new Error(`The update failed: ${e.message}. Going back to ${current} also failed: ${e2.message}. Look at: cmdvpn logs`); }
       throw new Error(`The update failed, so ${current} is back in place: ${e.message}.`);
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -138,7 +138,7 @@ async function update({ check = false, root = '/opt/vpngw', current = require('.
   return true;
 }
 
-const USAGE = `usage: update [--check] [--branch=NAME] [--prerelease] [--to VERSION]
+const USAGE = `usage: cmdvpn update [--check] [--branch=NAME] [--prerelease] [--to VERSION]
   Installs the newest version from the branch this gateway was installed from.
   --check         only say whether there is a newer version
   --branch=NAME   switch to another branch: main for full releases, dev for the development version

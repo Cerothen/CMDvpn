@@ -8,7 +8,7 @@ stub pvesh '[ "${4:-}" != 100 ] || exit 1; echo "\"105\""'
 stub pvesm 'echo "Name Type Status Total Used Available %"
 case $3 in rootdir) echo "tank zfspool active 9 9 104857600 1%"; echo "local-lvm lvmthin active 9 9 52428800 1%"; echo "old dir disabled 0 0 0 1%";; *) echo "local dir active 9 9 20971520 1%";; esac'
 stub pveam '[ "$1" != list ] || echo "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst tzst 120MB"'
-stub pct 'echo "pct $*" >> "$LOG"; case "$1 $*" in "exec "*vpngw-password*|"exec "*passwd*|"exec "*chpasswd*) [ -n "${NOREAD:-}" ] || cat >> "$LOG";; esac
+stub pct 'echo "pct $*" >> "$LOG"; case "$1 $*" in "exec "*"cmdvpn password"*|"exec "*passwd*|"exec "*chpasswd*) [ -n "${NOREAD:-}" ] || cat >> "$LOG";; esac
 case "$*" in status*) echo "status: running";; *"$FAIL"*) [ -z "$FAIL" ] || exit 1;; esac
 case "$*" in *"vpngw forward") echo "policy drop;";; *"passwd -S root") echo "root P";; esac'
 stub ping 'exit 1'

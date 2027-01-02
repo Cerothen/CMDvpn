@@ -391,37 +391,54 @@ if [ -n "$OURS" ] && [ -x /usr/bin/unattended-upgrade ]; then
 fi
 
 # >>> commands
-# Commands for use inside the container.
-cat > /usr/local/sbin/vpngw-password <<'C'
+# The one command for use inside the container, with everything a person may need in the terminal.
+cat > /usr/local/sbin/cmdvpn <<'C'
 #!/usr/bin/env bash
-# Sets the web page password. Takes effect at once and signs everyone out.
+# Looks after the gateway from the terminal. See cmdvpn help.
 set -euo pipefail
-if [ -t 0 ]; then
-  read -rsp "New web password (10 or more characters): " p; echo
-  read -rsp "Type it again: " q; echo
-  [ "$p" = "$q" ] || { echo "They did not match. Nothing changed." >&2; exit 1; }
-else IFS= read -r p; fi
-[ ${#p} -ge 10 ] || { echo "Use at least 10 characters. Nothing changed." >&2; exit 1; }
-t=$(mktemp); trap 'rm -f "$t"' EXIT
-printf %s "$p" | /usr/local/bin/node -e 'console.log(JSON.stringify({password:require("/opt/vpngw/app/web.js").hashPw(require("fs").readFileSync(0,"utf8"))}))' > "$t"
-install -m 600 -o vpngw-web -g vpngw-web "$t" /etc/vpngw-web/auth.json
-echo "Web password changed."
-if [ -e /etc/vpngw-web/password-off ]; then echo "Signing in with a password is turned off. To allow it again: vpngw-password-on"; fi
-C
-cat > /usr/local/sbin/vpngw-password-on <<'C'
-#!/usr/bin/env bash
-# Allows signing in to the web page with the password again, for when single sign-on doesn't work. Takes effect at once.
-set -euo pipefail
-if [ -e /etc/vpngw-web/password-off ]; then rm -f /etc/vpngw-web/password-off; echo "Password sign-in is on again."
-else echo "Password sign-in was already on."; fi
-echo "Forgot the password? Set a new one: vpngw-password"
-C
-cat > /usr/local/sbin/vpngw-unlock <<'C'
-#!/usr/bin/env bash
-# Removes a client by IP address or name, for when you have locked your own device out of the web page.
-set -euo pipefail
-[ -n "${1:-}" ] || { echo "usage: vpngw-unlock IP-or-name" >&2; exit 1; }
-exec /usr/local/bin/node - "$1" <<'J'
+ALL=(lockdown net web socks ovpn test names alert speed dns)
+usage() { cat <<'H'
+usage: cmdvpn COMMAND
+
+  status              the version, and whether the VPN and the services work
+  password            set a new password for the web page
+  password-on         allow signing in with the password again, if single sign-on doesn't work
+  unlock IP-or-NAME   remove a client, if you locked your own device out of the web page
+  update              install the newest version. "cmdvpn update --help" shows the options
+  logs [SERVICE]      the newest messages, of one service or of all
+  restart [SERVICE…]  restart these services, or all of them. Connections drop briefly
+
+Services: lockdown net web socks ovpn test testlink names alert speed dns updater
+H
+}
+die() { echo "$*" >&2; exit 1; }
+apk() { [ "$(cat /opt/vpngw/package 2>/dev/null)" = apk ]; }
+docker() { [ -n "${VPNGW_DOCKER:-}" ]; }
+# known SERVICE...: refuses names that don't exist.
+known() { local s; for s in "$@"; do [[ " ${ALL[*]} testlink updater " = *" $s "* && "$s" != *" "* ]] || die "There is no service called \"$s\". See: cmdvpn help"; done; }
+
+password() { # takes effect at once and signs everyone out
+  local p q t
+  if [ -t 0 ]; then
+    read -rsp "New web password (10 or more characters): " p; echo
+    read -rsp "Type it again: " q; echo
+    [ "$p" = "$q" ] || die "They did not match. Nothing changed."
+  else IFS= read -r p; fi
+  [ ${#p} -ge 10 ] || die "Use at least 10 characters. Nothing changed."
+  t=$(mktemp); trap "rm -f '$t'" EXIT
+  printf %s "$p" | /usr/local/bin/node -e 'console.log(JSON.stringify({password:require("/opt/vpngw/app/web.js").hashPw(require("fs").readFileSync(0,"utf8"))}))' > "$t"
+  install -m 600 -o vpngw-web -g vpngw-web "$t" /etc/vpngw-web/auth.json
+  echo "Web password changed."
+  if [ -e /etc/vpngw-web/password-off ]; then echo "Signing in with a password is turned off. To allow it again: cmdvpn password-on"; fi
+}
+password_on() {
+  if [ -e /etc/vpngw-web/password-off ]; then rm -f /etc/vpngw-web/password-off; echo "Password sign-in is on again."
+  else echo "Password sign-in was already on."; fi
+  echo "Forgot the password? Set a new one: cmdvpn password"
+}
+unlock() {
+  [ $# = 1 ] && [ -n "$1" ] || die "usage: cmdvpn unlock IP-or-NAME"
+  /usr/local/bin/node - "$1" <<'J'
 const http = require('http'), want = process.argv[2];
 const ask = (n, b = {}) => new Promise((ok, no) => { const r = http.request({ socketPath: '/run/vpngw/control.sock', path: '/' + n, method: 'POST' }, s => { let t = ''; s.on('data', d => t += d); s.on('end', () => ok(JSON.parse(t))); }); r.on('error', no); r.end(JSON.stringify(b)); });
 (async () => {
@@ -430,16 +447,54 @@ const ask = (n, b = {}) => new Promise((ok, no) => { const r = http.request({ so
   const r = await ask('removeClient', { id: hit[0].id }); console.log(r.error || `Removed "${hit[0].name}".`);
 })().catch(e => { console.error(e.message); process.exit(1); });
 J
+}
+update() {
+  if docker; then die "In Docker, update on the Docker host, in the folder with compose.yaml: docker compose pull && docker compose up -d"; fi
+  # Only one can run at a time. An update replaces this file, so nothing here may run after it.
+  exec flock -n -E 75 /run/vpngw-update.lock /usr/local/bin/node /opt/vpngw/app/update.js "$@"
+}
+logs() {
+  [ $# -le 1 ] || die "usage: cmdvpn logs [SERVICE]"
+  known "$@"
+  if docker; then die "In Docker, run this on the Docker host, in the folder with compose.yaml: docker compose logs -n 50"; fi
+  if apk; then grep cmdvpn /var/log/messages | tail -n 50; return; fi # there all services write as one
+  journalctl --no-pager -u "vpngw-${1:-*}" -n 50
+}
+restart() {
+  known "$@"
+  [[ " $* " != *" updater "* ]] || die "The updater only runs when the web page asks for an update."
+  if docker; then die "In Docker, run this on the Docker host, in the folder with compose.yaml: docker compose restart"; fi
+  if apk; then rc-service cmdvpn restart; return; fi # there they only restart together
+  [ $# -gt 0 ] || set -- "${ALL[@]}"
+  systemctl restart "${@/#/vpngw-}"
+}
+status() {
+  echo "Version: $(/usr/local/bin/node -p 'require("/opt/vpngw/app/version.js")')"
+  echo "VPN: $(curl -fsS -m 5 --unix-socket /run/vpngw/control.sock -X POST -d '{}' http://localhost/health 2>/dev/null | sed -n 's/.*"status":"\([^"]*\)".*/\1/p' | grep . || echo 'the controller does not answer')"
+  if docker || apk; then return; fi
+  local s bad=0
+  for s in "${ALL[@]}"; do
+    if systemctl is-active -q "vpngw-$s"; then echo "$s: running"; else echo "$s: NOT running. See: cmdvpn logs $s"; bad=1; fi
+  done
+  return $bad
+}
+
+c=${1:-help}; [ $# = 0 ] || shift
+case "$c" in
+  help|-h|--help) usage; exit ;;
+  status|password|password-on|unlock|update|logs|restart) ;;
+  *) usage >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || die "Run this as root."
+"${c//-/_}" "$@"
 C
+chmod 755 /usr/local/sbin/cmdvpn
+# Up to v2027.01.02.1337 each of these was a command of its own. "update" may be somebody else's, so it only goes if it is the old link.
+rm -f /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-password-on /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
+if [ "$(readlink /usr/bin/update)" = /usr/local/sbin/vpngw-update ]; then rm -f /usr/bin/update; fi
 # <<< commands
-cat > /usr/local/sbin/vpngw-update <<'C'
-#!/bin/sh
-# Updates the gateway from the branch it was installed from. Only one can run at a time. See update --help.
-exec flock -n -E 75 /run/vpngw-update.lock /usr/local/bin/node /opt/vpngw/app/update.js "$@"
-C
-chmod 755 /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-password-on /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
-# "pct exec CTID -- update" only looks in /usr/bin and the like.
-[ -n "$PACKAGE" ] || ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update
+# "pct exec CTID -- cmdvpn" only looks in /usr/bin and the like.
+[ -n "$PACKAGE" ] || ln -sfn /usr/local/sbin/cmdvpn /usr/bin/cmdvpn
 
 # >>> settings
 # The key for secrets in the settings files. Never replaced: without it they can't be read any more.

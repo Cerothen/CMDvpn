@@ -20,11 +20,7 @@ service() {
 case "${1:-}" in
 build) # while the image is built
   eval "$(part users)"; eval "$(part lockdown)"; eval "$(part commands)"; eval "$(part apprise)"; apprise
-  cat > /usr/local/sbin/vpngw-update <<'C'
-#!/bin/sh
-echo "In Docker, update on the Docker host, in the folder with compose.yaml: docker compose pull && docker compose up -d"
-C
-  chmod 755 /usr/local/sbin/vpngw-*; ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update; exit ;;
+  exit ;;
 tester) # in the simulated client's own empty network
   service vpngw-test vpngw-test net_admin $NODE $HERE/app/tester.js ;;
 esac
@@ -65,8 +61,8 @@ if [ "${1:-}" != services ]; then
   if [ "${a:-1}" -gt "$g" ] || [ "$g" -gt "${b:-0}" ]; then echo "$g $g" 2>/dev/null > "${VPNGW_SYSCTL:-/proc/sys/net/ipv4}/ping_group_range" || echo "Ping tests won't work: pings are not allowed here" >&2; fi
   eval "$(part settings)"
   if [ ! -f /etc/vpngw-web/auth.json ]; then
-    if [ -n "${WEB_PASSWORD:-}" ]; then printf '%s\n' "$WEB_PASSWORD" | vpngw-password
-    else echo "Set a web password to open the web page: docker compose exec cmdvpn vpngw-password"; fi
+    if [ -n "${WEB_PASSWORD:-}" ]; then printf '%s\n' "$WEB_PASSWORD" | cmdvpn password
+    else echo "Set a web password to open the web page: docker compose exec cmdvpn cmdvpn password"; fi
   fi
   if [ -e /dev/net/tun ]; then chmod 666 /dev/net/tun; fi
 

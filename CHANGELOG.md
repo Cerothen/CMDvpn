@@ -15,6 +15,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - **Statistics**: if the leak watch found problems, click its card to see what they were.
 
 ### Changed
+- **One command, `cmdvpn`**, for everything in the terminal: `cmdvpn password`, `cmdvpn password-on`, `cmdvpn unlock`, `cmdvpn update`, and new ones to see the status, read the logs and restart services. The old commands `vpngw-password`, `vpngw-password-on`, `vpngw-unlock`, `vpngw-update` and `update` are gone, and an update removes them. [Commands](docs/guide/commands.md)
 - The sidebar has new groups: **Connections** (VPNs and clients), **Gateway** (activity, alerts, checks and settings) and **Application** (system, settings and help). Single sign-on, the password and personal settings moved to **Application > Settings**. Old links to them still work.
 - While no VPN works, the same failure is listed once under **Activity**. Each try is in the application log.
 

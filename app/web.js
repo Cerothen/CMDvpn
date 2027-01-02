@@ -13,14 +13,14 @@ const oidcCfg = () => {
 };
 const print = c => crypto.createHash('sha256').update(JSON.stringify(c)).digest('hex'); // OIDC sessions end when its settings change
 // Turns password sign-in off. It holds the print of the OIDC settings that were proven to work, so with any others, or without OIDC, passwords
-// work again by themselves. "vpngw-password-on" deletes it. Read each time, so that takes effect at once.
+// work again by themselves. "cmdvpn password-on" deletes it. Read each time, so that takes effect at once.
 const PWOFF = path.join(DIR, 'password-off'), passwordOn = () => fs.rmSync(PWOFF, { force: true });
 const passwordOff = () => { const c = oidcCfg(); if (!c || !c.enabled) return false; try { return fs.readFileSync(PWOFF, 'utf8') === print(c); } catch { return false; } };
 const dropOidc = () => { fs.rmSync(OIDC, { force: true }); passwordOn(); };
 const flows = new Map();
 const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => `${salt}:${crypto.scryptSync(pw, salt, 32).toString('hex')}`;
 const checkPw = (pw, h) => crypto.timingSafeEqual(Buffer.from(hashPw(pw, h.split(':')[0])), Buffer.from(h));
-const current = () => JSON.parse(fs.readFileSync(AUTH, 'utf8')).password; // read each time, so "vpngw-password" takes effect at once
+const current = () => JSON.parse(fs.readFileSync(AUTH, 'utf8')).password; // read each time, so "cmdvpn password" takes effect at once
 const sessions = new Map(), tries = new Map();
 const cookie = q => (/(?:^|;\s*)vpngw=([a-f0-9]{64})/.exec(q.headers.cookie || '') || [])[1];
 const authed = q => { const t = cookie(q), s = t && sessions.get(t); if (!s || s.exp < Date.now() || s.pw !== current() || (s.oidc ? s.oidc !== print(oidcCfg()) : passwordOff())) { if (t) sessions.delete(t); return false; } return true; };

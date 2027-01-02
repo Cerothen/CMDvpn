@@ -83,7 +83,7 @@ if [ -L /etc/resolv.conf ] && [ -s /run/systemd/resolve/resolv.conf ]; then cat 
 printf '# Written by cmdvpn-setup.\nLAN=%s\n' "$LAN" > /etc/cmdvpn.conf
 echo "Setting up the gateway"
 bash $HERE/setup.sh --offline
-if [ -n "${WEB_PASSWORD:-}" ]; then printf '%s\n' "$WEB_PASSWORD" | vpngw-password >/dev/null; fi
+if [ -n "${WEB_PASSWORD:-}" ]; then printf '%s\n' "$WEB_PASSWORD" | cmdvpn password >/dev/null; fi
 [ $INIT != systemd ] || systemctl restart vpngw-web
 sync -f /etc 2>/dev/null || sync
 for ((i = 0; i < 60; i++)); do ! curl -fsk -m 2 -o /dev/null "https://$IP/" || break; sleep .5; done

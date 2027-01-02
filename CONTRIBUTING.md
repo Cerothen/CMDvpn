@@ -18,7 +18,7 @@ itself uses no npm packages.
 ## Before you push
 
     bash test/run.sh                    # the gateway
-    node --test test/update.test.js     # the release build and vpngw-update
+    node --test test/update.test.js     # the release build and cmdvpn update
 
 The rules for the web page, its parts and its wording are in [docs/ui](docs/ui/README.md). Read them before changing `web/`. Every text is in the four
 languages in `web/src/locales`, messages from the gateway included, and the help articles are in `docs/guide`. Both belong to the same change.
@@ -80,7 +80,7 @@ release under the version of the notes, and no pre-release:
 
 Don't put `[skip actions]` or `[skip ci]` in the last commit before a release, because GitHub then doesn't run it.
 
-To move `main` without a release, do put `[skip ci]` in that last commit. New installs and `update` still get the newest release, not
+To move `main` without a release, do put `[skip ci]` in that last commit. New installs and `cmdvpn update` still get the newest release, not
 `main` itself. The next release then needs a new commit without it.
 
 Each release has the same files, so their addresses don't change:

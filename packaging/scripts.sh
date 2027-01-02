@@ -13,7 +13,7 @@ else
 fi
 # The kernel keeps WireGuard tunnels open by itself. The firewall stays as it is, so you can still get in with SSH.
 for l in $(ls /sys/class/net | grep -E '^(vpn[0-9x]|vtest0)$'); do ip link del "$l" 2>/dev/null; done
-rm -f /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-password-on /usr/local/sbin/vpngw-unlock /usr/local/sbin/vpngw-update
+rm -f /usr/local/sbin/cmdvpn
 rm -f /opt/vpngw/lockdown.nft /opt/vpngw/lockdown.sh /opt/vpngw/testlink.sh /etc/cmdvpn.conf
 if [ -L /usr/local/bin/node ]; then rm -f /usr/local/bin/node; fi
 rm -rf /var/lib/cmdvpn

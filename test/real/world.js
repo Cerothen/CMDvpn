@@ -114,7 +114,7 @@ async function install() {
   if (name === 'package') { await inside(`WEB_PASSWORD=${PASSWORD} cmdvpn-setup --yes >/tmp/setup.log 2>&1 || { tail -20 /tmp/setup.log >&2; exit 1; }`); await sh('ip netns exec router nft reset counters table inet watch'); return signIn('the web page'); } // until then it was an ordinary machine
   await inside('cd /opt/vpngw && cp -a app copy && rm -rf app && mv copy app'); // an update renames this folder, which Docker refuses for one that is part of the image
   await inside('bash /opt/vpngw/setup.sh --offline >/tmp/setup.log 2>&1 || { tail -5 /tmp/setup.log >&2; exit 1; }');
-  await inside('vpngw-password; systemctl start vpngw-web', PASSWORD + '\n'); await signIn('the web page');
+  await inside('cmdvpn password; systemctl start vpngw-web', PASSWORD + '\n'); await signIn('the web page');
 }
 async function call(api, body = {}) { // as an administrator's browser would
   const out = await sh(`ip netns exec admin curl -sk -m 95 -b ${T}/jar -c ${T}/jar -H 'Content-Type: application/json' -d @- https://${GW}/api/${api}`, JSON.stringify(body)); return JSON.parse(out);
@@ -409,8 +409,9 @@ echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"
   },
   async update() {
     const done = updated; offer(['good', '2099.01.01.0000']); await start(await wireguard(1)); await on(1); await working('Before', 1);
+    const olds = '/usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-update /usr/bin/update'; await inside(`touch /usr/local/sbin/vpngw-password /usr/local/sbin/vpngw-update; ln -sfn /usr/local/sbin/vpngw-update /usr/bin/update; cmdvpn status`);
     await must('updateCheck'); let u = await done('the new version to be found', x => x.found); check('Update: found through the VPN', u.found.version === '2099.01.01.0000' && u.found.newer, u);
-    await must('updateInstall'); u = await done('the update', x => x.installed || x.error); check('Update: installed from the web page', u.version === '2099.01.01.0000' && !u.error, u); await on(1); await working('Updated', 1);
+    await must('updateInstall'); u = await done('the update', x => x.installed || x.error); check('Update: installed from the web page', u.version === '2099.01.01.0000' && !u.error, u); await on(1); const says = await inside(`cmdvpn status; ls ${olds} 2>/dev/null || true`); check('Update: only the cmdvpn command is left', /^Version: 2099\.01\.01\.0000\nVPN: connected\nlockdown: running/.test(says) && !/NOT|sbin|bin\/update/.test(says), says); const more = await inside('cmdvpn logs net; systemctl is-active systemd-journald; cmdvpn unlock 192.168.50.250 2>&1 || true'); check('Commands: logs and unlock', /vpngw-net|^(failed|inactive)$/m.test(more) && /No such client/.test(more), more); await working('Updated', 1);
     offer(['broken', '2099.01.02.0000'], ['good', '2099.01.01.0000']); await must('updateInstall'); u = await done('the broken update', x => x.step === 'install' && x.error); check('Update: a version that won\'t start is undone', u.version === '2099.01.01.0000' && /back in place/.test(u.error), u); await on(1); await working('Undone', 1); await caught();
   },
   // The same, but by itself: nobody is there to see that the new version connects, so it's undone if no VPN does.
@@ -429,7 +430,7 @@ echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"
     await logs(['net', 'web', 'socks']);
     const wrong = (await must('system')).checks.filter(c => c.status !== 'ok' && c.name !== 'WireGuard in the kernel'); check('Docker: the System page finds nothing wrong', !wrong.length, wrong); await pinged();
     await builtIn('current', 'drop', 'switching', 'none'); await use(1); await working('OpenVPN', 2); await use(0);
-    await inside('touch /etc/vpngw-web/password-off; vpngw-password-on; [ ! -e /etc/vpngw-web/password-off ]');
+    await inside('touch /etc/vpngw-web/password-off; cmdvpn password-on; [ ! -e /etc/vpngw-web/password-off ]');
     await inside('pkill -KILL -u vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1);
     for (const signal of ['KILL', 'TERM']) { const old = pid; await sh(`kill -${signal} ${pid}`); await plug(old); await signIn('sign-in after the restart'); await on(1); await working(`Restarted after ${signal}`, 1); }
     offer(['good', '2099.01.01.0000']); await must('updateCheck'); const u = await until('the new version to be found', async () => { const x = await call('updates'); return !x.running && x.found && x; });
@@ -437,17 +438,17 @@ echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"
   },
   // A package on its own distribution, as cmdvpn-setup sets it up, on a machine whose network port isn't called eth0.
   async package() {
-    const kind = (await inside('cat /opt/vpngw/package')).trim(), apk = kind === 'apk', restart = async s => { await inside(apk ? 'rc-service cmdvpn restart' : `systemctl restart ${s}`); if (apk) await signIn('sign-in, because the web page restarted too'); };
+    const kind = (await inside('cat /opt/vpngw/package')).trim(), apk = kind === 'apk', restart = async s => { await inside(`cmdvpn restart ${s}`); if (apk) await signIn('sign-in, because the web page restarted too'); };
     offer(['good', '2099.01.01.0000'], ['current', '0000.00.00.0000']); await start(await wireguard(1), await openvpn(2)); await on(1); await working('WireGuard', 1); await use(1); await working('OpenVPN', 2); await use(0);
     const wrong = (await must('system')).checks.filter(c => c.status !== 'ok'); check('System page: nothing wrong', !wrong.length, wrong); await pinged();
     await builtIn('current', 'drop', 'switching', 'none'); await on(1);
-    await inside('pkill -KILL -u vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1); await restart('vpngw-lockdown vpngw-net vpngw-socks'); await on(1); await working('Services restarted', 1);
+    await inside('pkill -KILL -u vpngw-net'); await sleep(1000); await on(1); await working('Controller crashed', 1); await restart('lockdown net socks'); await on(1); await working('Services restarted', 1);
     for (const hard of [true, false]) { const old = pid; if (hard) await sh(`kill -KILL ${pid}`); else await inside('reboot').catch(() => {}); await plug(old); await booted(); await signIn('sign-in after the restart'); await on(1); await working(`After ${hard ? 'a power cut' : 'a restart'}`, 1); }
     await must('updateCheck'); await updated('the new version to be found', x => x.found && x.found.newer); await must('updateInstall'); let u = await updated('the update', x => x.step === 'install' && (x.installed || x.error)); check('Update: installed as a package', u.version === '2099.01.01.0000' && !u.error, u);
     const has = () => inside({ deb: "dpkg-query -W -f '${Version}' cmdvpn", rpm: "rpm -q --qf '%{VERSION}' cmdvpn", arch: 'pacman -Q cmdvpn', apk: 'apk list -I cmdvpn' }[kind]); check('Update: the system knows', /2099\.01\.01\.0000/.test(await has()), await has()); await on(1); await working('Updated', 1);
     offer(['broken', '2099.01.02.0000'], ['good', '2099.01.01.0000']); await must('updateInstall'); u = await updated('the broken update', x => x.step === 'install' && x.error); check('Update: a version that won\'t start is undone', u.version === '2099.01.01.0000' && /back in place/.test(u.error), u); check('Update: the system knows that too', /2099\.01\.01\.0000/.test(await has()), await has()); await on(1); await working('Undone', 1); await caught();
     const gone = { deb: 'apt-get remove -y -q cmdvpn', rpm: 'rpm -e cmdvpn', arch: 'pacman -R --noconfirm cmdvpn', apk: 'apk del --no-network cmdvpn' }[kind]; await inside(`${gone} >/dev/null 2>&1`); await cut('Package removed, not restarted yet');
-    const left = (await inside('find /opt/vpngw /opt/vpngw-apprise /etc/cmdvpn.conf /etc/systemd/system/vpngw-*.service /etc/systemd/system/vpngw-*.path /etc/init.d/cmdvpn* /usr/local/sbin/vpngw-* 2>/dev/null || true', undefined, 'sh')).trim(); check('Removed: only the settings are left', !left && /config\.json/.test(await inside('ls /etc/vpngw', undefined, 'sh')), left);
+    const left = (await inside('find /opt/vpngw /opt/vpngw-apprise /etc/cmdvpn.conf /etc/systemd/system/vpngw-*.service /etc/systemd/system/vpngw-*.path /etc/init.d/cmdvpn* /usr/local/sbin/vpngw-* /usr/local/sbin/cmdvpn 2>/dev/null || true', undefined, 'sh')).trim(); check('Removed: only the settings are left', !left && /config\.json/.test(await inside('ls /etc/vpngw', undefined, 'sh')), left);
   },
   // Alerts: directly to a server at home, also while every VPN is down, and to the internet only through a VPN.
   async alerts() {

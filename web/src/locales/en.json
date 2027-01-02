@@ -239,7 +239,7 @@
     "export": "Export",
     "importSettings": "Import settings",
     "replacesEverythingSetUpHere": "Replaces everything set up here with what is in the file. The whole file is checked first, so a bad one changes nothing.",
-    "useAnotherDevice": "{{error}}. Use another device, or vpngw-unlock in the container, to get back in."
+    "useAnotherDevice": "{{error}}. Use another device, or cmdvpn unlock in the container, to get back in."
   },
   "checks": {
     "viewLog": "View log",
@@ -388,7 +388,7 @@
     "traffic": "Traffic",
     "forEverythingThroughTheVpn": "For everything through the VPN, set these on the device and turn IPv6 off there. For one app only, use the proxy with the client's login.",
     "showTheSteps": "Show the steps",
-    "toUndoIt": "{{error}}. To undo it, run vpngw-unlock in the container."
+    "toUndoIt": "{{error}}. To undo it, run cmdvpn unlock in the container."
   },
   "dashboard": {
     "neverRun": "Never run",
@@ -601,7 +601,7 @@
     "beforeYouDo": "Before you do",
     "everyoneWhoSignedInWith": "Everyone who signed in with the password is signed out.",
     "theProviderIsReachedThrough": "The provider is reached through the VPN. While the VPN is down or off, nobody can sign in here.",
-    "ifSingleSignOnStops": "If single sign-on stops working, run vpngw-password-on in the container to get back in.",
+    "ifSingleSignOnStops": "If single sign-on stops working, run cmdvpn password-on in the container to get back in.",
     "passwordSignInIsOn": "Password sign-in is on",
     "passwordSignInIsOff": "Password sign-in is off",
     "allowSigningInWithThe": "Allow signing in with the password",
@@ -1084,7 +1084,7 @@
     "signInToYourVpn": "Sign in to your VPN gateway",
     "signIn": "Sign in",
     "useSingleSignOn": "Use single sign-on",
-    "passwordSignInIsTurned": "Password sign-in is turned off. If single sign-on doesn't work, run vpngw-password-on in the container."
+    "passwordSignInIsTurned": "Password sign-in is turned off. If single sign-on doesn't work, run cmdvpn password-on in the container."
   },
   "proxyLogin": {
     "proxyLogin": "Proxy login"
@@ -1776,11 +1776,11 @@
     "theSpeedTestSiteRefused": "The speed test site refused this VPN ({{code}})",
     "fastComNamedNoServersToTestWithItMayHaveChanged": "fast.com named no servers to test with. It may have changed",
     "theSpeedTestWasInterrupted": "The speed test was interrupted",
-    "theTestClientHasNo": "The test client has no link to the gateway. In the container, run: systemctl restart vpngw-test; journalctl -u vpngw-testlink -n 20",
+    "theTestClientHasNo": "The test client has no link to the gateway. In the container, run: cmdvpn restart test; cmdvpn logs testlink",
     "theTestClientIsNot": "The test client is not isolated from the real network, so its results would mean nothing. Check that nesting is on for this container",
     "theTestClientIsNotRunning": "The test client is not running",
     "theUpdateFailedSoIs": "The update failed, so {{current}} is back in place: {{error}}.",
-    "theUpdateFailedGoingBack": "The update failed: {{error}}. Going back to {{current}} also failed: {{error2}}. Look at: journalctl -u 'vpngw-*' -n 50",
+    "theUpdateFailedGoingBack": "The update failed: {{error}}. Going back to {{current}} also failed: {{error2}}. Look at: cmdvpn logs",
     "theUpdateFailedGoingBackTo": "The update failed: {{error}}. Going back to {{current}} also failed: {{error2}}. The old package is {{kept}}",
     "theUpdaterDidNotStart": "The updater did not start. In the container, run: update",
     "theUpdaterIsNotSet": "The updater is not set up. In the container, run: update",
@@ -1961,7 +1961,7 @@
     "pingThroughFailed": "Ping through \"{{name}}\" failed: {{error}}",
     "pythonIsNotInstalled": "Python is not installed. The System page says how to add it",
     "theTestThroughTheTunnel": "The test through the tunnel stopped unexpectedly",
-    "pingsAreNotAllowedHere": "Pings are not allowed here. In the container, run: systemctl restart vpngw-net",
+    "pingsAreNotAllowedHere": "Pings are not allowed here. In the container, run: cmdvpn restart net",
     "theTunnelCantBeUsed": "The tunnel can't be used for this",
     "theDnsServerDidNot": "The DNS server did not answer",
     "theDnsServerSentAn": "The DNS server sent an answer that can't be read",

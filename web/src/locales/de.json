@@ -239,7 +239,7 @@
     "export": "Exportieren",
     "importSettings": "Einstellungen importieren",
     "replacesEverythingSetUpHere": "Ersetzt alles, was hier eingerichtet ist, durch den Inhalt der Datei. Zuerst wird die ganze Datei geprüft, eine fehlerhafte ändert also nichts.",
-    "useAnotherDevice": "{{error}}. Nutzen Sie ein anderes Gerät oder vpngw-unlock im Container, um wieder hineinzukommen."
+    "useAnotherDevice": "{{error}}. Nutzen Sie ein anderes Gerät oder cmdvpn unlock im Container, um wieder hineinzukommen."
   },
   "checks": {
     "viewLog": "Log ansehen",
@@ -388,7 +388,7 @@
     "traffic": "Datenverkehr",
     "forEverythingThroughTheVpn": "Damit alles durch das VPN geht, stellen Sie das auf dem Gerät ein und schalten dort IPv6 aus. Für nur eine App nutzen Sie den Proxy mit den Anmeldedaten des Clients.",
     "showTheSteps": "Schritte anzeigen",
-    "toUndoIt": "{{error}}. Um es rückgängig zu machen, führen Sie vpngw-unlock im Container aus."
+    "toUndoIt": "{{error}}. Um es rückgängig zu machen, führen Sie cmdvpn unlock im Container aus."
   },
   "dashboard": {
     "neverRun": "Nie ausgeführt",
@@ -601,7 +601,7 @@
     "beforeYouDo": "Bevor Sie das tun",
     "everyoneWhoSignedInWith": "Alle, die sich mit dem Passwort angemeldet haben, werden abgemeldet.",
     "theProviderIsReachedThrough": "Der Anbieter wird über das VPN erreicht. Solange das VPN ausgefallen oder aus ist, kann sich hier niemand anmelden.",
-    "ifSingleSignOnStops": "Wenn Single Sign-on nicht mehr funktioniert, führen Sie vpngw-password-on im Container aus, um wieder hineinzukommen.",
+    "ifSingleSignOnStops": "Wenn Single Sign-on nicht mehr funktioniert, führen Sie cmdvpn password-on im Container aus, um wieder hineinzukommen.",
     "passwordSignInIsOn": "Die Anmeldung mit Passwort ist ein",
     "passwordSignInIsOff": "Die Anmeldung mit Passwort ist aus",
     "allowSigningInWithThe": "Anmeldung mit dem Passwort erlauben",
@@ -1084,7 +1084,7 @@
     "signInToYourVpn": "Melden Sie sich bei Ihrem VPN-Gateway an",
     "signIn": "Anmelden",
     "useSingleSignOn": "Single Sign-on verwenden",
-    "passwordSignInIsTurned": "Die Anmeldung mit Passwort ist ausgeschaltet. Wenn Single Sign-on nicht funktioniert, führen Sie vpngw-password-on im Container aus."
+    "passwordSignInIsTurned": "Die Anmeldung mit Passwort ist ausgeschaltet. Wenn Single Sign-on nicht funktioniert, führen Sie cmdvpn password-on im Container aus."
   },
   "proxyLogin": {
     "proxyLogin": "Proxy-Anmeldedaten"
@@ -1776,11 +1776,11 @@
     "theSpeedTestSiteRefused": "Die Testseite hat dieses VPN abgelehnt ({{code}})",
     "fastComNamedNoServersToTestWithItMayHaveChanged": "fast.com hat keine Server für den Test genannt. Vielleicht hat sich die Website geändert",
     "theSpeedTestWasInterrupted": "Der Geschwindigkeitstest wurde unterbrochen",
-    "theTestClientHasNo": "Der Test-Client hat keine Verbindung zum Gateway. Führen Sie im Container aus: systemctl restart vpngw-test; journalctl -u vpngw-testlink -n 20",
+    "theTestClientHasNo": "Der Test-Client hat keine Verbindung zum Gateway. Führen Sie im Container aus: cmdvpn restart test; cmdvpn logs testlink",
     "theTestClientIsNot": "Der Test-Client ist nicht vom echten Netzwerk getrennt, also hätten seine Ergebnisse keine Aussage. Prüfen Sie, dass Nesting für diesen Container eingeschaltet ist",
     "theTestClientIsNotRunning": "Der Test-Client läuft nicht",
     "theUpdateFailedSoIs": "Das Update ist fehlgeschlagen, deshalb läuft wieder {{current}}: {{error}}.",
-    "theUpdateFailedGoingBack": "Das Update ist fehlgeschlagen: {{error}}. Auch die Rückkehr zu {{current}} ist fehlgeschlagen: {{error2}}. Sehen Sie nach mit: journalctl -u 'vpngw-*' -n 50",
+    "theUpdateFailedGoingBack": "Das Update ist fehlgeschlagen: {{error}}. Auch die Rückkehr zu {{current}} ist fehlgeschlagen: {{error2}}. Sehen Sie nach mit: cmdvpn logs",
     "theUpdateFailedGoingBackTo": "Das Update ist fehlgeschlagen: {{error}}. Auch die Rückkehr zu {{current}} ist fehlgeschlagen: {{error2}}. Das alte Paket ist {{kept}}",
     "theUpdaterDidNotStart": "Das Update-Programm ist nicht gestartet. Führen Sie im Container aus: update",
     "theUpdaterIsNotSet": "Das Update-Programm ist nicht eingerichtet. Führen Sie im Container aus: update",
@@ -1961,7 +1961,7 @@
     "pingThroughFailed": "Ping durch „{{name}}“ fehlgeschlagen: {{error}}",
     "pythonIsNotInstalled": "Python ist nicht installiert. Die Seite System sagt, wie Sie es hinzufügen",
     "theTestThroughTheTunnel": "Der Test durch den Tunnel wurde unerwartet beendet",
-    "pingsAreNotAllowedHere": "Pings sind hier nicht erlaubt. Führen Sie im Container aus: systemctl restart vpngw-net",
+    "pingsAreNotAllowedHere": "Pings sind hier nicht erlaubt. Führen Sie im Container aus: cmdvpn restart net",
     "theTunnelCantBeUsed": "Der Tunnel kann dafür nicht benutzt werden",
     "theDnsServerDidNot": "Der DNS-Server hat nicht geantwortet",
     "theDnsServerSentAn": "Der DNS-Server hat eine unlesbare Antwort geschickt",
