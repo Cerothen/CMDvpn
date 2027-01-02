@@ -5,7 +5,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
-## v2027.01.02.0051
+## v2027.01.02.0111
 
 VPN groups, isolated clients, WireGuard for devices, the HTTP proxy and encrypted DNS are new. They pass the automatic tests, with made-up networks and VPNs, but haven't been tried in a real home yet.
 
