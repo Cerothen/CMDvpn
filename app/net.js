@@ -78,13 +78,13 @@ const stats = createStats(path.join(DIR, 'stats'), { write: put, keep: () => ({ 
 let histAt = Date.now(), dirty = false, savedAt = 0;
 // The gateway's own log from around a failed leak test or look of the leak watch, and its network as it was right after. Kept in a file each, for the newest ones.
 const LOGS = path.join(DIR, 'testlogs'), logFile = (kind, t) => path.join(LOGS, `${kind}-${t}.txt`), KEEP_LOGS = 30;
-async function keepLog(kind, t, since) {
+async function keepLog(kind, t, since, detail = '') { // detail: what was seen during the test
   try {
     const utc = x => new Date(x).toISOString().replace('T', ' ').slice(0, 19), said = lines.filter(l => l[0] >= since - 60000).slice(-400).map(([at, m]) => `${utc(at)} ${m}`);
     const seen = await Promise.all([['ip', ['-4', 'rule', 'show']], ['ip', ['-4', 'route', 'show', 'table', 'all']], ['ip', ['-br', '-4', 'addr', 'show']], ['nft', ['-t', 'list', 'table', 'inet', 'vpngw']]].map(async ([c, a]) => `$ ${c} ${a.join(' ')}\n${(await quiet(c, a) || 'no answer').split('\n').filter(l => !/ table local /.test(l)).join('\n').trim()}`));
-    fs.mkdirSync(LOGS, { recursive: true, mode: 0o700 }); put(logFile(kind, t), [`CMDvpn ${require('./version')}, times in UTC`, said.join('\n'), ...seen].join('\n\n').slice(0, 200000) + '\n');
+    fs.mkdirSync(LOGS, { recursive: true, mode: 0o700 }); put(logFile(kind, t), [`CMDvpn ${require('./version')}, times in UTC`, said.join('\n'), ...(detail ? [detail] : []), ...seen].join('\n\n').slice(0, 200000) + '\n');
     const x = hist[kind].find(y => y.t === t); if (x) x.log = true; const old = fs.readdirSync(LOGS).sort((a, b) => Number(/\d+/.exec(b)) - Number(/\d+/.exec(a))).slice(KEEP_LOGS); for (const f of old) fs.rmSync(path.join(LOGS, f), { force: true });
-    for (const k of ['leaks', 'watch']) for (const y of hist[k]) if (y.log && old.includes(`${k}-${y.t}.txt`)) delete y.log; histAt = Date.now(); put(HIST, JSON.stringify(hist));
+    for (const k of ['leaks', 'watch', 'speeds']) for (const y of hist[k]) if (y.log && old.includes(`${k}-${y.t}.txt`)) delete y.log; histAt = Date.now(); put(HIST, JSON.stringify(hist));
   } catch (e) { log(`The log of a failed test could not be saved: ${e.message}`); }
 }
 function record(kind, o) { hist[kind].unshift({ t: Date.now(), ...o }); hist[kind].length = Math.min(hist[kind].length, kind === 'leaks' ? 300 : kind === 'speeds' ? Math.max(2000, cfg.profiles.length * 30) : 2000); histAt = Date.now(); put(HIST, JSON.stringify(hist)); }
@@ -641,7 +641,7 @@ async function measure(p, sources) { // returns what the first provider that wor
   const on = st.current, ok = undisturbed(on); ok();
   const res = viaVpn(), lookup = async h => { const ip = net.isIPv4(h) ? h : (await res.resolve4(h).catch(() => [])).find(L.isPublic); ok(); if (!ip) throw new Error('Could not look up the speed test site'); return ip; };
   const run1 = async (dev, t) => {
-    const failed = []; for (const source of sources) try { const test = () => sys.speed(dev, source, lookup); return { ...await (source.kind === 'ookla' ? onlyThrough(dev, await nameServer(dev, t), test) : test()), source, failed }; } catch (e) { if (e instanceof Stopped) throw e; ok(); failed.push({ source, error: e.message }); }
+    const failed = []; for (const source of sources) try { const test = () => sys.speed(dev, source, lookup); return { ...await (source.kind === 'ookla' ? onlyThrough(dev, await nameServer(dev, t), test) : test()), source, failed }; } catch (e) { if (e instanceof Stopped) throw e; ok(); failed.push({ source, error: e.message, detail: e.detail }); }
     throw Object.assign(new Error(failed.at(-1).error), { failed });
   };
   if (p.id === on) { // clients share this tunnel, so count what they moved too: a busy VPN is not a slow one
@@ -670,7 +670,10 @@ async function onlyThrough(dev, dns, fn) {
       if (!sys.iface(dev)) throw new Stopped('Interrupted'); ookla = me; for (const _ of [1, 2]) await quiet('ip', rule); await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', '5164']);
       await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5164']); await run('ip', ['rule', 'add', 'pref', '5093', 'fwmark', L.SPEED_MARK, 'lookup', '5164']); await applyFirewall();
     });
-    return await fn().catch(e => { throw /HostNotFound/.test(e.message) ? new Error(`${e.message}. DNS server ${dns.ip} did answer the gateway (IPv6: ${dns.status})`) : e; });
+    return await fn().catch(async e => { // while its way is still open, it is looked at from where the tool stands
+      if (e instanceof Stopped || e.missing) throw e; const seen = await Promise.all([sys.ookla({ cmd: 'why' }).then(r => r.text || r.error, x => x.message), ...[['ip', ['-4', 'rule', 'show']], ['ip', ['-4', 'route', 'show', 'table', '5164']], ['ip', ['-4', 'route', 'get', dns.ip, 'uid', String(uid)]], ['ip', ['-4', 'route', 'get', dns.ip, 'mark', L.SPEED_MARK]], ['nft', ['-t', 'list', 'table', 'inet', 'vpngw']]].map(async ([c, a]) => `$ ${c} ${a.join(' ')}\n${(await quiet(c, a) || 'no answer').trim()}`)]);
+      throw Object.assign(new Error(e.message), { detail: [`Ookla Speedtest through ${dev}, DNS server ${dns.ip} (IPv6: ${dns.status})`, ...seen].join('\n\n') });
+    });
   } finally { await lock(async () => { if (ookla !== me) return; ookla = null; await applyFirewall(); for (const _ of [1, 2]) await quiet('ip', rule); await quiet('ip', ['route', 'flush', 'table', '5164']); }); }
 }
 const sameServer = (endpoints, tunnel) => endpoints.some(e => tunnel.endpoints.some(x => x.ip === e.ip));
@@ -811,13 +814,13 @@ async function spareCheck() {
   }
 }
 async function speedRound(list, auto, only) { // returns what was measured by VPN id, or null if the VPN in use changed meanwhile. only: with this provider
-  const out = new Map(), note = (p, source, o) => record('speeds', { id: p.id, name: p.name, ...o, auto, source: source.id, via: source.name });
+  const began = Date.now(), out = new Map(), note = (p, source, { detail, ...o }) => { record('speeds', { id: p.id, name: p.name, ...o, auto, source: source.id, via: source.name }); if (detail) void keepLog('speeds', hist.speeds[0].t, began, detail); };
   try {
     for (const p of list) {
       speeding = p.name;
-      try { const r = await measure(p, only ? [only] : sourcesOf(p)), mbps = Math.round(r.bps / 1e5) / 10; for (const x of r.failed) note(p, x.source, { error: x.error }); note(p, r.source, { mbps, ms: r.ms }); out.set(p.id, { source: r.source.id, mbps }); results[p.id] = { ok: true, t: Date.now() }; } catch (e) {
+      try { const r = await measure(p, only ? [only] : sourcesOf(p)), mbps = Math.round(r.bps / 1e5) / 10; for (const x of r.failed) note(p, x.source, { error: x.error, detail: x.detail }); note(p, r.source, { mbps, ms: r.ms }); out.set(p.id, { source: r.source.id, mbps }); results[p.id] = { ok: true, t: Date.now() }; } catch (e) {
         if (e instanceof Stopped || !cfg.enabled) return null;
-        if (e.failed) for (const x of e.failed) note(p, x.source, { error: x.error }); else note(p, only || sourcesOf(p)[0], { error: e.message, link: true });
+        if (e.failed) for (const x of e.failed) note(p, x.source, { error: x.error, detail: x.detail }); else note(p, only || sourcesOf(p)[0], { error: e.message, link: true });
       }
     }
     return out;
@@ -1459,7 +1462,7 @@ const api = {
     if (b.kind === 'watch' && watch.at === x.t) watch.dismissed = !!x.dismissed; return {};
   },
   async testLog(b) { // not part of the history, which the page reads again and again
-    try { if (!['leaks', 'watch'].includes(b.kind) || !Number.isInteger(b.t)) throw new Error(); return { text: fs.readFileSync(logFile(b.kind, b.t), 'utf8') }; } catch { throw new Error('This log is no longer there'); }
+    try { if (!['leaks', 'watch', 'speeds'].includes(b.kind) || !Number.isInteger(b.t)) throw new Error(); return { text: fs.readFileSync(logFile(b.kind, b.t), 'utf8') }; } catch { throw new Error('This log is no longer there'); }
   },
   async history() { return { leaks: hist.leaks.slice(0, 100), speeds: hist.speeds.slice(0, 200), watch: hist.watch.slice(0, 100) }; },
   async stats(b) { return { ...await stats.overview(span(b.days)), quietHour: stats.quietClock() }; },

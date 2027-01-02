@@ -75,7 +75,7 @@ async function download(dev, site, lookup) { // for up to 10 seconds
   throw new Error('The speed test site keeps sending the test on to another address');
 }
 async function ookla(dev) { // the controller has closed every other way for it, see onlyThrough() in net.js
-  const before = exports.bytes(dev).rx, r = await exports.ookla({ cmd: 'test' }); if (r.error) throw new Error(r.error);
+  const before = exports.bytes(dev).rx, r = await exports.ookla({ cmd: 'test' }); if (r.error) throw Object.assign(new Error(r.error), { missing: r.missing });
   through(dev, r.bytes, before); return { bps: r.bps, all: r.bps, ms: Math.round(r.ms) };
 }
 async function iperf3(dev, site, lookup) {

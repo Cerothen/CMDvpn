@@ -117,7 +117,7 @@ export function Leaks() {
 /** Why no speed test can start now, or nothing. */
 export const noSpeedTest = (s: Status) => (s.speed.running ? t('checks.aSpeedTestIsRunning') : s.ping.running ? t('reach.aPingOrLookupIsRunning') : s.state !== 'connected' ? t('checks.connectAVpnFirst') : s.tests.running ? t('checks.waitForTheLeakTest') : '');
 export function Speeds() {
-  const s = useStatus(), sp = s.speed, { data, isLoading } = useHistory();
+  const s = useStatus(), sp = s.speed, { data, isLoading } = useHistory(), editor = useEditor();
   const why = noSpeedTest(s), main = s.settings.speed.source, [vpn, setVpn] = useState(''), [source, setSource] = useState('');
   const from = sp.sources.find((x) => x.id === source), one = s.profiles.find((p) => p.id === vpn);
   return (
@@ -134,6 +134,7 @@ export function Speeds() {
         <Text size="sm" c="dimmed" mt="xs" role="status">{sp.running ? t('checks.testing', { running: sp.running }) : why ? `${why}.` : sp.next ? t('checks.theNextTestRunsBy', { next: time(sp.next) }) : t('checks.automaticSpeedTestsAreOff')}</Text>
       </Card>
       <DataTable rows={data?.speeds ?? []} loading={isLoading} id={(r: Speed) => `${r.t}-${r.id}`} pageSize={25} sort={{ columnAccessor: 't', direction: 'desc' }} empty={t('checks.noSpeedTestsYet')}
+        actions={[{ label: t('checks.viewLog'), hidden: (r) => !r.log, onClick: (r) => editor.open('testLog', `speeds ${r.t}`) }]}
         columns={[
           { key: 'name', title: 'VPN', card: 'title', filter: 'select', value: (r) => r.name },
           { key: 'mbps', title: t('common.speed'), card: 'badge', value: (r) => r.mbps ?? -1, render: (r) => (r.error ? <Badge variant="light" color="red" tt="none">{t('common.failed')}</Badge> : t('common.mbps', { mbps: r.mbps })) },

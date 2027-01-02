@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { say } from './gateway';
 
 export type State = 'stopped' | 'connecting' | 'connected' | 'down';
-export interface Speed { id: string; name: string; t: number; mbps?: number; ms?: number; error?: string; auto?: boolean; usual?: number; /** The provider it was measured with. Older tests have none. */ source?: string; via?: string }
+export interface Speed { id: string; name: string; t: number; mbps?: number; ms?: number; error?: string; /** Whether the gateway's log was kept with it. */ log?: boolean; auto?: boolean; usual?: number; /** The provider it was measured with. Older tests have none. */ source?: string; via?: string }
 /** What answered: the VPN server itself, or the nearest big DNS server behind it. */
 type PingTo = 'server' | 'internet' | '';
 /** Five pings through a VPN. ms is null if none was answered, jitter how much they differ and loss a percentage. */

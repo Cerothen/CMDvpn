@@ -8,6 +8,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 ### New
 - **Mark as false alarm**, for results of the leak tests and the leak watch that you judged to be harmless. They stay in the history but no longer count as a leak. Under **Checks > Leak tests**.
 - **View log** on a failed leak test or leak watch result: the gateway's log from around it, and its routes and firewall, to read or copy. The newest 30 are kept on the gateway.
+- **View log** also on a failed Ookla Speedtest, with what the tool said and how lookups went from its place.
 - **Ping an address**: choose a VPN and the name or IP address to ping through it. Under **Checks > Ping and DNS**.
 
 ### Fixed

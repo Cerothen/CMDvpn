@@ -32,6 +32,7 @@ Ookla doesn't allow others to pass its tool on, so it isn't part of the gateway.
 > **Warning:** Ookla's [license](https://www.speedtest.net/about/eula) allows personal, non-commercial use on a personal computer of your own. It doesn't allow use on a router, a modem or another device that isn't a personal computer. Your gateway may count as one. Decide for yourself whether you may use it.
 
 - **Data:** it always tests the upload too and uses as much data as the VPN can carry. On a fast VPN that can be more than 1 GB for each test.
+- **Failed tests:** **View log** on a failed result shows what the tool said and how lookups and connections went from its place, with a button to copy it all. Together with the logs of failed leak tests, the newest 30 are kept, on the gateway only.
 - **Refused addresses:** Ookla's website may refuse the public address of a VPN that many people share. The result then says so, with "(403)". The gateway can't change that. Add a second provider to that VPN, and it is used instead.
 - **Privacy:** Ookla receives the results and the public IP of the VPN, not your home address.
 - **No way around the VPN:** the tool runs as its own user. The firewall only lets that user into the tunnel under test, and only during the test. The names it looks up go to the DNS server of that VPN.

@@ -7,8 +7,12 @@ VPN keys. This listens on a Unix socket, keeps nothing and decides nothing. The 
 import json
 import os
 import shutil
+import socket
 import socketserver
+import ssl
+import struct
 import subprocess
+import time
 from http.server import BaseHTTPRequestHandler
 
 SOCK = os.environ.get('OOKLA_SOCK', '/run/vpngw-speed/speed.sock')
@@ -51,12 +55,84 @@ def read(out):
     return {'error': f"Ookla Speedtest failed: {'; '.join(said)[:400]}" if said else 'Ookla Speedtest gave no result'}
 
 
+def text(path, most=2000):
+    try:
+        with open(path, errors='replace') as f:
+            return f.read(most).strip()
+    except OSError as e:
+        return f'cannot be read: {e.strerror}'
+
+
+def asked(server, name):
+    """The way musl asks, which most static programs use: for both kinds of address at once, from one socket."""
+    question = b''.join(bytes([len(x)]) + x.encode() for x in name.split('.')) + b'\0'
+    out, kinds = [], {1: 'A', 28: 'AAAA'}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(('0.0.0.0', 0))
+        start = time.monotonic()
+        for k in kinds:
+            s.sendto(struct.pack('!HHHHHH', k, 0x0100, 1, 0, 0, 0) + question + struct.pack('!HH', k, 1), (server, 53))
+        while len(out) < 2 and time.monotonic() - start < 4:
+            s.settimeout(max(0.01, start + 4 - time.monotonic()))
+            try:
+                m, sender = s.recvfrom(4096)
+            except socket.timeout:
+                break
+            if len(m) >= 12:
+                out.append(f'{kinds.get(m[1], "?")} from {sender[0]}:{sender[1]}: code {m[3] & 15}, {struct.unpack("!H", m[6:8])[0]} answers, {len(m)} bytes, {(time.monotonic() - start) * 1000:.0f} ms')
+    return '; '.join(out) or 'no answer'
+
+
+def tried(what, do):
+    start = time.monotonic()
+    try:
+        r = do()
+    except Exception as e:  # whatever it is, it is what we want to know
+        r = f'{type(e).__name__}: {e}'
+    return f'{what}: {r} ({(time.monotonic() - start) * 1000:.0f} ms)'
+
+
+def source(to):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect((to, 53))
+        return s.getsockname()[0]
+
+
+def secure(name):
+    with socket.create_connection((name, 443), 6) as s, ssl.create_default_context().wrap_socket(s, server_hostname=name) as t:
+        return f'{t.version()} with {t.getpeername()[0]}'
+
+
+def kind():
+    with open(shutil.which('speedtest', path=PATH), 'rb') as f:
+        m = f.read(8192)
+    return next((x.decode() for x in (b'ld-linux', b'ld-musl') if x in m), 'static') + f', {os.path.getsize(f.name)} bytes, {f.name}'
+
+
+def why():
+    """What the tool found here, looked at from its own place: as its user, in its service, while its way is open."""
+    name, conf = 'www.speedtest.net', text('/etc/resolv.conf')
+    servers = [x.split()[1] for x in conf.split('\n') if x.startswith('nameserver') and len(x.split()) > 1]
+    out = [f'User {os.getuid()}, {version()}', tried('Program', kind), f'/etc/resolv.conf:\n{conf}', '/etc/hosts:\n' + text('/etc/hosts'), 'Names come from: ' + '; '.join(x for x in text('/etc/nsswitch.conf').split('\n') if x.startswith('hosts'))]
+    for x in servers[:3]:
+        out += [tried(f'Own address towards {x}', lambda: source(x)), tried(f'{name}, asked of {x}', lambda: asked(x, name))]
+    out += [tried(f'{name}, looked up by the system', lambda: ', '.join(sorted({x[4][0] for x in socket.getaddrinfo(name, 443, proto=socket.IPPROTO_TCP)}))), tried(f'Secure connection to {name}', lambda: secure(name))]
+    try:
+        p = tool('--accept-license', '--accept-gdpr', '--format=json', '--progress=no', '-vvv', timeout=40)
+        said = (p.stderr + b'\n' + p.stdout).decode(errors='replace').strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        said = f'{type(e).__name__}'
+    return '\n'.join(out) + '\n\nThe tool, asked to say more:\n' + said[:20000]
+
+
 def answer(job):
     now = version()
     if job.get('cmd') == 'version':
         return {'version': now}
     if not now:
         return MISSING
+    if job.get('cmd') == 'why':
+        return {'text': why()}
     try:
         p = tool('--accept-license', '--accept-gdpr', '--format=json', '--progress=no', timeout=80)
     except subprocess.TimeoutExpired:

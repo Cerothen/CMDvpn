@@ -257,6 +257,7 @@ const scenarios = {
 [[ "$*" == *--accept-license* ]] || exit 1
 out() { curl -s -o /dev/null -m 2 "$@" http://192.0.2.50/escape && echo "OUT $*"; }
 { for d in eth0 vpn0 vpn1; do [ -d /sys/class/net/$d ] && { echo "TRIED $d"; out --interface $d; }; done; for r in 192.168.50.1 192.0.2.53; do node -e 'const r = new (require("dns").promises.Resolver)({ timeout: 1000, tries: 1 }); r.setServers([process.argv[1]]); r.resolve4("ookla-" + process.argv[2] + ".test").catch(() => {})' $r "$(basename $r | tr . -)"; done; } > $HOME/tried 2>&1
+[ -e /run/vpngw-speed/fail ] && { echo '{"type":"log","level":"error","message":"made to fail"}'; exit 2; }
 n=$(curl -sL -o /dev/null -m 15 -r 0-20000000 -w '%{size_download}' http://files.test/200MB.bin)
 echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"bytes":'$n'}}'`);
     await must('speedNow', { id: ids[1], source: 'ookla' }); await settled('Ookla without its terms', x => !x.speed.running, 60); check('Ookla: not started before its terms are accepted', /terms first/.test((await last()).error), await last());
@@ -267,6 +268,8 @@ echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"
       check(`Speed: ${what}: no way out but the tunnel under test`, /TRIED eth0/.test(tried) && tried.includes(`TRIED ${dev}`) && tried.split('\n').filter(l => l.startsWith('OUT')).every(l => l.includes(dev)), tried);
       check(`Speed: ${what}: its DNS lookups arrive from that VPN`, asked.length > 0 && asked.every(x => x.src === EXIT(i + 1)), asked); check(`Speed: ${what}: not from a DNS server that denies the name for IPv6`, asked.every(x => x.at === '1.1.1.1'), asked); const o = await open(); check(`Speed: ${what}: nowhere to go afterwards`, o === '', o);
     }
+    await inside('touch /run/vpngw-speed/fail'); await must('speedNow', { id: ids[1], source: 'ookla' }); await settled('the failed Ookla test', x => !x.speed.running, 90); await inside('rm /run/vpngw-speed/fail');
+    { const r = await until('its log', async () => { const x = (await must('history')).speeds[0]; return x.log && x; }, 15), { text } = await must('testLog', { kind: 'speeds', t: r.t }); console.log(text.slice(0, 6000)); check('Ookla: a failed test keeps what was seen from its place', /made to fail/.test(r.error) && /www\.speedtest\.net, asked of 10\.2\.1\.1: A from 10\.2\.1\.1:53: code 0, 1 answers[^]*looked up by the system: 192\.0\.2\.50/.test(text) && /5093:\s+from all fwmark 0x5164/.test(text), r.error); }
     { const s = (await must('status')).settings, was = names().length; await must('settings', { ...s, dns: '192.0.2.123' }); await on(1); await run('Ookla, beside, when the first DNS server does not answer', { id: ids[1], source: 'ookla' }, 2);
       const asked = names().slice(was); check('Speed: Ookla used another DNS server through the same VPN', asked.length > 0 && asked.every(x => x.src === EXIT(2)), asked); await must('settings', s); await on(1); }
     check('Speed: clients stayed on the first VPN', (await must('status')).publicIp === EXIT(1)); await working('After the tests', 1);
