@@ -5,7 +5,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
-## v2027.01.01.2352
+## v2027.01.02.0051
 
 VPN groups, isolated clients, WireGuard for devices, the HTTP proxy and encrypted DNS are new. They pass the automatic tests, with made-up networks and VPNs, but haven't been tried in a real home yet.
 
@@ -33,6 +33,8 @@ VPN groups, isolated clients, WireGuard for devices, the HTTP proxy and encrypte
 
 ### Fixed
 - On a slow machine, an update could be reported as failed because the firewall took longer than 5 seconds to load. The updater now waits up to a minute for it.
+- When a client's access ended by itself, its proxy login could go on working until the next change, if the firewall was updated in the same second. It only ever used the VPN. Now both end together.
+- A VPN that was added while a speed test ran was not tested itself until the next scheduled test.
 
 ## v2026.12.31.1646
 
