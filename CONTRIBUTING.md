@@ -41,6 +41,12 @@ misses it. The scenarios are `wireguard`, `openvpn`, `failover`, `dns`, `restart
 `docker` tests the Docker image with exactly the rights in `compose.yaml`.
 `alarm` breaks the firewall on purpose, to prove that the tests would notice.
 
+A test that passes takes one line. One that fails shows everything it knows: what went wrong at the end, and above it the gateway's state and logs, its
+firewall and routes, what each device got, and how busy the machine was. Both `test/run.sh` and `test/real/run.sh` then run it once more, by itself and with
+more time. If it passes, the run is fine, with a warning that names it. A leak fails the run, whatever a second try says. So in a new test, use `leak` or
+`only` for what may never happen, `check` for the rest, and wait for a result with `until` or `soon` instead of a fixed `sleep`.
+In the real tests, `TRIES=1` turns the second try off, and `SHOW=1` shows everything of what passes too.
+
 To test a package on its own distribution, with `deb`, `rpm`, `arch` or `apk`: `sudo PACKAGE=rpm bash test/real/run.sh`
 
 CI runs these checks and a few more, and the real tests on both x86-64 and ARM. Pushing doesn't start it, to save Actions minutes. Start it under

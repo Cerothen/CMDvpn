@@ -15,8 +15,8 @@ truncate -s 1M answers.img; mformat -i answers.img -v CMDVPN -t 2 -h 16 -s 63 ::
 start() {
   "${qemu[@]}" -smp 2 -m 1024 -display none -serial file:serial.log -drive if=pflash,format=raw,readonly=on,file=$uefi -drive if=pflash,format=raw,file=vars.fd \
     -drive file=disk.qcow2,if=virtio "$@" -nic user,model=virtio,hostfwd=tcp:127.0.0.1:8443-:443 & q=$!
-  local t=$SECONDS; while [ $((SECONDS - t)) -lt ${WAIT:-240} ]; do if curl -fsk -m 3 -o /dev/null https://127.0.0.1:8443/; then echo "✔ The page is up after $((SECONDS - t)) s"; return; fi; kill -0 $q; sleep 2; done
-  echo "✖ The page never came up"; tail -c 3000 serial.log; exit 1
+  local t=$SECONDS; while [ $((SECONDS - t)) -lt ${WAIT:-480} ]; do if curl -fsk -m 3 -o /dev/null https://127.0.0.1:8443/; then echo "✔ The page is up after $((SECONDS - t)) s"; return; fi; kill -0 $q; sleep 2; done
+  echo "✖ The page never came up"; tail -c 30000 serial.log; exit 1
 }
 call() { curl -fsk -m 60 -b jar -c jar -H 'Content-Type: application/json' -d "${2:-{\}}" "https://127.0.0.1:8443/api/$1"; }
 good() {

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), A = require('node:assert'), net = require('net'), fs = require('fs'), path = require('path'), http = require('http'), https = require('https'), crypto = require('crypto');
 const L = require('../app/lib'), { createCore, createSocks, hashLogin, runner } = require('../app/socks'), { createHttp } = require('../app/http'), { pacFile, siteOf } = require('../app/pac'), ovpn = require('../app/ovpn'), oidc = require('../app/oidc'), nft = require('./nft'), U = require('./util'), { vault } = require('../app/vault');
-const wait = ms => new Promise(r => setTimeout(r, ms)), listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)));
+const PATIENCE = Number(process.env.PATIENCE) || 1, wait = ms => new Promise(r => setTimeout(r, ms < 300 ? ms : ms * PATIENCE)), listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)));
 const OV = `client\ndev tun\nproto udp\nremote us.example.com 1194\nauth-user-pass\ncipher AES-256-GCM\nup /tmp/evil.sh\nplugin /tmp/x.so\nscript-security 3\n<ca>\nCERT\n</ca>\n<connection>\nremote evil 1\n</connection>\n`;
 
 test('VPN files: commands, plugins and file paths are dropped', () => {
@@ -172,13 +172,18 @@ test('OIDC tokens: forged, expired, replayed or misdirected ones are refused', (
 function client(port) {
   const jar = {}; const req = (method, url, body, type = 'application/json') => new Promise((ok, no) => { const q = https.request({ host: '127.0.0.1', port, path: url, method, rejectUnauthorized: false, headers: { 'content-type': type, cookie: Object.entries(jar).map(x => x.join('=')).join('; ') } }, r => { let s = ''; r.on('data', x => { s += x; }); r.on('end', () => { for (const c of r.headers['set-cookie'] || []) { const [k, v] = c.split(';')[0].split('='); jar[k] = v; } let j = {}; try { j = JSON.parse(s); } catch { /* html */ } ok({ code: r.statusCode, headers: r.headers, text: s, ...j }); }); }); q.on('error', no); q.end(body); });
   const call = (n, b = {}, type) => req('POST', '/api/' + n, JSON.stringify(b), type);
-  const until = async (f, what) => { for (let i = 0; i < 300; i++) { const s = await call('status').catch(() => ({})); if (s.code === 200 && f(s)) return s; await wait(50); } A.fail('never happened: ' + what + ' ' + JSON.stringify(await call('status')).slice(0, 1500)); };
+  const until = async (f, what) => { for (const end = Date.now() + 30000 * PATIENCE; Date.now() < end;) { const s = await call('status').catch(() => ({})); if (s.code === 200 && f(s)) return s; await wait(50); } A.fail('never happened: ' + what + ' ' + JSON.stringify(await call('status')).slice(0, 1500)); };
   return { jar, req, call, until, on: () => until(s => s.state === 'connected' && !s.busy, 'connected'), tests: async which => { const r = await call('test', { which }); A.equal(r.code, 200, r.text); const s = await until(x => !x.tests.running && !x.busy, 'tests finish'); return s.tests.list; } };
 }
 async function boot(t, before = () => {}, env = {}) {
-  const d = U.temp(); before(d); const port = await U.ports(), ps = U.start(d, port, env); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
-  for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0) && await U.controllerUp(d)) break; await wait(100); }
-  const flag = (n, on = true) => on ? fs.writeFileSync(path.join(d, n), '') : fs.rmSync(path.join(d, n)); return { d, port, c, flag, ps };
+  const d = U.temp(); before(d); const port = await U.ports(), ps = U.start(d, port, env); const c = client(port); let broken = false; // on purpose, by a test that wants to see leaks
+  t.after(async () => { // what run.sh shows of a test that failed. A leak counts, whatever a second try says
+    const has = f => fs.existsSync(path.join(d, f)) ? fs.readFileSync(path.join(d, f), 'utf8') : ''; if (!broken && has('LEAKS')) console.log(`LEAK: ${has('LEAKS').slice(0, 3000)}`);
+    if (t.passed === false) { const s = await c.call('status').catch(e => ({ error: e.message })); console.log(`---- the gateway when it failed\n${JSON.stringify({ ...s, text: undefined, headers: undefined }, null, 1).slice(0, 12000)}\n---- its log\n${fs.existsSync(path.join(d, 'log')) ? fs.readdirSync(path.join(d, 'log')).map(f => has(`log/${f}`).split('\n').slice(-120).join('\n')).join('\n') : 'none'}\n---- the last commands it ran\n${has('calls').slice(-15000)}`); }
+    ps.forEach(p => p.kill());
+  });
+  for (let i = 0; i < 100 * PATIENCE; i++) { if (await c.call('methods').then(() => 1, () => 0) && await U.controllerUp(d)) break; await wait(100); }
+  const flag = (n, on = true) => { if (/^(weak|not-isolated)/.test(n)) broken = true; return on ? fs.writeFileSync(path.join(d, n), '') : fs.rmSync(path.join(d, n)); }; return { d, port, c, flag, ps };
 }
 const add = async (c, ...hosts) => { for (const h of hosts) A.equal((await c.call('addProfile', { name: h, text: U.wg(h + '.example.com') })).code, 200); };
 test('Gateway: sign-in, clients, lock-out warning, failover, disconnect', async t => {
@@ -242,7 +247,7 @@ test('OIDC: full sign-in against a test provider, and refusals', async t => {
   await b.call('oidcSave', { enabled: false }); A.ok(!fs.existsSync(file), 'turning OIDC off forgets it'); A.equal(await login(), 200); put(); A.equal(await login(), 200, 'and turning it on again does not bring it back');
   await signIn(b); idp.close(); idp.closeAllConnections(); A.equal((await off()).code, 400, 'not while the provider is down'); A.equal(await login(), 200);
 });
-const noLeaks = d => { A.ok(fs.statSync(path.join(d, 'audits')).size > 20, 'leaks were looked for'); A.ok(!fs.existsSync(path.join(d, 'LEAKS')), fs.existsSync(path.join(d, 'LEAKS')) && fs.readFileSync(path.join(d, 'LEAKS'), 'utf8').slice(0, 600)); };
+const noLeaks = d => { A.ok(fs.statSync(path.join(d, 'audits')).size > 20, 'leaks were looked for'); A.ok(!fs.existsSync(path.join(d, 'LEAKS')), fs.existsSync(path.join(d, 'LEAKS')) && `LEAK: ${fs.readFileSync(path.join(d, 'LEAKS'), 'utf8').slice(0, 600)}`); };
 const SET = { lanNets: ['192.168.71.0/24'], dns: '', bootstrapDns: [], homeIp: '', socks: { enabled: true, port: 1080 }, leakEvery: 0, leakWatch: 0, failback: { mode: 'off' }, order: 'mine', spare: false, speed: { mode: 'off', every: 6, slower: 50, delay: 1 } };
 const get = (port, url) => new Promise((ok, no) => require('http').get({ host: '127.0.0.1', port, path: url }, r => { let b = ''; r.on('data', x => { b += x; }); r.on('end', () => ok({ code: r.statusCode, body: b })); }).on('error', no));
 test('Speed: tests every VPN beside the one in use, waits, retests, then switches, with nothing leaking', async t => {

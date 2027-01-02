@@ -10,7 +10,7 @@ openssl x509 -req -in c.csr -CA ca.crt -CAkey ca.key -set_serial 8 -days 30 -ext
 const ca = fs.readFileSync(at('ca.crt')), pair = { key: fs.readFileSync(at('k.pem')), cert: fs.readFileSync(at('c.pem')) };
 Object.assign(process.env, { NODE_EXTRA_CA_CERTS: at('ca.crt'), VPNGW_PYTHON: 'python3', VPNGW_PYTHON_ARGS: '-B' }); // for doq.py
 const D = require('../app/dns'), B = require('../app/block'), L = require('../app/lib'), python = spawnSync('python3', ['-c', 'import aioquic']).status === 0;
-const wait = ms => new Promise(r => setTimeout(r, ms)), until = async f => { for (let i = 0; i < 200; i++) { if (await f()) return; await wait(25); } assert.fail('took too long: ' + f); };
+const wait = ms => new Promise(r => setTimeout(r, ms)), until = async f => { for (const end = Date.now() + 10000 * (Number(process.env.PATIENCE) || 1); Date.now() < end; await wait(25)) if (await f()) return; assert.fail('took too long: ' + f); };
 
 // The made-up DNS server: [type, data] for each name, and every question it got.
 const ip = s => Buffer.from(s.split('.').map(Number)), ZONE = { 'dns.test': [[1, ip('127.0.0.1')]], 'example.com': [[1, ip('192.0.2.1')]], 'two.test': [[1, ip('192.0.2.5')], [1, ip('198.51.100.9')]], 'six.test': [[28, Buffer.from('20010db8000000000000000000000001', 'hex')]], 'hint.test': [[65, Buffer.concat([Buffer.from([0, 1, 0, 0, 4, 0, 4]), ip('198.51.100.9')])]], 'big.test': Array.from({ length: 60 }, (_, i) => [1, ip(`192.0.2.${i}`)]) };

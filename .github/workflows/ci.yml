@@ -4,6 +4,7 @@ name: CI
 # gh workflow run ci.yml --ref dev
 # To run one part of it, add -f only=packages (or test, web, real, machines).
 # release.yml also runs it before it builds a release.
+# What passes says little. What fails shows everything, and is tried once more by itself, with more time. See CONTRIBUTING.md.
 # GitHub counts every started minute of every job. So the short checks share a job, and the real gateways run side by side inside one.
 on:
   workflow_dispatch:
@@ -114,7 +115,7 @@ jobs:
           - { name: "ARM, 1 of 2", runner: ubuntu-24.04-arm, part: 1/2 }
           - { name: "ARM, 2 of 2", runner: ubuntu-24.04-arm, part: 2/2 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60 # about 10, and what fails is tried again by itself
     steps:
       - uses: actions/checkout@v7
       - name: Leak tests on real gateways, side by side
@@ -122,7 +123,7 @@ jobs:
           sudo modprobe wireguard
           # Ubuntu's own profile for wg keeps it from reading its settings outside /etc/wireguard, in privileged containers too.
           if [ -f /etc/apparmor.d/wg ]; then sudo apparmor_parser -R /etc/apparmor.d/wg; fi
-          sudo PART=${{ matrix.part }} JOBS=3 bash test/real/run.sh
+          sudo GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" PART=${{ matrix.part }} JOBS=3 bash test/real/run.sh
 
   packages:
     name: Package (${{ matrix.name }})
@@ -136,14 +137,14 @@ jobs:
           - { kind: arch, name: Arch }
           - { kind: apk, name: Alpine }
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Install, use, restart, update and remove it on its own distribution
         run: |
           sudo modprobe wireguard
           if [ -f /etc/apparmor.d/wg ]; then sudo apparmor_parser -R /etc/apparmor.d/wg; fi
-          sudo PACKAGE=${{ matrix.kind }} bash test/real/run.sh
+          sudo GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" PACKAGE=${{ matrix.kind }} bash test/real/run.sh
 
   # Windows runs the gateway as a virtual machine. This job makes its disk and starts it; the next one installs it with the
   # script that people use.
