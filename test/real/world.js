@@ -218,7 +218,7 @@ const scenarios = {
     // when something fails, nothing falls back to plain DNS
     await sh('ip netns exec net nft \'add table ip f; add chain ip f i { type filter hook input priority 0; }; add rule ip f i ip daddr 192.0.2.70 drop\''); await nothing('Encrypted server unreachable'); await settled('the page to say so', x => x.events.some(e => /Encrypted DNS does not work/.test(e.m)), 60); await sh('ip netns exec net nft delete table ip f'); await ready(); await goes('Encrypted server back', 'tls', 1);
     await inside('systemctl stop vpngw-dns'); await nothing('DNS service stopped'); await inside('systemctl start vpngw-dns'); await ready(); await goes('DNS service started', 'tls', 1);
-    await power(1, false); await on(2); await working('Server lost', 2); await goes('Next VPN', 'tls', 2); await power(1, true); await use(0); await working('Back', 1); await builtIn('current', 'drop', 'none'); await on(1); await goes('After the leak tests', 'tls', 1);
+    await power(1, false); await on(2); await working('Server lost', 2); await goes('Next VPN', 'tls', 2); await power(1, true); await use(0); await working('Back', 1); await builtIn('current', 'drop', 'none'); await on(1); await working('After the leak tests', 1); await goes('After the leak tests', 'tls', 1); // the DNS service needs a moment after a reconnect, and refuses lookups until then
     await must('disconnect'); await settled('everything to stop', x => x.state === 'stopped' && !x.busy); await nothing('All VPNs off'); await cut('All VPNs off'); await caught();
   },
   async restart() {
