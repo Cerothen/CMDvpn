@@ -26,6 +26,6 @@ The log is always in English.
 
 ## How long it is kept
 
-The activity is kept for 90 days and the application log for 7. Change that, or delete them, under **Settings › Statistics**. Both are only on the gateway, in `/etc/vpngw/log`, and a day that gets too long is cut off.
+The activity is kept for 90 days and the application log for 7. Change that, or delete them, under **Gateway › Settings › Statistics**. Both are only on the gateway, in `/etc/vpngw/log`, and a day that gets too long is cut off.
 
 What came before the web page could start is in the system's own log, see [commands](commands.md).

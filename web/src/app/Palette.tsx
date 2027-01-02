@@ -12,9 +12,9 @@ import { act } from '../kit/form';
 import { useStatus } from './api';
 import { useConnect } from './Connect';
 import { itemsOf, type Kind } from './items';
-import { commands, kinds, tree, views, type Opt } from './tree';
+import { commands, groupOf, kinds, tree, views, type Opt } from './tree';
 
-interface Hit { id: string; label: string; /** Where it is: Settings › Personal. */ path?: string; /** Also searched, not shown. */ words?: string; icon: ComponentType<{ size?: number }>; go: () => void; /** The palette stays open for a second question. */ stays?: boolean }
+interface Hit { id: string; label: string; /** Where it is: Application › Settings › Personal. */ path?: string; /** Also searched, not shown. */ words?: string; icon: ComponentType<{ size?: number }>; go: () => void; /** The palette stays open for a second question. */ stays?: boolean }
 /** Without accents and capitals, so that "tache" finds "Tâche". */
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** 0: starts with it, 1: a word does, 2: in the name, 3: in its place or explanation, 9: not at all. */
@@ -45,8 +45,8 @@ export function Palette({ opened, setOpened }: { opened: boolean; setOpened: (v:
     for (const x of itemsOf(s, of.kind)) all.push({ id: x.id, label: x.name, icon: IconFile, go: () => of.open(x.id) });
   } else {
     for (const p of tree.flatMap((g) => g.pages)) {
-      const page = t(p.label);
-      all.push({ id: p.id, label: page, icon: p.icon, go: () => goTo(p.id) });
+      const group = groupOf(p.id), name = t(p.label), page = group ? `${t(group)} › ${name}` : name;
+      all.push({ id: p.id, label: name, path: group && t(group), icon: p.icon, go: () => goTo(p.id) });
       for (const o of p.options?.filter(shown) ?? []) all.push({ id: `${p.id}#${o.id}`, label: t(o.label), path: page, words: about(o), icon: IconAdjustments, go: () => goTo(p.id, undefined, o.id) });
       for (const b of p.tabs ?? []) {
         all.push({ id: `${p.id}/${b.id}`, label: t(b.label), path: page, icon: p.icon, go: () => goTo(p.id, b.id) });

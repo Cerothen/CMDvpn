@@ -26,7 +26,7 @@ Browsers and apps that encrypt their DNS lookups (DoH or DoT) are missing, and s
 
 ## What is kept
 
-Hostnames are kept for 7 days and the other statistics for 365. The [activity](activity.md) is kept for 90 days and the application log for 7. Under **Settings › Statistics** you can change that, and choose whether hostnames are counted at all. You can also leave out a single client, in its own window.
+Hostnames are kept for 7 days and the other statistics for 365. The [activity](activity.md) is kept for 90 days and the application log for 7. Under **Gateway › Settings › Statistics** you can change that, and choose whether hostnames are counted at all. You can also leave out a single client, in its own window.
 
 - Turning counting off keeps what is there until it expires or you delete it.
 - Deleting a client deletes its statistics too.

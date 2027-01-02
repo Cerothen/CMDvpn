@@ -28,9 +28,9 @@ export const PAGE_HELP: Record<string, string> = {
   'settings/wireguard': 'wireguard.md',
   'settings/ports': 'port-forwarding.md',
   'settings/statistics': 'statistics.md#what-is-kept',
-  'settings/sso': 'sign-in.md#single-sign-on',
-  'settings/password': 'sign-in.md#web-password',
-  'settings/personal': 'personal-settings.md',
+  'application/sso': 'sign-in.md#single-sign-on',
+  'application/password': 'sign-in.md#web-password',
+  'application/personal': 'personal-settings.md',
 };
 /** For every window by its kind. */
 export const EDITOR_HELP: Record<string, string> = {

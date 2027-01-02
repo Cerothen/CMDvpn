@@ -1,5 +1,5 @@
 import { ActionIcon, Alert, AppShell, Avatar, Badge, Breadcrumbs, Button, Group, Menu, NavLink, ScrollArea, Stack, Tabs, Text, Title } from '@mantine/core';
-import { useDisclosure, useDocumentTitle } from '@mantine/hooks';
+import { useDisclosure, useDocumentTitle, useMediaQuery } from '@mantine/hooks';
 import { IconCheck, IconKey, IconLogout, IconMenu2, IconPalette, IconSearch, IconUserCog, IconX } from '@tabler/icons-react';
 import { Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -15,7 +15,7 @@ import { Palette } from './Palette';
 import { StateBadge } from './state';
 import { useThemeChoice } from './theme';
 import { THEMES } from './themes';
-import { pageById, tree } from './tree';
+import { groupOf, pageById, tree } from './tree';
 import { t } from '../i18n';
 
 const APP = 'CMDvpn';
@@ -37,8 +37,8 @@ function Account() {
             ))}
           </Menu.Sub.Dropdown>
         </Menu.Sub>
-        <Menu.Item leftSection={<IconUserCog size={14} />} onClick={() => void nav({ to: '/$page/$tab', params: { page: 'settings', tab: 'personal' } })}>{t('tabs.personal')}</Menu.Item>
-        <Menu.Item leftSection={<IconKey size={14} />} onClick={() => void nav({ to: '/$page/$tab', params: { page: 'settings', tab: 'password' } })}>{t('common.changePassword')}</Menu.Item>
+        <Menu.Item leftSection={<IconUserCog size={14} />} onClick={() => void nav({ to: '/$page/$tab', params: { page: 'application', tab: 'personal' } })}>{t('tabs.personal')}</Menu.Item>
+        <Menu.Item leftSection={<IconKey size={14} />} onClick={() => void nav({ to: '/$page/$tab', params: { page: 'application', tab: 'password' } })}>{t('common.changePassword')}</Menu.Item>
         <Menu.Item leftSection={<IconLogout size={14} />} onClick={() => void signOut()}>{t('shell.signOut')}</Menu.Item>
       </Menu.Dropdown>
     </Menu>
@@ -63,6 +63,7 @@ function Frame() {
   const inHelp = /^\/help(\/|$)/.test(useLocation().pathname);
   const page = pageById(inHelp ? 'help' : at.page ?? 'dashboard');
   const crumbs = [page?.label, page?.tabs?.find((x) => x.id === at.tab)?.label].flatMap((x) => (x ? [t(x)] : []));
+  const wide = useMediaQuery('(min-width: 48em)'), group = wide && page && groupOf(page.id);
   useDocumentTitle([...crumbs].reverse().concat(APP).join(' · '));
   useOpenLink();
   // The gateway needs a time zone for "4 at night" to mean that here. It takes this one only if it has none.
@@ -77,7 +78,7 @@ function Frame() {
             {/* An icon in the colour of the breadcrumbs, like the search button. Mantine's Burger has hairlines made of backgrounds, which look darker. */}
             <ActionIcon variant="transparent" color="var(--mantine-color-text)" size="lg" ml={-6} onClick={toggle} hiddenFrom="sm" aria-label={t('shell.menu')} aria-expanded={open}>{open ? <IconX size={26} /> : <IconMenu2 size={26} />}</ActionIcon>
             <Group visibleFrom="sm" w={206} gap="xs" wrap="nowrap"><Logo /><Text fw={600} ff="heading" fz={22}>{APP}</Text></Group>
-            <Breadcrumbs>{crumbs.map((c, i) => <Text key={c} size="sm" fw={i === crumbs.length - 1 ? 600 : undefined}>{c}</Text>)}</Breadcrumbs>
+            <Breadcrumbs>{group && <Text size="sm">{t(group)}</Text>}{crumbs.map((c, i) => <Text key={i} size="sm" fw={i === crumbs.length - 1 ? 600 : undefined}>{c}</Text>)}</Breadcrumbs>
           </Group>
           <Group gap="xs" wrap="nowrap">
             <ActionIcon variant="subtle" aria-label={t('common.search')} title="Ctrl+K" onClick={() => setFinding(true)}><IconSearch size={18} /></ActionIcon>
@@ -91,7 +92,7 @@ function Frame() {
             <div key={g.id}>
               {g.label && <Text size="xs" c="dimmed" tt="uppercase" px="sm" pt="sm" pb={4}>{t(g.label)}</Text>}
               {g.pages.map((p) => (
-                <NavLink key={p.id} component="button" label={t(p.label)} leftSection={<p.icon size={18} />} active={page?.id === p.id} aria-current={page?.id === p.id ? 'page' : undefined}
+                <NavLink key={p.id} className="app-nav" component="button" label={t(p.label)} leftSection={<p.icon size={18} />} active={page?.id === p.id} aria-current={page?.id === p.id ? 'page' : undefined}
                   rightSection={p.id === 'clients' && waiting ? <Badge size="sm" variant="light" color="orange" tt="none" title={t('shell.devicesWaitingForApproval')}>{t('shell.waiting', { waiting })}</Badge> : p.id === 'checks' && (s.lastLeak?.leak || s.watch.leak) ? <Badge size="sm" variant="light" color="red" tt="none">{t('common.leakFound')}</Badge> : undefined}
                   onClick={() => { close(); void nav({ to: '/$page', params: { page: p.id } }); }} />
               ))}

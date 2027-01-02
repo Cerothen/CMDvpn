@@ -13,7 +13,11 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - **Statistics**: if the leak watch found problems, click its card to see what they were.
 
 ### Changed
+- The sidebar has new groups: **Connections** (VPNs and clients), **Gateway** (activity, alerts, checks and settings) and **Application** (system, settings and help). Single sign-on, the password and personal settings moved to **Application > Settings**. Old links to them still work.
 - While no VPN works, the same failure is listed once under **Activity**. Each try is in the application log.
+
+### Fixed
+- On a slow device, Ctrl+K could open the page of a setting without putting the cursor in it.
 
 ## v2027.01.02.1337
 

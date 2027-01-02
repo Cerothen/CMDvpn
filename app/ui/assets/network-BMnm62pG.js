@@ -1,6 +1,6 @@
 var e=`# Network, DNS and proxies
 
-Which networks at home may use the gateway, how names are looked up, and the proxies for single apps and websites. All of it is under **Settings**.
+Which networks at home may use the gateway, how names are looked up, and the proxies for single apps and websites. All of it is under **Gateway › Settings**.
 
 ## Network
 

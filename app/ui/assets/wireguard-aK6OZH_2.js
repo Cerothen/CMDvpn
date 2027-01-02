@@ -4,7 +4,7 @@ A phone or laptop can connect to the gateway with the WireGuard app. All its tra
 
 ## Turn it on
 
-1. Go to **Settings > WireGuard**, turn on **Let devices connect with WireGuard** and press **Save**.
+1. Go to **Gateway > Settings > WireGuard**, turn on **Let devices connect with WireGuard** and press **Save**.
 2. Open the client, or make a new one. It needs no IP or MAC address.
 3. Choose **How to connect**, then **WireGuard**, and press **Make a QR code**. Scan it with the WireGuard app on a phone, or download the file and import it on a computer.
 
@@ -14,7 +14,7 @@ The QR code and the file hold the device's key. They are shown once, and the gat
 
 ## Away from home
 
-1. In **Settings > WireGuard**, turn on **Also from outside the home**.
+1. In **Gateway > Settings > WireGuard**, turn on **Also from outside the home**.
 2. On your router, forward the UDP port, normally 51820, to the gateway's address.
 3. Make the QR code with **Also away from home** chosen. It then uses your public address.
 

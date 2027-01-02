@@ -1,6 +1,6 @@
 # Personal settings
 
-The language and look of this page, under **Settings › Personal**. They change at once and are kept in this browser, so each person and device can have their own.
+The language and look of this page, under **Application › Settings › Personal**. They change at once and are kept in this browser, so each person and device can have their own.
 
 ## Language
 

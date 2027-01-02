@@ -56,3 +56,6 @@
 @media (max-width: 48em) { .ui-map-node { padding-inline: 5px 3px; } .ui-map-node > :first-child { font-size: var(--mantine-font-size-xs); line-height: 1.6; } }
 /* Stays in sight while a long map scrolls. */
 .ui-map-chosen { position: sticky; bottom: var(--mantine-spacing-md); z-index: 2; }
+
+/* The whole sidebar fits on a small laptop, without scrolling to Help. */
+@media (min-width: 48em) and (max-height: 800px) { .app-nav { padding-block: 4px; } }

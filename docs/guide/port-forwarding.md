@@ -6,7 +6,7 @@ Sends incoming connections to one of your clients: from the internet through a V
 
 This only works if your VPN provider gives you an incoming port.
 
-1. Open **Settings › Port forwarding** and press **New forwarded port**.
+1. Open **Gateway › Settings › Port forwarding** and press **New forwarded port**.
 2. Leave **From** on **The VPN**, and choose TCP or UDP, as your provider or the app says.
 3. Choose the client. It needs an IP address. The port is opened on the VPN that this client uses. **New client** makes one on the spot.
 4. Enter the port from the provider.

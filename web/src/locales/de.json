@@ -1304,7 +1304,9 @@
     "settings": "Einstellungen",
     "help": "Hilfe",
     "gateway": "Gateway",
-    "map": "Karte"
+    "map": "Karte",
+    "connections": "Verbindungen",
+    "application": "Anwendung"
   },
   "tabs": {
     "list": "Liste",

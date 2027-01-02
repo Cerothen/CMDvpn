@@ -4,7 +4,7 @@ This page is protected by the web password. You can also sign in with a provider
 
 ## Web password
 
-Change it under **Settings › Password**. Changing it signs everyone out.
+Change it under **Application › Settings › Password**. Changing it signs everyone out.
 
 If you forget it, run this in the container:
 
@@ -18,7 +18,7 @@ Exporting settings asks for the web password, even when signing in with it is tu
 
 Lets you sign in with an OIDC provider, such as Authentik, Authelia or Keycloak.
 
-1. At the provider, create a client with the redirect address shown under **Settings › Single sign-on**.
+1. At the provider, create a client with the redirect address shown under **Application › Settings › Single sign-on**.
 2. Enter the issuer, client ID and client secret from the provider.
 3. Enter who may sign in, as users or groups. Nobody else can.
 4. Press **Save**. The gateway checks that the provider answers.

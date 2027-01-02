@@ -13,9 +13,11 @@ export function Option({ id, children }: { id: string; children: ReactNode }) {
     const el = box.current;
     if (!wanted || !el) return;
     // After the window has opened and taken the focus itself.
-    const start = setTimeout(() => {
-      el.scrollIntoView({ block: 'center' });
+    let start = setTimeout(function look() {
       const window = document.activeElement?.closest('[role=dialog]'); // Somebody may be typing in one that opened since.
+      // The search that led here still has the focus while it closes, which takes longer on a slow device.
+      if (window?.querySelector('#palette')) { start = setTimeout(look, 50); return; }
+      el.scrollIntoView({ block: 'center' });
       if (!window || window.contains(el)) el.querySelector<HTMLElement>('input, textarea, select, button:not(.ui-info)')?.focus({ preventScroll: true });
       el.dataset.found = '';
     }, 300);

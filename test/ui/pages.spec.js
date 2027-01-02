@@ -78,9 +78,15 @@ test('the groups of several VPNs are changed at once', async ({ page: p }, info)
   await expect(main(p)).toContainText('In: Streaming, Games');
 });
 test('the language can be changed, and stays', async ({ page: p }) => {
-  await go(p, '/settings/personal'); await p.getByRole('combobox', { name: 'Language' }).or(p.getByRole('textbox', { name: 'Language' })).first().click(); await p.getByRole('option', { name: 'Deutsch' }).click();
+  await go(p, '/application/personal'); await p.getByRole('combobox', { name: 'Language' }).or(p.getByRole('textbox', { name: 'Language' })).first().click(); await p.getByRole('option', { name: 'Deutsch' }).click();
   await expect(main(p).getByRole('heading', { name: 'Einstellungen' })).toBeVisible(); await p.reload(); await expect(main(p).getByRole('heading', { name: 'Einstellungen' })).toBeVisible();
   await expect(p.locator('html')).toHaveAttribute('lang', 'de');
+});
+test('the sidebar is in its groups, and old addresses of moved settings still work', async ({ page: p }, info) => {
+  if (info.project.name === 'phone') await p.getByRole('button', { name: 'Menu' }).click();
+  await expect(p.getByRole('navigation')).toContainText(/Dashboard.*Statistics.*Map.*Connections.*VPNs.*Clients.*Gateway.*Activity.*Alerts.*Checks.*Settings.*Application.*System.*Settings.*Help/s);
+  await p.getByRole('navigation').getByRole('button', { name: 'Settings' }).last().click(); await expect(p).toHaveURL(/application$/); await expect(p.getByRole('tab', { name: 'Single sign-on' })).toBeVisible();
+  for (const x of ['sso', 'password', 'personal']) { await go(p, `/settings/${x}`); await expect(p).toHaveURL(new RegExp(`/application/${x}$`)); }
 });
 test('Ctrl+K finds a setting and a field of a client', async ({ page: p }) => {
   const find = async words => { await p.keyboard.press('Control+k'); await top(p).getByRole('textbox').or(top(p).getByRole('combobox')).first().fill(words); await p.waitForTimeout(300); await p.keyboard.press('Enter'); };

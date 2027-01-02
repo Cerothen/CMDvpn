@@ -17,7 +17,7 @@ While the VPN is down or switched off, clients have no internet. They never fall
 
 The bottom of the sidebar lists the public address of your home connection and of each connected VPN. With more than three VPNs, **+2 more** or similar opens this page, which lists them all.
 
-The home address comes from your router, which the gateway asks over your own network every 5 minutes. Nothing is sent to the internet outside the VPN for it. The router needs NAT-PMP turned on, often found next to UPnP. If it doesn't answer, or is behind another router, the address from **Settings > Network** is shown. That one is only as current as you keep it, unless it is a hostname.
+The home address comes from your router, which the gateway asks over your own network every 5 minutes. Nothing is sent to the internet outside the VPN for it. The router needs NAT-PMP turned on, often found next to UPnP. If it doesn't answer, or is behind another router, the address from **Gateway > Settings > Network** is shown. That one is only as current as you keep it, unless it is a hostname.
 
 ## Caught by backup block
 

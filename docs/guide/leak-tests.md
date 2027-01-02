@@ -12,7 +12,7 @@ Check that nothing gets out except through the VPN. A simulated client inside th
 
 Run all of them before you point the first device at the gateway, and after changes to the container or your network.
 
-Enter your home public IP, or a dynamic DNS name for it, under **Settings › Network**. Without it, the test can't tell whether DNS lookups come from home. See [Network](network.md).
+Enter your home public IP, or a dynamic DNS name for it, under **Gateway › Settings › Network**. Without it, the test can't tell whether DNS lookups come from home. See [Network](network.md).
 
 ## Results
 

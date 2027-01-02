@@ -44,4 +44,4 @@ Nothing at home can reach an isolated client, unless you forward a port to it. S
 
 ## Addresses
 
-Each isolated client gets a small network out of 10.213.0.0/18. If that overlaps with a network of yours, choose another under **Settings › Network**. Clients get their new address within the hour, or when you restart them.
+Each isolated client gets a small network out of 10.213.0.0/18. If that overlaps with a network of yours, choose another under **Gateway › Settings › Network**. Clients get their new address within the hour, or when you restart them.

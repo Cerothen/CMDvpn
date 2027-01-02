@@ -14,7 +14,7 @@ The gateway connects at once. More about this in [VPNs](vpns.md#add-a-vpn).
 
 ## 2. Enter your home address
 
-Open **Settings › Network** and enter your **Home public IP or hostname**. The leak tests compare with it. Without it, they can't tell whether DNS lookups come from home.
+Open **Gateway › Settings › Network** and enter your **Home public IP or hostname**. The leak tests compare with it. Without it, they can't tell whether DNS lookups come from home.
 
 ## 3. Run the leak tests
 
