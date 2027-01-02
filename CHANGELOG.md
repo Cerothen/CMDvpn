@@ -10,6 +10,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - **Application log**, a new tab under **Activity**: the messages of every part of the gateway, to filter, copy or download. It is kept for 7 days.
 - **Settings > Statistics** sets how long both are kept, and deletes them.
 - **Alerts** can go to Fluxer, through a webhook: on fluxer.com, or on a server of your own.
+- **Statistics**: if the leak watch found problems, click its card to see what they were.
 
 ### Changed
 - While no VPN works, the same failure is listed once under **Activity**. Each try is in the application log.

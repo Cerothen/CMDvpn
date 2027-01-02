@@ -752,7 +752,12 @@
     "made_other": "{{count, number}} connexions établies",
     "looked_one": "Vérifié {{count, number}} fois",
     "looked_other": "Vérifié {{count, number}} fois",
-    "hourRange": "{{from}} à {{to}}"
+    "hourRange": "{{from}} à {{to}}",
+    "foundByTheLeakWatch": "Trouvé par la surveillance des fuites",
+    "onlyTheNewestAreListed": "Seuls les plus récents sont encore listés ici.",
+    "theLeakWatchFoundNothing": "La surveillance des fuites n'a rien trouvé pendant cette période.",
+    "whatWasWrong": "Ce qui n'allait pas",
+    "failedCheck": "Contrôle échoué : {{name}}"
   },
   "switching": {
     "timeOfDay": "Heure de la journée",

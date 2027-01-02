@@ -752,7 +752,12 @@
     "made_other": "{{count, number}} connessioni stabilite",
     "looked_one": "Controllato {{count, number}} volta",
     "looked_other": "Controllato {{count, number}} volte",
-    "hourRange": "da {{from}} a {{to}}"
+    "hourRange": "da {{from}} a {{to}}",
+    "foundByTheLeakWatch": "Trovato dalla sorveglianza delle perdite",
+    "onlyTheNewestAreListed": "Qui sono elencati solo i più recenti.",
+    "theLeakWatchFoundNothing": "La sorveglianza delle perdite non ha trovato nulla in questo periodo.",
+    "whatWasWrong": "Che cosa non andava",
+    "failedCheck": "Controllo non riuscito: {{name}}"
   },
   "switching": {
     "timeOfDay": "Ora del giorno",

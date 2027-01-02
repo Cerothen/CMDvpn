@@ -20,7 +20,9 @@ module.exports = d => {
     for (const [i, n] of HOSTS.entries()) { for (let k = 0; k < rnd() * 14 / (i + 1); k++) s.host('1', n); if (hour > 7 && i % 2) for (let k = 0; k < rnd() * 20 / i; k++) s.host('2', n); }
     if (hour === 4) for (const v of V) speeds.unshift({ t, id: v[0], name: v[1], mbps: Math.round((v === V[0] ? 90 : v === V[1] ? 74 : 48) + rnd() * 16), ms: 18 + Math.round(rnd() * 9), auto: true });
   }
-  s.sessionEnd('restart'); s.save();
+  // What the leak watch found, longer ago than the week that the page shows first
+  const found = [[12, false, 'The lock in the routing is complete', 'Part of it was gone. It was added again. Missing: 5094'], [20, true, 'Websites see the VPN address', 'They see your home address 203.0.113.7']].map(([ago, leak, name, detail]) => ({ t: end - ago * 864e5, ok: false, leak, counted: true, vpn: 'Netherlands', checks: [{ name, ok: false, leak, detail }] }));
+  s.sessionEnd('restart'); s.save(); for (const x of found) s.rejudge(x.t, 1);
   fs.writeFileSync(path.join(d, 'totals.json'), JSON.stringify({ since: first.getTime(), vpn: total, clients: { 1: { up: 1.6e11, down: 7.2e11 }, 2: { up: 4e10, down: 1.8e11 } } }));
-  fs.writeFileSync(path.join(d, 'history.json'), JSON.stringify({ leaks: [{ t: end - 5 * 3600e3, auto: true, vpn: 'Netherlands', ok: true, leak: false, list: [{ title: 'Connection right now', ok: true, checks: [{ name: 'No traffic left outside the VPN', ok: true, detail: '3 attempts used the VPN, 0 were blocked' }] }] }], speeds, watch: [] }));
+  fs.writeFileSync(path.join(d, 'history.json'), JSON.stringify({ leaks: [{ t: end - 5 * 3600e3, auto: true, vpn: 'Netherlands', ok: true, leak: false, list: [{ title: 'Connection right now', ok: true, checks: [{ name: 'No traffic left outside the VPN', ok: true, detail: '3 attempts used the VPN, 0 were blocked' }] }] }], speeds, watch: found }));
 };

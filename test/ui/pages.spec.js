@@ -40,6 +40,13 @@ test('an entry of the activity opens with its reasons, and the log can be filter
   await w.getByRole('button', { name: 'Close' }).first().click(); await expect(w).toHaveCount(0); await go(p, '/activity/log'); const log = p.getByRole('region', { name: 'Application log' }); await expect(log).toContainText('"Netherlands" did not pass traffic');
   await p.getByLabel('Contains').fill('did not pass'); await expect(log).not.toContainText('works again'); await expect(log).toContainText('did not pass traffic');
 });
+test('problems of the leak watch open from the statistics', async ({ page: p }) => {
+  await go(p, '/statistics/overview'); await expect(main(p)).toContainText('No leaks'); await expect(main(p).getByRole('button', { name: /^Leak watch/ })).toHaveCount(0);
+  await main(p).getByText('30 days', { exact: true }).click(); await main(p).getByRole('button', { name: /^Leak watch/ }).click(); const w = p.getByRole('dialog');
+  await expect(w).toContainText('They see your home address 203.0.113.7'); await expect(w).toContainText('Missing: 5094'); await expect(w).not.toContainText('Only the newest');
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/watch-${test.info().project.name}.png` });
+  await w.getByText('7 days', { exact: true }).click(); await expect(w).toContainText('found nothing in this period');
+});
 test('the map follows the path of a client, and opens its editor', async ({ page: p }) => {
   await go(p, '/map'); await main(p).getByRole('button', { name: /^Media server/ }).click(); await expect(main(p).getByRole('status')).toContainText('"United States", from "Streaming"');
   await main(p).getByRole('button', { name: 'Edit' }).click(); await expect(p.getByRole('dialog').getByRole('textbox', { name: 'IP address' })).toHaveValue('192.168.70.51');

@@ -752,7 +752,12 @@
     "made_other": "{{count, number}} connections made",
     "looked_one": "Looked {{count, number}} time",
     "looked_other": "Looked {{count, number}} times",
-    "hourRange": "{{from}} to {{to}}"
+    "hourRange": "{{from}} to {{to}}",
+    "foundByTheLeakWatch": "Found by the leak watch",
+    "onlyTheNewestAreListed": "Only the newest ones are still listed here.",
+    "theLeakWatchFoundNothing": "The leak watch found nothing in this period.",
+    "whatWasWrong": "What was wrong",
+    "failedCheck": "Failed check: {{name}}"
   },
   "switching": {
     "timeOfDay": "Time of day",

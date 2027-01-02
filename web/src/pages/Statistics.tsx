@@ -1,9 +1,10 @@
 import { Alert, Badge, Button, Card, Group, Loader, SegmentedControl, SimpleGrid, Stack, Switch, Text, Title } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { IconChevronRight } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo, useState, type ReactNode } from 'react';
-import { api, useStatus, type ClientUse, type Host, type Hosts, type Overview, type Session, type Status, type VpnUse } from '../app/api';
+import { api, useStatus, type ClientUse, type Host, type Hosts, type Overview, type Session, type Status, type VpnUse, type WatchRun } from '../app/api';
 import { ago, dateTime, dayName, duration, mbps, number, size, time } from '../app/format';
 import { Columns, type Series } from '../kit/Chart';
 import { DataTable } from '../kit/DataTable';
@@ -11,14 +12,15 @@ import { EditorWindow, registerEditor, useEditor, type EditorProps } from '../ki
 import { Line, Two } from '../kit/parts';
 import { t } from '../i18n';
 import { say } from '../app/gateway';
+import { judge } from './Checks';
 
 // ---- the period, the same on every tab
 const PERIODS = () => [{ value: '1', label: t('statistics.today') }, { value: '7', label: t('statistics.n7Days') }, { value: '30', label: t('statistics.n30Days') }, { value: '90', label: t('statistics.n90Days') }, { value: '365', label: t('statistics.year') }];
 export const usePeriod = () => useLocalStorage({ key: 'cmdvpn-period', defaultValue: '7', getInitialValueInEffect: false });
 export function Period() { const [days, set] = usePeriod(); return <SegmentedControl size="xs" aria-label={t('statistics.period')} data={PERIODS()} value={days} onChange={set} style={{ alignSelf: 'flex-start' }} />; }
 function useStats<T>(name: string, more: object = {}) {
-  const [days] = usePeriod();
-  return useQuery({ queryKey: [name, days, more], queryFn: () => api<T>(name, { days: Number(days), ...more }), refetchInterval: 60_000, placeholderData: keepPreviousData });
+  const [days] = usePeriod(), { histAt } = useStatus(); // histAt: a check was added or judged, which changes the counts
+  return useQuery({ queryKey: [name, days, histAt, more], queryFn: () => api<T>(name, { days: Number(days), ...more }), refetchInterval: 60_000, placeholderData: keepPreviousData });
 }
 const Wait = ({ error }: { error: Error | null }) => (error ? <Alert color="red">{error.message}</Alert> : <Group gap="xs"><Loader size="sm" /><Text size="sm">{t('statistics.addingUp')}</Text></Group>);
 
@@ -38,7 +40,10 @@ const share = (use: Record<string, number>, name: (id: string) => string) => {
 };
 const hours = (list: number[]) => list.map((n, h) => ({ label: `${h}`, title: t('statistics.hourRange', { from: `${String(h).padStart(2, '0')}:00`, to: `${String((h + 1) % 24).padStart(2, '0')}:00` }), parts: { n } }));
 
-const Figure = ({ label, value, sub }: { label: string; value: ReactNode; sub: string }) => <Card withBorder><Text size="sm" c="dimmed">{label}</Text><Text fz={26} fw={600} ff="heading" lh={1.3}>{value}</Text><Text size="xs" c="dimmed">{sub}</Text></Card>;
+const Figure = ({ label, value, sub, onOpen }: { label: string; value: ReactNode; sub: string; onOpen?: () => void }) => {
+  const text = <><Group justify="space-between" wrap="nowrap"><Text size="sm" c="dimmed">{label}</Text>{onOpen && <IconChevronRight size={16} />}</Group><Text fz={26} fw={600} ff="heading" lh={1.3}>{value}</Text><Text size="xs" c="dimmed">{sub}</Text></>;
+  return onOpen ? <Card withBorder component="button" ta="left" style={{ cursor: 'pointer', color: 'inherit' }} onClick={onOpen}>{text}</Card> : <Card withBorder>{text}</Card>;
+};
 const Section = ({ title, text, children }: { title: string; text?: string; children: ReactNode }) => <Card withBorder><Title order={5}>{title}</Title>{text && <Text size="sm" c="dimmed">{text}</Text>}<div style={{ marginTop: 'var(--mantine-spacing-sm)' }}>{children}</div></Card>;
 
 const WHY = (): Record<string, string> => ({ start: t('statistics.bestThatWorked'), retry: t('statistics.workedAgain'), manual: t('statistics.pickedByYou'), failover: t('statistics.theOneBeforeItFailed'), limit: t('statistics.theOneBeforeItReached'), failback: t('statistics.switchedBackUpTheList'), faster: t('statistics.clearlyFaster'), changed: t('statistics.itsSettingsChanged'), test: t('common.leakTest') });
@@ -58,8 +63,36 @@ function Sessions({ list, one }: { list: Session[]; one?: boolean }) {
   );
 }
 
+/** What the leak watch found in the period. */
+function WatchFoundWindow() {
+  const editor = useEditor(), { data: list, error } = useStats<WatchRun[]>('watchFound'), { data: d } = useStats<Overview>('stats');
+  const word = (r: WatchRun) => (r.dismissed ? t('checks.falseAlarm') : r.leak ? t('common.leak') : t('common.problem'));
+  return (
+    <EditorWindow title={t('statistics.foundByTheLeakWatch')}>
+      <Stack>
+        <Period />
+        {!list ? <Wait error={error} /> : <>
+          {(d?.bad ?? 0) > list.filter((r) => !r.dismissed).length && <Text size="sm" c="dimmed">{t('statistics.onlyTheNewestAreListed')}</Text>}
+          <DataTable rows={list} id={(r) => String(r.t)} name={(r) => dateTime(r.t)} pageSize={10} sort={{ columnAccessor: 't', direction: 'desc' }} empty={t('statistics.theLeakWatchFoundNothing')}
+            actions={[
+              { label: t('checks.viewLog'), hidden: (r) => !r.log, onClick: (r) => editor.open('testLog', `watch ${r.t}`) },
+              { label: t('checks.markAsFalseAlarm'), hidden: (r) => !!r.dismissed, onClick: (r) => void judge('watch', r) },
+              { label: t('checks.countItAgain'), hidden: (r) => !r.dismissed, onClick: (r) => void judge('watch', r) },
+            ]}
+            columns={[
+              { key: 't', title: t('checks.when'), card: 'title', value: (r) => r.t, render: (r) => <Two sub={r.vpn}>{dateTime(r.t)}</Two> },
+              { key: 'ok', title: t('checks.result'), card: 'badge', filter: 'select', value: word, render: (r) => <Badge variant="light" tt="none" color={r.dismissed ? 'gray' : r.leak ? 'red' : 'orange'}>{word(r)}</Badge> },
+              { key: 'found', title: t('statistics.whatWasWrong'), card: 'line', value: (r) => r.checks.map((c) => say(c.detail || c.name)).join('. '), render: (r) => <Stack gap={4} style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{r.checks.map((c) => <Two key={c.name} sub={c.detail && t('statistics.failedCheck', { name: say(c.name) })}>{say(c.detail || c.name)}</Two>)}</Stack> },
+            ]} />
+        </>}
+      </Stack>
+    </EditorWindow>
+  );
+}
+registerEditor('watchfound', WatchFoundWindow);
+
 export function StatsOverview() {
-  const s = useStatus(), { data: d, error } = useStats<Overview>('stats');
+  const s = useStatus(), editor = useEditor(), { data: d, error } = useStats<Overview>('stats');
   if (!d) return <Stack><Period /><Wait error={error} /></Stack>;
   const sum = (f: (x: Overview['days'][number]) => number) => d.days.reduce((n, x) => n + f(x), 0), on = sum((x) => x.on), down = sum((x) => x.down), drops = d.vpns.reduce((n, v) => n + v.drops, 0);
   const rx = d.vpns.reduce((n, v) => n + v.rx, 0), tx = d.vpns.reduce((n, v) => n + v.tx, 0), series = vpnSeries(s), known = new Set(series.map((x) => x.key));
@@ -71,7 +104,7 @@ export function StatsOverview() {
         <Figure label={t('statistics.throughTheVpns')} value={size(rx + tx)} sub={t('statistics.downUpSpeedTestsIncluded', { rx: size(rx), tx: size(tx) })} />
         <Figure label={t('statistics.vpnUp')} value={on + down ? `${number(on / (on + down) * 100, 1)}%` : t('statistics.noData')} sub={down ? t('statistics.downForClientsWereBlocked', { down: duration(down) }) : t('statistics.ofTheTimeItWas')} />
         <Figure label={t('statistics.droppedConnections')} value={drops} sub={t('statistics.made', { count: d.vpns.reduce((n, v) => n + v.connects, 0) })} />
-        <Figure label={t('common.leakWatch')} value={!d.watch ? t('statistics.noData') : d.bad ? t('n.problem', { count: d.bad }) : t('common.noLeaks')} sub={d.watch ? t('statistics.looked', { count: d.watch }) : t('statistics.itHasNotLookedYet')} />
+        <Figure label={t('common.leakWatch')} value={!d.watch ? t('statistics.noData') : d.bad ? t('n.problem', { count: d.bad }) : t('common.noLeaks')} sub={d.watch ? t('statistics.looked', { count: d.watch }) : t('statistics.itHasNotLookedYet')} onOpen={d.bad ? () => editor.open('watchfound', null) : undefined} />
       </SimpleGrid>
       <Section title={t('statistics.dataEachDay')}><Columns label={t('statistics.dataEachDayByVpn')} bars={bars} series={series} format={size} /></Section>
       <Section title={t('statistics.busyHours')} text={t('statistics.whatClientsUsedInEach', { quietHour: d.quietHour })}><Columns label={t('statistics.dataInEachHourOf')} bars={hours(d.hours)} series={[{ key: 'n', name: t('statistics.data'), color: COLORS[0] }]} format={size} /></Section>

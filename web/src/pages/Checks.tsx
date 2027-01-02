@@ -37,9 +37,10 @@ function Results({ list }: { list: TestResult[] }) {
 const verdict = (r: LeakRun) => (r.dismissed ? t('checks.falseAlarm') : r.leak ? t('common.leakFound') : r.ok ? t('common.passed') : t('common.incomplete'));
 const Verdict = ({ r }: { r: LeakRun }) => <Badge variant="light" tt="none" color={r.dismissed ? 'gray' : r.leak ? 'red' : r.ok ? 'green' : 'orange'}>{verdict(r)}</Badge>;
 /** Marks a result as a false alarm, so it no longer counts as a leak, or takes that back. */
+export const judge = (kind: 'leaks' | 'watch', r: { t: number; dismissed?: boolean }) => act(async () => { await api('dismiss', { kind, t: r.t, on: !r.dismissed }); await refresh(); });
 function Judge({ kind, r }: { kind: 'leaks' | 'watch'; r: { t: number; dismissed?: boolean; log?: boolean } }) {
   const editor = useEditor();
-  return <Group gap="xs">{r.log && <Button size="compact-sm" variant="default" onClick={() => editor.open('testLog', `${kind} ${r.t}`)}>{t('checks.viewLog')}</Button>}<Button size="compact-sm" variant="default" style={{ flexShrink: 0 }} onClick={() => void act(async () => { await api('dismiss', { kind, t: r.t, on: !r.dismissed }); await refresh(); })}>{r.dismissed ? t('checks.countItAgain') : t('checks.markAsFalseAlarm')}</Button></Group>;
+  return <Group gap="xs">{r.log && <Button size="compact-sm" variant="default" onClick={() => editor.open('testLog', `${kind} ${r.t}`)}>{t('checks.viewLog')}</Button>}<Button size="compact-sm" variant="default" style={{ flexShrink: 0 }} onClick={() => void judge(kind, r)}>{r.dismissed ? t('checks.countItAgain') : t('checks.markAsFalseAlarm')}</Button></Group>;
 }
 function TestLogWindow({ id }: EditorProps) {
   const [kind, at] = (id ?? '').split(' '), { data, error } = useQuery({ queryKey: ['testLog', id], queryFn: () => api<{ text: string }>('testLog', { kind, t: Number(at) }), retry: false });

@@ -1506,6 +1506,8 @@ const api = {
   },
   async history() { return { leaks: hist.leaks.slice(0, 100), speeds: hist.speeds.slice(0, 200), watch: hist.watch.slice(0, 100) }; },
   async stats(b) { return { ...await stats.overview(span(b.days)), quietHour: stats.quietClock() }; },
+  // What the leak watch found in the days that the statistics show, false alarms included.
+  async watchFound(b) { const from = stats.since(span(b.days)); return hist.watch.filter(x => x.t >= from).slice(0, 300); },
   async vpnStats(b) { // still works for a VPN that was deleted, as far as its history is kept
     const id = str(b.id, 40), { ips = [], ...total } = totals.vpn[id] || {}, mine = countsFor(cfg.profiles.find(p => p.id === id) || {}); return { ...await stats.vpn1(id, span(b.days)), ips, total, speeds: hist.speeds.filter(x => x.id === id && mine(x)).slice(0, 200) };
   },

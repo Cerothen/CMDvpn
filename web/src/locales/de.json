@@ -752,7 +752,12 @@
     "made_other": "{{count, number}} Verbindungen hergestellt",
     "looked_one": "{{count, number}} Mal geprüft",
     "looked_other": "{{count, number}} Mal geprüft",
-    "hourRange": "{{from}} bis {{to}}"
+    "hourRange": "{{from}} bis {{to}}",
+    "foundByTheLeakWatch": "Von der Lecküberwachung gefunden",
+    "onlyTheNewestAreListed": "Hier stehen nur noch die neuesten.",
+    "theLeakWatchFoundNothing": "Die Lecküberwachung hat in diesem Zeitraum nichts gefunden.",
+    "whatWasWrong": "Was nicht stimmte",
+    "failedCheck": "Nicht bestandene Prüfung: {{name}}"
   },
   "switching": {
     "timeOfDay": "Uhrzeit",

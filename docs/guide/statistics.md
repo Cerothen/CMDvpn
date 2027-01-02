@@ -6,6 +6,10 @@ How much data went through the gateway, and which VPNs and clients moved it. Dat
 
 Choose the period at the top. It stays the same while you change tabs.
 
+## Leak watch
+
+If the [leak watch](leak-tests.md) found problems in this period, click its card to see each one: when it was, the VPN in use and what was wrong. The **⋮** menu of a problem has its log and **Mark as false alarm**, which takes it out of the count.
+
 ## VPNs
 
 **Time in use** is how long a VPN was the one carrying client traffic. Open a VPN for its speed tests, the public addresses it has had, and when it was in use.

@@ -66,6 +66,7 @@ function createStats(dir, { write, keep, now = Date.now }) {
     session(o) { api.sessionEnd('switched'); open = { ...o, from: now(), to: now(), end: '' }; sessions.unshift(open); sessions.length = Math.min(sessions.length, 2000); dirty.sessions = true; },
     sessionIp(ip, country) { if (open) { open.ip = ip; open.country = country || open.country; dirty.sessions = true; } },
     sessionEnd(end) { if (!open) return; open.to = now(); open.end = end; open = null; dirty.sessions = true; },
+    since: n => new Date(`${daysBack(n, now())[0]}T00:00:00`).getTime(), // when the first of these days began
     save, prune, findQuiet, quietClock: () => `${two(quiet)}:00`,
 
     async overview(n) {
@@ -84,7 +85,7 @@ function createStats(dir, { write, keep, now = Date.now }) {
       }
       const seen = {}; for (const [, x] of await range('names', Math.min(n, keep().names))) for (const [id, c] of Object.entries(x ? x.clients : {})) { const set = seen[id] ||= new Set(); for (const h of Object.keys(c)) set.add(h); }
       for (const id of Object.keys(seen)) if (clients[id]) clients[id].hosts = seen[id].size;
-      const from = new Date(`${days[0].day}T00:00:00`).getTime();
+      const from = api.since(n);
       return { days, hours, vpns: Object.values(vpns), clients: Object.values(clients), watch, bad, sessions: sessions.filter(s => s.to >= from).slice(0, 300) };
     },
     async client1(id, n) {
