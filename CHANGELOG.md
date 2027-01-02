@@ -5,6 +5,10 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+## v2027.01.02.1337
+
+The full release of everything in v2027.01.02.0111, with:
+
 ### New
 - **Mark as false alarm**, for results of the leak tests and the leak watch that you judged to be harmless. They stay in the history but no longer count as a leak. Under **Checks > Leak tests**.
 - **View log** on a failed leak test or leak watch result: the gateway's log from around it, and its routes and firewall, to read or copy. The newest 30 are kept on the gateway.
