@@ -1769,6 +1769,7 @@
     "theSpeedTestFileIs": "The speed test file is too small to measure with",
     "theSpeedTestSiteKeeps": "The speed test site keeps sending the test on to another address",
     "theSpeedTestSiteRefused": "The speed test site refused this VPN ({{code}})",
+    "fastComNamedNoServersToTestWithItMayHaveChanged": "fast.com named no servers to test with. It may have changed",
     "theSpeedTestWasInterrupted": "The speed test was interrupted",
     "theTestClientHasNo": "The test client has no link to the gateway. In the container, run: systemctl restart vpngw-test; journalctl -u vpngw-testlink -n 20",
     "theTestClientIsNot": "The test client is not isolated from the real network, so its results would mean nothing. Check that nesting is on for this container",

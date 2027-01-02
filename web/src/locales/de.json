@@ -1769,6 +1769,7 @@
     "theSpeedTestFileIs": "Die Datei des Geschwindigkeitstests ist zum Messen zu klein",
     "theSpeedTestSiteKeeps": "Die Testseite leitet den Test immer wieder an eine andere Adresse weiter",
     "theSpeedTestSiteRefused": "Die Testseite hat dieses VPN abgelehnt ({{code}})",
+    "fastComNamedNoServersToTestWithItMayHaveChanged": "fast.com hat keine Server für den Test genannt. Vielleicht hat sich die Website geändert",
     "theSpeedTestWasInterrupted": "Der Geschwindigkeitstest wurde unterbrochen",
     "theTestClientHasNo": "Der Test-Client hat keine Verbindung zum Gateway. Führen Sie im Container aus: systemctl restart vpngw-test; journalctl -u vpngw-testlink -n 20",
     "theTestClientIsNot": "Der Test-Client ist nicht vom echten Netzwerk getrennt, also hätten seine Ergebnisse keine Aussage. Prüfen Sie, dass Nesting für diesen Container eingeschaltet ist",

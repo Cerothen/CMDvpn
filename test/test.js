@@ -300,11 +300,21 @@ test('Ping and DNS lookups: through the chosen tunnel, in use, spare or beside, 
 });
 test('Speed test providers: checked, and only sent to public addresses', () => {
   const S = require('../app/speed'), no = (b, field) => A.throws(() => S.clean({ name: 'x', ...b }), e => e.field === field, JSON.stringify(b));
-  for (const x of S.BUILTIN) { if (x.kind === 'ookla') { no(x, 'kind'); continue; } const { id, whole, ...rest } = x; A.deepEqual(S.clean(rest), rest); }
+  for (const x of S.BUILTIN) { if (x.kind === 'ookla' || x.kind === 'fast') { no(x, 'kind'); continue; } const { id, whole, ...rest } = x; A.deepEqual(S.clean(rest), rest); }
   for (const url of ['ftp://files.example.net/a', 'file:///etc/passwd', 'files.example.net/a', 'http://192.168.1.5/a', 'http://127.1/a', 'http://[::1]/a', 'http://localhost/a', 'https://me:secret@files.example.net/a', '']) no({ kind: 'download', url }, 'url');
   for (const host of ['', '-R', 'a b.com', '10.0.0.1', 'nas', 'x.com;id']) no({ kind: 'iperf3', host }, 'host');
   no({ kind: 'iperf3', host: 'files.example.net', port: 0 }, 'port'); no({ kind: 'iperf3', host: 'files.example.net', port: 5201, portTo: 5200 }, 'portTo'); no({ kind: 'iperf3', host: 'files.example.net', secs: 31 }, 'secs'); no({ kind: 'download', url: 'https://files.example.net/a', size: 5000 }, 'size'); no({ kind: 'ping' }, 'kind');
   A.deepEqual(S.clean({ name: ' Mine ', kind: 'iperf3', host: 'files.example.net', url: 'x', extra: 1 }), { name: 'Mine', kind: 'iperf3', host: 'files.example.net', port: 5201, portTo: 5201, secs: 5 });
+});
+test('Speed tests with fast.com: servers are found the way its page does, and side by side downloads are measured together', () => {
+  const { fast, together } = require('../app/speed'), gone = f => A.throws(f, /named no servers/);
+  A.equal(fast.script('<body><script src="/vendor.js"></script><script defer src="/app-a1b2c3.js"></script>'), 'https://fast.com/app-a1b2c3.js'); gone(() => fast.script('<html>')); A.throws(() => fast.script('<script src="http://192.168.1.1/app.js">'), /private network/);
+  A.equal(fast.api('x={https:!0,endpoint:e,token:"YXNkZg+=abc",urlCount:5}'), 'https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZg%2B%3Dabc&urlCount=4'); gone(() => fast.api('var token=1'));
+  const u = n => `https://c${n}.oca.example.net/speedtest?c=nl&t=a%3D`, files = (l, mb = 50) => fast.files(JSON.stringify({ targets: l.map(url => ({ url })) }), mb).map(String);
+  A.deepEqual(files([u(1), u(2), u(3), u(4), u(5)]), [1, 2, 3, 4].map(n => `https://c${n}.oca.example.net/speedtest/range/0-12499999?c=nl&t=a%3D`)); A.match(files([u(1)])[0], /0-24999999\?/, 'no more than a server sends');
+  for (const l of [[], ['https://10.0.0.1/speedtest'], ['http://c1.oca.example.net/speedtest'], ['https://c1.oca.example.net/other'], ['file:///etc/passwd']]) gone(() => files(l)); for (const s of ['', '{}', 'null', '{"targets":[{}]}']) gone(() => fast.files(s, 50));
+  const s = (size, first, end) => ({ size, first, end }); A.equal(together([s(1e6, 1, 2)]), 8e6); A.equal(together([s(1e6, 1, 2), s(1e6, 1, 2)]), 16e6);
+  A.equal(together([s(1e6, 1, 2), s(1e6, 1, 2), s(1e6, 1, 11)]), 16.8e6, 'one slow server does not drag the rest down');
 });
 test('Speed results of different providers: one scale, and no VPN looks faster than what was measured', () => {
   const S = require('../app/speed'), T = (id, source, mbps, o) => ({ id, source, t: 9, ...(mbps ? { mbps } : { error: 'x' }), ...o });
@@ -391,7 +401,7 @@ test('Speed tests of one VPN, with another provider, and results that only count
   const file = JSON.parse((await c.call('export', { password: 'demo-password' })).text); A.equal(file.gateway.speedSources.length, 2);
   for (const id of [moved.id, home.id]) A.equal((await c.call('removeSource', { id })).code, 200); s = await c.call('status'); A.equal(s.settings.speed.source, 'cloudflare'); A.equal((await c.call('removeSource', { id: 'cloudflare' })).code, 400); A.equal((await c.call('saveSource', { id: 'cloudflare', name: 'x', kind: 'download', url: 'https://files.example.net/a' })).code, 400);
   const bad = JSON.parse(JSON.stringify(file)); bad.gateway.speedSources[0].host = '10.0.0.1'; A.equal((await c.call('import', { data: bad })).code, 400);
-  A.equal((await c.call('import', { data: file })).code, 200); s = await c.on(); A.equal(s.settings.speed.source, moved.id); A.equal(s.speed.sources.length, 8);
+  A.equal((await c.call('import', { data: file })).code, 200); s = await c.on(); A.equal(s.settings.speed.source, moved.id); A.equal(s.speed.sources.length, 9);
   delete file.gateway.speedSources; delete file.gateway.speed.source; A.equal((await c.call('import', { data: file })).code, 200, 'a file from before there were providers'); s = await c.on(); A.equal(s.settings.speed.source, 'cloudflare'); noLeaks(d);
 });
 test('Scheduled leak checks, history, health address and data totals', async t => {

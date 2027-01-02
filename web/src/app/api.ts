@@ -12,7 +12,7 @@ export interface Lookup { vpn: string; server: string; name: string; type: strin
 /** One ping test of an address. `name` is what was typed in, or blank for the VPN server. */
 export interface Pinged { vpn: string; name: string; ip: string; ms: number | null; jitter: number | null; loss: number; to: 'server' | 'internet' | '' }
 /** Where speed tests download from. */
-export interface Source { id: string; name: string; kind: 'download' | 'iperf3' | 'ookla'; url?: string; /** MB for each VPN. */ size?: number; host?: string; port?: number; portTo?: number; /** Seconds for each VPN. */ secs?: number; builtIn: boolean }
+export interface Source { id: string; name: string; kind: 'download' | 'iperf3' | 'fast' | 'ookla'; url?: string; /** MB for each VPN. */ size?: number; host?: string; port?: number; portTo?: number; /** Seconds for each VPN. */ secs?: number; builtIn: boolean }
 /** So much data, up and down together, over n units. `start` is a day on which a period starts, such as "2026-12-01". */
 export interface Limit { bytes: number; n: number; unit: 'hour' | 'day' | 'week' | 'month'; start: string }
 /** The current period of a limit. */

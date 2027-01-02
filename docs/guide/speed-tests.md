@@ -19,6 +19,15 @@ The **main** provider tests every VPN that isn't linked to others. After you cho
 
 The test always runs inside the VPN, so a server at home can't be used. iperf3 measures the download, from the server to you. If you change a provider's address or amount, its earlier results stop counting.
 
+## fast.com
+
+You can also test with fast.com, Netflix's speed test. It is built in and needs no setup.
+
+- **How it tests:** it downloads up to 50 MB from up to four of Netflix's servers at once. Netflix chooses servers near the VPN.
+- **Streaming:** these are the servers that Netflix's films come from. A provider that slows down streaming shows here, and may look fast elsewhere. It doesn't tell whether Netflix itself lets the VPN in.
+- **Privacy:** Netflix sees the public IP of the VPN, not your home address.
+- **If it stops working:** Netflix has no official way for other programs to use fast.com, so a change there can break this test. The result then says so, and the next provider of the VPN is tried.
+
 ## Ookla Speedtest
 
 You can also test with the official Speedtest tool from Ookla, the one behind speedtest.net. Link it to VPNs like any other provider. It finds the nearest server itself.

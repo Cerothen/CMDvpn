@@ -248,6 +248,10 @@ const scenarios = {
     const fromVpn = async (what, n) => { const l = seen(); if (/iperf3/.test(what)) return; check(`Speed: ${what} came from VPN ${n}`, l.length > 0 && l.at(-1).src === EXIT(n), l.slice(-2)); };
     const file = await add({ name: 'File', kind: 'download', url: 'http://files.test/200MB.bin', size: 20 }), iperf = await add({ name: 'iperf3', kind: 'iperf3', host: 'files.test', port: 5201, portTo: 5202, secs: 2 }), gone = await add({ name: 'Gone', kind: 'iperf3', host: 'files.test', port: 5209 });
     await run('a file, after a redirect, in use', { id: ids[0], source: file }, 1); await run('a file, beside', { id: ids[1], source: file }, 2);
+    for (const i of [0, 1]) { // fast.com: every step, from the page to the servers it names
+      const was = lines(`${T}/net.log`).length; await must('speedNow', { id: ids[i], source: 'fast' }); await settled('fast.com', x => !x.speed.running, 60); const r = await last(), got = lines(`${T}/net.log`).slice(was).filter(x => x.kind === 'web' && /^(api\.)?fast\.com|^oca\d/.test(x.name));
+      check(`Speed: fast.com, VPN ${i + 1}`, r.mbps > 0 && r.source === 'fast', r); check(`Speed: fast.com, every request came from VPN ${i + 1}`, got.length === 5 && got.every(x => x.src === EXIT(i + 1)), got);
+    }
     await run('iperf3, in use', { id: ids[0], source: iperf }, 1);
     const tx = async n => Number((await sh(`ip netns exec vpn${n} cat /sys/class/net/tun0/statistics/tx_bytes`)).trim()), was = [await tx(1), await tx(2)];
     await run('iperf3, beside', { id: ids[1], source: iperf }, 2); const more = [await tx(1) - was[0], await tx(2) - was[1]]; check('Speed: iperf3 beside used only the tunnel under test', more[1] > 1e6 && more[0] < more[1] / 5, more);

@@ -1769,6 +1769,7 @@
     "theSpeedTestFileIs": "Il file del test di velocità è troppo piccolo per misurare",
     "theSpeedTestSiteKeeps": "Il sito del test di velocità continua a rimandare il test a un altro indirizzo",
     "theSpeedTestSiteRefused": "Il sito del test di velocità ha rifiutato questa VPN ({{code}})",
+    "fastComNamedNoServersToTestWithItMayHaveChanged": "fast.com non ha indicato alcun server per il test. Forse il sito è cambiato",
     "theSpeedTestWasInterrupted": "Il test di velocità è stato interrotto",
     "theTestClientHasNo": "Il client di prova non ha un collegamento con il gateway. Nel contenitore, esegui: systemctl restart vpngw-test; journalctl -u vpngw-testlink -n 20",
     "theTestClientIsNot": "Il client di prova non è isolato dalla rete reale, quindi i suoi risultati non significherebbero nulla. Controlla che il nesting sia attivo per questo contenitore",

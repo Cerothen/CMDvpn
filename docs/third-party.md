@@ -42,5 +42,5 @@ install it, because [its license](https://www.speedtest.net/about/eula) doesn't 
 
 Exact versions are in `web/package-lock.json`, `setup.sh` and `packaging/nfpm.yaml`.
 
-WireGuard is a registered trademark of Jason A. Donenfeld. OpenVPN is a trademark of OpenVPN Inc. Ookla and Speedtest are trademarks of Ookla, LLC. CMDvpn isn't affiliated with them, or with any other
+WireGuard is a registered trademark of Jason A. Donenfeld. OpenVPN is a trademark of OpenVPN Inc. Ookla and Speedtest are trademarks of Ookla, LLC. Netflix and FAST.com are trademarks of Netflix, Inc. CMDvpn isn't affiliated with them, or with any other
 project or company named here.

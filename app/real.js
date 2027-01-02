@@ -1,6 +1,6 @@
 'use strict';
 // Everything the controller does to the actual system, in one place so tests can swap it out.
-const fs = require('fs'), net = require('net'), https = require('https'), http = require('http'), { execFile } = require('child_process'), { webAddress } = require('./speed');
+const fs = require('fs'), net = require('net'), https = require('https'), http = require('http'), { execFile } = require('child_process'), { webAddress, fast, together } = require('./speed');
 exports.run = (cmd, args, input) => new Promise((ok, no) => {
   const p = execFile(cmd, args, { timeout: 30000, maxBuffer: 8e6 }, (e, out, err) => e ? no(new Error(`${cmd}: ${(err || e.message).trim().split('\n').pop()}`)) : ok(out));
   if (input !== undefined) p.stdin.end(input);
@@ -46,7 +46,7 @@ exports.gid = name => { const l = fs.readFileSync('/etc/group', 'utf8').split('\
 exports.uid = name => { const l = fs.readFileSync('/etc/passwd', 'utf8').split('\n').find(x => x.startsWith(name + ':')); if (!l) throw new Error(`User ${name} is missing`); return Number(l.split(':')[2]); };
 exports.setResolv = ip => fs.writeFileSync('/etc/resolv.conf', `nameserver ${ip}\n`);
 // Speed tests use curl because it can be tied to one tunnel ("if!vpn1"), whatever the routes say.
-const curl = (dev, args) => new Promise(ok => execFile('curl', ['-q', '-s', '-4', '--interface', `if!${dev}`, ...args], { timeout: 20000 }, (e, out) => ok(out || '')));
+const curl = (dev, args) => new Promise(ok => execFile('curl', ['-q', '-s', '-4', '--interface', `if!${dev}`, ...args], { timeout: 20000, maxBuffer: 8e6 }, (e, out) => ok(out || '')));
 exports.viaIp = async dev => (/^ip=(\S+)/m.exec(await curl(dev, ['--max-time', '6', 'https://1.1.1.1/cdn-cgi/trace'])) || [])[1] || '';
 // Pings and DNS lookups through one tunnel. See probe.py for the jobs and answers.
 exports.probe = (dev, job) => new Promise((ok, no) => {
@@ -58,21 +58,37 @@ exports.probe = (dev, job) => new Promise((ok, no) => {
   p.stdin.on('error', () => {}); p.stdin.end(JSON.stringify({ dev, ...job }));
 });
 // lookup finds a host's address through the VPN in use. Neither tool may look anything up itself.
-exports.speed = (dev, site, lookup) => ({ iperf3, ookla }[site.kind] || download)(dev, site, lookup);
+exports.speed = (dev, site, lookup) => ({ iperf3, ookla, fast: fastCom }[site.kind] || download)(dev, site, lookup);
 const through = (dev, size, before) => { const moved = exports.bytes(dev).rx - before; if (moved < size * 0.9) throw new Error('The speed test did not go through this VPN'); return moved; };
+const at = (u, ip) => ['--resolve', `${u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}:${ip}`], refused = code => new Error(`The speed test site refused this VPN (${code})`);
 async function download(dev, site, lookup) { // for up to 10 seconds
   let u = webAddress(site.url);
   for (let hop = 0; hop < 4; hop++) {
     const ip = await lookup(u.hostname), before = exports.bytes(dev).rx, t = Date.now(), part = site.whole ? [] : ['-r', `0-${site.size * 1e6 - 1}`];
-    const out = await curl(dev, ['-g', '-o', '/dev/null', '--proto', '=http,https', '--connect-timeout', '5', '--max-time', '10', ...part, '--resolve', `${u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}:${ip}`, '-w', '%{http_code} %{size_download} %{time_starttransfer} %{time_total} %{time_connect} %{redirect_url}', u.href]);
+    const out = await curl(dev, ['-g', '-o', '/dev/null', '--proto', '=http,https', '--connect-timeout', '5', '--max-time', '10', ...part, ...at(u, ip), '-w', '%{http_code} %{size_download} %{time_starttransfer} %{time_total} %{time_connect} %{redirect_url}', u.href]);
     const [code, size, first, total, connect] = out.split(' ').map(Number), next = out.split(' ')[5];
     if (code >= 300 && code < 400 && next) { u = webAddress(next); continue; }
-    if (code !== 200 && code !== 206 || !(size > 0) || !(total > first)) throw new Error(code && code !== 200 && code !== 206 ? `The speed test site refused this VPN (${code})` : 'The speed test download failed');
+    if (code !== 200 && code !== 206 || !(size > 0) || !(total > first)) throw code && code !== 200 && code !== 206 ? refused(code) : new Error('The speed test download failed');
     if (size < 1e6 && total < 9) throw new Error('The speed test file is too small to measure with');
     const moved = through(dev, size, before);
     return { bps: size * 8 / (total - first), all: moved * 8000 / (Date.now() - t), ms: Math.round(connect * 1000) };
   }
   throw new Error('The speed test site keeps sending the test on to another address');
+}
+async function fastCom(dev, site, lookup) { // see fast in speed.js. Side by side from a few servers, as its page does, for up to 10 seconds
+  const read = async url => {
+    const u = webAddress(url), out = await curl(dev, ['-g', '--proto', '=https', '--connect-timeout', '5', '--max-time', '10', ...at(u, await lookup(u.hostname)), '-w', '\n%{http_code}', u.href]), i = out.lastIndexOf('\n'), code = Number(out.slice(i + 1));
+    if (code !== 200) throw code ? refused(code) : new Error('The speed test download failed'); return out.slice(0, i);
+  };
+  const files = fast.files(await read(fast.api(await read(fast.script(await read(site.url))))), site.size), found = []; let error;
+  for (const u of files) try { found.push([u, await lookup(u.hostname)]); } catch (e) { error = e; } // one server less is no reason to stop
+  if (!found.length) throw error;
+  const before = exports.bytes(dev).rx, t = Date.now();
+  const out = await curl(dev, ['-Z', '--parallel-immediate', '-g', '--proto', '=https', '--connect-timeout', '5', '--max-time', '10', ...found.flatMap(([u, ip]) => at(u, ip)), '-w', '%{http_code} %{size_download} %{time_starttransfer} %{time_total} %{time_connect}\n', ...found.flatMap(([u]) => ['-o', '/dev/null', u.href])]);
+  const all = out.trim().split('\n').map(l => l.split(' ').map(Number)).map(([code, size, first, end, connect]) => ({ code, size, first, end, connect })), good = all.filter(x => (x.code === 200 || x.code === 206) && x.size > 0 && x.end > x.first);
+  if (!good.length) { const no = all.find(x => x.code >= 300); throw no ? refused(no.code) : new Error('The speed test download failed'); }
+  const moved = through(dev, good.reduce((n, x) => n + x.size, 0), before);
+  return { bps: together(good), all: moved * 8000 / (Date.now() - t), ms: Math.round(Math.min(...good.map(x => x.connect)) * 1000) };
 }
 async function ookla(dev) { // the controller has closed every other way for it, see onlyThrough() in net.js
   const before = exports.bytes(dev).rx, r = await exports.ookla({ cmd: 'test' }); if (r.error) throw Object.assign(new Error(r.error), { missing: r.missing });

@@ -1769,6 +1769,7 @@
     "theSpeedTestFileIs": "Le fichier du test de débit est trop petit pour mesurer",
     "theSpeedTestSiteKeeps": "Le site de test de débit renvoie sans cesse le test vers une autre adresse",
     "theSpeedTestSiteRefused": "Le site de test de débit a refusé ce VPN ({{code}})",
+    "fastComNamedNoServersToTestWithItMayHaveChanged": "fast.com n'a indiqué aucun serveur pour le test. Le site a peut-être changé",
     "theSpeedTestWasInterrupted": "Le test de débit a été interrompu",
     "theTestClientHasNo": "Le client de test n'a pas de lien avec la passerelle. Dans le conteneur, lancez : systemctl restart vpngw-test; journalctl -u vpngw-testlink -n 20",
     "theTestClientIsNot": "Le client de test n'est pas isolé du vrai réseau, donc ses résultats ne voudraient rien dire. Vérifiez que l'imbrication (nesting) est activée pour ce conteneur",

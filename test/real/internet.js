@@ -5,7 +5,7 @@
 //   node internet.js router LOG ADDRESS PUBLIC   the home router, which tells its public address to whoever asks (NAT-PMP)
 //   node internet.js dns ADDRESS       a VPN's own DNS server: asks the internet, so its lookups come from the VPN's address
 const dgram = require('dgram'), net = require('net'), https = require('https'), fs = require('fs'), path = require('path');
-const [mode, arg] = process.argv.slice(2), NAMES = { 'www.speedtest.net': '192.0.2.50', 'example.com': '192.0.2.1', 'cloudflare.com': '192.0.2.2', 'speed.cloudflare.com': '192.0.2.50', 'api.github.com': '192.0.2.60', 'files.test': '192.0.2.50', 'lists.test': '192.0.2.50', 'dns.test': '192.0.2.70', 'listed.test': '192.0.2.99', 'vpn1.test': '203.0.113.11', 'vpn2.test': '203.0.113.12', 'vpn3.test': '203.0.113.13' };
+const [mode, arg] = process.argv.slice(2), NAMES = { 'www.speedtest.net': '192.0.2.50', 'example.com': '192.0.2.1', 'cloudflare.com': '192.0.2.2', 'speed.cloudflare.com': '192.0.2.50', 'api.github.com': '192.0.2.60', 'files.test': '192.0.2.50', 'fast.com': '192.0.2.50', 'api.fast.com': '192.0.2.50', 'oca1.test': '192.0.2.50', 'oca2.test': '192.0.2.50', 'lists.test': '192.0.2.50', 'dns.test': '192.0.2.70', 'listed.test': '192.0.2.99', 'vpn1.test': '203.0.113.11', 'vpn2.test': '203.0.113.12', 'vpn3.test': '203.0.113.13' };
 const log = o => fs.appendFileSync(arg, JSON.stringify({ t: Date.now(), ...o }) + '\n');
 function question(q) { const labels = []; let i = 12; while (q[i]) { labels.push(q.toString('latin1', i + 1, i + 1 + q[i])); i += q[i] + 1; } return { name: labels.join('.').toLowerCase(), type: q.readUInt16BE(i + 1), end: i + 5 }; }
 function answer(q, src) {
@@ -45,6 +45,10 @@ if (mode === 'dns') {
     if (q.url === '/list.txt') return s.end('# a list\n192.0.2.96/30\n0.0.0.0 tracker.test\n');
     if (q.url === '/hook') { let b = ''; q.on('data', d => { b += d; }); return q.on('end', () => { log({ src, kind: 'hook', body: b }); s.end('ok'); }); }
     if (q.url === '/cdn-cgi/trace') return s.end(`ip=${src}\nloc=NL\n`);
+    // fast.com: its page, script and API, and two of the servers it names. A third one has no address.
+    if (q.headers.host === 'fast.com') return s.end(q.url === '/' ? '<script src="/app-1a2b3c.js"></script>' : q.url === '/app-1a2b3c.js' ? 'e={https:!0,token:"c29tZXRva2Vu",urlCount:5}' : '');
+    if (q.headers.host === 'api.fast.com') { const ok = q.url.includes('token=c29tZXRva2Vu'); s.writeHead(ok ? 200 : 403); return s.end(JSON.stringify({ targets: ['oca1', 'gone', 'oca2'].map(n => ({ url: `https://${n}.test/speedtest?c=nl&t=x` })) })); }
+    if (q.url.startsWith('/speedtest/range/0-')) return s.end(Buffer.alloc(Number(q.url.split(/[-?]/)[1]) + 1));
     if (q.url === '/200MB.bin' && !q.headers.range) { s.writeHead(400); return s.end(); } // a test that would fetch all of it
     if (q.url.startsWith('/__down') || q.url === '/200MB.bin') { let left = q.headers.range ? Number(q.headers.range.split('-')[1]) + 1 : Number(new URL(q.url, 'https://x').searchParams.get('bytes')); if (q.headers.range) s.writeHead(206); const b = Buffer.alloc(65536), more = () => { while (left > 0) { const n = Math.min(left, b.length); left -= n; if (!s.write(b.subarray(0, n))) return s.once('drain', more); } s.end(); }; return more(); }
     if (q.url.startsWith('/repos/')) return s.end(fs.existsSync(path.join(DIST, 'releases.json')) ? fs.readFileSync(path.join(DIST, 'releases.json')) : '[]');

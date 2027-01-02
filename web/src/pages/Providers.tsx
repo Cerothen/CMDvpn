@@ -15,7 +15,7 @@ import { Option } from '../kit/Option';
 import { ItemList } from '../kit/ItemList';
 
 type Num = number | string;
-const KIND = () => ({ download: t('providers.download'), iperf3: 'iperf3', ookla: 'Ookla' });
+const KIND = () => ({ download: t('providers.download'), fast: t('providers.download'), iperf3: 'iperf3', ookla: 'Ookla' });
 const whole = (v: Num, lo: number, hi: number, message: string) => (v !== '' && Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi ? '' : message);
 /** What a test with it does. */
 export const loads = (x: Source, vpn?: string) => { const through = vpn ? `"${vpn}"` : t('providers.eachVpn'); return x.kind === 'ookla' ? t('providers.ooklaLoads', { through }) : x.kind === 'iperf3' ? t('providers.downloadsForSecondsFromAn', { secs: x.secs, through }) : t('providers.downloadsUpToMbThrough', { size: x.size, through }); };
