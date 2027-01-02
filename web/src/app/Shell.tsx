@@ -1,6 +1,6 @@
-import { ActionIcon, Alert, AppShell, Avatar, Badge, Breadcrumbs, Burger, Button, Group, Menu, NavLink, ScrollArea, Stack, Tabs, Text, Title } from '@mantine/core';
+import { ActionIcon, Alert, AppShell, Avatar, Badge, Breadcrumbs, Button, Group, Menu, NavLink, ScrollArea, Stack, Tabs, Text, Title } from '@mantine/core';
 import { useDisclosure, useDocumentTitle } from '@mantine/hooks';
-import { IconCheck, IconKey, IconLogout, IconPalette, IconSearch, IconUserCog } from '@tabler/icons-react';
+import { IconCheck, IconKey, IconLogout, IconMenu2, IconPalette, IconSearch, IconUserCog, IconX } from '@tabler/icons-react';
 import { Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { EditorStack, useEditor } from '../kit/EditorStack';
@@ -74,7 +74,8 @@ function Frame() {
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-            <Burger color="var(--mantine-color-text)" opened={open} onClick={toggle} hiddenFrom="sm" size="sm" aria-label={t('shell.menu')} />
+            {/* An icon in the colour of the breadcrumbs, like the search button. Mantine's Burger has hairlines made of backgrounds, which look darker. */}
+            <ActionIcon variant="transparent" color="var(--mantine-color-text)" size="lg" ml={-6} onClick={toggle} hiddenFrom="sm" aria-label={t('shell.menu')} aria-expanded={open}>{open ? <IconX size={26} /> : <IconMenu2 size={26} />}</ActionIcon>
             <Group visibleFrom="sm" w={206} gap="xs" wrap="nowrap"><Logo /><Text fw={600} ff="heading" fz={22}>{APP}</Text></Group>
             <Breadcrumbs>{crumbs.map((c, i) => <Text key={c} size="sm" fw={i === crumbs.length - 1 ? 600 : undefined}>{c}</Text>)}</Breadcrumbs>
           </Group>

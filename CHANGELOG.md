@@ -22,7 +22,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 - A failed Ookla Speedtest has a short note in the list. **View log** has the rest.
 - While Ookla Speedtest tested a VPN that isn't the default, its DNS lookups could go through the default VPN. They never left the VPNs.
 - Results of the leak watch that are marked as false alarms no longer count as problems under **Statistics**.
-- The menu button on phones was black on dark themes.
+- The menu button on phones was too dark on dark themes. It is now an icon as light as the text beside it.
 - Ookla Speedtest and isolated clients no longer share a routing table.
 - systemd-networkd no longer removes the gateway's routes and routing rules when it restarts. If it does remove a route to a VPN server, the gateway puts it back within seconds, and the VPN no longer stands still for half a minute.
 
