@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 # Each group has ports of its own, below 20000, where those of the DNS service start.
 t=$(mktemp -d); fail=0; i=0; pids=()
-for g in '^(VPN files|DNS|Second|Clients|Web|Leak judge|OIDC)' '^(Kill switch|Lookups)' '^Groups: (who|clients|addresses)' '^Isolated' '^Groups: with' '^Groups: 40' '^(SOCKS5|HTTP proxy|OpenVPN)' '^Gateway: [^e]' '^Gateway: e' '^Leak tests: pass' '^Leak tests: a client' '^Speed' '^Ping' '^Scheduled' '^Totals' '^(Names|Statistics|Usage)' '^Switching VPNs' '^Going back' '^Best' '^Hot spare' '^Data limits' '^Alert' '^Devices' '^Leak watch' '^(Backup DNS|Updates|Automatic updates|Export)' '^Settings backups' '^(Saved|Editing|System|Live|Interface)'; do
+for g in '^(VPN files|DNS|Second|Clients|Web|Leak judge|OIDC)' '^(Kill switch|Lookups)' '^Groups: (who|clients|addresses)' '^Isolated' '^Groups: with' '^Groups: 40' '^(SOCKS5|HTTP proxy|OpenVPN)' '^Gateway: [^e]' '^Gateway: e' '^Leak tests: pass' '^Leak tests: a (client|provider)' '^Speed' '^Ping' '^Scheduled' '^Totals' '^(Names|Statistics|Usage)' '^Switching VPNs' '^Going back' '^Best' '^Hot spare' '^Data limits' '^Alert' '^Devices' '^Leak watch' '^(Backup DNS|Updates|Automatic updates|Export)' '^Settings backups' '^(Saved|Editing|System|Live|Interface)'; do
   i=$((i+1)); PORTS=$((10000+i*300)) node --test --test-reporter=spec --test-name-pattern="$g" test/test.js > "$t/$i" 2>&1 & pids+=($!)
 done
 node --test --test-reporter=spec test/dns.test.js > "$t/dns" 2>&1 & pids+=($!)

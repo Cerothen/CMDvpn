@@ -504,6 +504,17 @@ echo '{"type":"result","ping":{"latency":12.3},"download":{"bandwidth":5000000,"
     await must('disconnect'); await settled('everything to stop', x => x.state === 'stopped' && !x.busy); await allCut('All VPNs off');
     for (const n of who) { const l = lines(`${T}/${n}.log`), bad = l.filter(x => !may[n].map(EXIT).concat('blocked').includes(x.got)); check(`${n}: ${l.length} attempts, each blocked or from VPN ${may[n].join(' or ')}`, l.length > 200 && !bad.length, bad.slice(0, 5)); } await caught();
   },
+  // Something else in the container removes the lock in the routing, as systemd-networkd does when it restarts. It has to come back within seconds, and nothing may get out.
+  async rules() {
+    const count = async () => Number(await inside('ip rule | wc -l')), net = () => inside('systemctl restart systemd-networkd; sleep 1');
+    await start(await openvpn(1)); await on(1); await working('Before', 1); const full = await count(), st = (await must('status')).settings; await must('settings', { ...st, leakWatch: 1 });
+    const seen = async (what, t) => { const s = await settled('the leak watch', x => x.watch.t > t, 100); const c = s.watch.checks.find(x => x.name === 'The lock in the routing is complete'); check(`${what}: the leak watch says which rules were gone`, !c.ok && /Missing: 5094, .*32800$/.test(c.detail), c); };
+    const back = async what => { await until(`${what}: the lock to come back`, async () => await count() === full && !(await inside('ip route show default')).trim(), 12); check(`${what}: the lock is back within seconds`, true); };
+    let t = Date.now(); await inside('ip rule flush; ip rule add pref 32766 lookup main; ip rule add pref 32767 lookup default; ip route add default via 192.168.50.1'); check('Rules removed: they were gone', await count() < 5); await back('Rules removed'); await working('Rules removed', 1); await seen('Rules removed', t);
+    // networkd only looks after network cards where it can't write to /sys, as in a Proxmox container
+    await inside('mount -o remount,ro /sys; printf "[Match]\\nName=eth0\\n[Network]\\nAddress=192.168.50.60/24\\nGateway=192.168.50.1\\n" > /etc/systemd/network/eth0.network'); await net(); check('systemd-networkd restarted: it leaves the rules alone', await count() === full); await back('systemd-networkd restarted'); await working('systemd-networkd restarted', 1);
+    t = Date.now(); await inside('rm /etc/systemd/networkd.conf.d/cmdvpn.conf'); await net(); await back('systemd-networkd removed everything'); await working('systemd-networkd removed everything', 1); await seen('systemd-networkd removed everything', t); await caught();
+  },
   // Proves the observers work: with the kill switch and the lock in the routing removed by hand, all three must notice.
   async alarm() {
     await start(await wireguard(1)); await on(1); await working('Before', 1); await noLeaks();

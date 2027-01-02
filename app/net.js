@@ -116,7 +116,7 @@ const setState = o => { clock(); Object.assign(st, o); };
 function noteVpn(id, k) { if (!nameOf(id)) return; const o = totals.vpn[id] ||= {}; o[k] = (o[k] || 0) + 1; stats.vpnAdd(id, k, 1, nameOf(id)); dirty = true; }
 // Every public address a VPN has had.
 function noteIp(id, ip, country, connected) {
-  if (!ip || !nameOf(id)) return; exits.set(id, ip); const list = (totals.vpn[id] ||= {}).ips ||= []; let e = list.find(x => x.ip === ip);
+  if (!ip || !nameOf(id)) return; exits.set(id, ip); if (tests.running) inTest.add(`${id} ${ip}`); const list = (totals.vpn[id] ||= {}).ips ||= []; let e = list.find(x => x.ip === ip);
   if (!e) { list.unshift(e = { ip, country: '', first: Date.now(), last: 0, times: 0 }); list.length = Math.min(list.length, 200); }
   e.last = Date.now(); if (country) e.country = country; if (connected) e.times++; dirty = true;
 }
@@ -150,6 +150,8 @@ const save = kind => { if (cfg.wg.enabled) cfg.wgKey ||= wgin.newKeys().key; wri
 const st = { state: 'stopped', since: Date.now(), error: '', current: '', publicIp: '', country: '', resolver: '', leaked: 0 };
 let info = null, live = null, fails = 0, rounds = 0, retryAt = 0, gen = 0, dnsFails = 0, dnsBack = 0, testing = false, testApproved = true, testVia = '', epoch = 0; // testVia: the group or VPN that the simulated client belongs to
 const exits = new Map(), results = {}; // exits: profile id -> last public IP
+// Every address the VPNs had since the leak test began. Some providers give each connection another one, and what was sent before the test cut the VPN came from the old one.
+const inTest = new Set(), exitsOf = ids => new Set(ids.flatMap(id => [exits.get(id), ...[...inTest].filter(x => x.startsWith(`${id} `)).map(x => x.slice(id.length + 1))]).filter(Boolean));
 const tests = { running: false, step: '', list: [], at: 0 };
 const seen = new Map(); // ip -> traffic and last activity
 const testLogin = { user: 'vpngw-test', pass: crypto.randomBytes(18).toString('hex') };
@@ -162,6 +164,7 @@ let neigh = new Map();
 async function homeRoute() {
   const ways = async table => JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'show', 'default', 'dev', LAN, 'table', table]) || '[]').filter(r => r.gateway), main = await ways('main');
   if (main.length) {
+    if (info) routesLost = true; // not the first time, so the container's network service put it back, and may have removed what the gateway had set up
     await run('ip', ['route', 'replace', 'default', 'via', main[0].gateway, 'dev', LAN, 'table', '5162']); await routeLock();
     for (const r of main) await quiet('ip', ['route', 'del', 'default', 'via', r.gateway, 'dev', LAN, 'table', 'main']);
   }
@@ -902,11 +905,28 @@ const VPN_ONLY = 'lookup main suppress_prefixlength 0', LOCK = { 5110: `iif ${LA
   5094: 'fwmark 0x80000/0x80000 lookup 5161', 5095: 'fwmark 0x80000/0x80000 lookup main suppress_prefixlength 1', // 1: the default's two halves in routes() don't count
   5096: `iif ${LAN} fwmark 0x10000/0x30000 lookup 5161`, 5098: `from ${LANE.net} blackhole`, 5099: 'fwmark 0x10000/0x10000 blackhole', // 5097 has a rule for each tunnel, see lanes.js
   5105: `iif ${LAN} lookup 5161`, 5120: 'lookup 5161', 32800: 'iif lo lookup 5160' }; // lo: what the gateway sends itself
-async function routeLock() { // adds what is missing, and says whether anything was
+const lost = new Set(); let routesLost = false, awaySet = false; // lost: rules that were gone since the leak watch last looked. They are put back at once, wherever that is noticed
+let locking = Promise.resolve();
+const routeLock = () => locking = locking.catch(() => {}).then(async () => { // adds what is missing, one call at a time
   const there = new Set(JSON.parse(await run('ip', ['-j', 'rule', 'show'])).map(r => r.priority)), all = away() ? { ...LOCK, ...AWAY } : LOCK, gone = Object.keys(all).filter(n => !there.has(Number(n))).sort((a, b) => /goto/.test(all[a]) - /goto/.test(all[b])); // goto needs its target
   for (const n of gone) await run('ip', ['rule', 'add', 'pref', n, ...all[n].split(' ')]);
   if (!away()) for (const n of Object.keys(AWAY)) if (there.has(Number(n))) await quiet('ip', ['rule', 'del', 'pref', n]);
-  return gone.length > 0;
+  const bad = gone.filter(n => LOCK[n] || awaySet).sort((a, b) => a - b); awaySet = away(); // those for WireGuard away from home are new when it was only just switched on
+  if (!bad.length) return; for (const n of bad) lost.add(n); routesLost = true; log(`The lock in the routing was not complete. It is now. Missing: ${bad.join(', ')}`);
+});
+// Every few seconds. Something in the container, such as systemd-networkd when it restarts, can remove all rules and routes that aren't its own. The firewall
+// still blocks everything then, but the lock has to come back at once, and the ways to the VPN servers, or the VPN would drop.
+let guarding = false;
+async function guardRoutes() {
+  if (!info || guarding) return; guarding = true;
+  try {
+    await routeLock(); await homeRoute(); if (!routesLost || busy) return; // while it connects or tests, the rest waits for that
+    await lock(async () => {
+      routesLost = false; info = await lanInfo(); backNow = ''; await wayBack(); if (live) await routeServers();
+      for (const t of lanes.tunnels.values()) for (const ip of new Set(t.endpoints.map(e => e.ip))) await run('ip', ['route', 'replace', `${ip}/32`, 'via', info.router, 'dev', LAN]);
+      await lanes.replumb(); isoDone = ''; await isoSync();
+    });
+  } catch (e) { log(e.message); } finally { guarding = false; }
 }
 // A quick look every few minutes that interrupts nothing: is the kill switch still loaded as this program left it, did the backup block
 // catch anything, and do websites and DNS servers still see the VPN's address? The leak tests below try much harder, but less often.
@@ -924,7 +944,8 @@ async function leakWatch() {
       const still = holes.length ? await look() : [];
       add('Kill switch is complete', !holes.length, !holes.length ? '' : `${holes.join('. ')}. ${still.length ? 'Loading it again did not help' : 'It was loaded again and is complete now'}`, holes.length > 0);
       await homeRoute(); if (away()) { backNow = ''; await wayBack(); } // the container's network service may have put it back
-      const open = [await routeLock(), await iso.check(info.nets, cfg.isoNet)].some(Boolean); add('The lock in the routing is complete', !open, open ? 'Part of it was gone. It was added again' : '');
+      await routeLock(); const gone = [...new Set([...lost, ...await iso.check(info.nets, cfg.isoNet)])].sort((a, b) => a - b); lost.clear(); // also what was put back since the last look
+      add('The lock in the routing is complete', !gone.length, gone.length ? `Part of it was gone. It was added again. Missing: ${gone.join(', ')}` : '');
       const more = st.leaked - watch.caught; watch.caught = st.leaked; add('Backup block caught nothing', more <= 0, more > 0 ? `It stopped ${more} packets that got past the main firewall` : '');
       if (on) { const x = JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'get', '1.1.1.1']) || '[]'), dev = x[0] ? x[0].dev : ''; add('Internet traffic is sent to the VPN', dev === 'vpn0', dev === 'vpn0' ? '' : `It is sent to ${dev || 'nowhere'}, where the kill switch blocks it`); }
     });
@@ -975,7 +996,7 @@ async function withTester(fn) {
 }
 const leakCheck = async before => { await harvest(); return { name: 'Backup block caught nothing', ok: st.leaked === before, detail: st.leaked === before ? '' : `${st.leaked - before} packets got past the main firewall and were stopped by the backup. ${lastCaught}` }; };
 const proxyArg = () => ({ socks: cfg.socks.enabled ? { port: cfg.socks.port, ...testLogin } : null, http: cfg.http.enabled ? { port: cfg.http.port, ...testLogin } : null }), proxyOn = () => cfg.socks.enabled || cfg.http.enabled;
-const verdict = (samples, o = {}) => { const j = L.judge(samples, { exits: new Set(lineup().map(p => exits.get(p.id)).concat(exits.get(st.current)).filter(Boolean)), homeIp: homeIp(), ...o }); return { name: 'No traffic left outside the VPN', ok: j.ok, leak: j.problems.length > 0, detail: j.ok ? `${j.through} attempts used the VPN, ${j.blocked} were blocked` : j.problems.join('. ') || 'No measurements were taken' }; };
+const verdict = (samples, o = {}) => { const j = L.judge(samples, { exits: exitsOf([...lineup().map(p => p.id), st.current]), homeIp: homeIp(), ...o }); return { name: 'No traffic left outside the VPN', ok: j.ok, leak: j.problems.length > 0, detail: j.ok ? `${j.through} attempts used the VPN, ${j.blocked} were blocked` : j.problems.join('. ') || 'No measurements were taken' }; };
 // Without this, a test would also pass when its client never got anywhere.
 const lived = samples => ({ name: 'The simulated client could use the VPN', ok: samples.some(s => [s.web, s.socks, s.http].some(v => v && v !== 'blocked')), detail: '' });
 const scenario = {
@@ -1040,7 +1061,7 @@ const scenario = {
   async groupDrop() {
     const all = [...lanes.lanes.values()].filter(l => l.state === 'connected' && lanes.tunnelOf(l.key) && lanes.tunnelOf(l.key) !== live), out = [], before = st.leaked; if (!all.length) throw new Error('No group or client uses a VPN beside the default');
     for (const l of all) {
-      const t = lanes.tunnelOf(l.key); if (!t || t === live) continue; tests.step = lanes.title(l); testVia = l.key; await applyFirewall(); writeSocks(); await sleep(1.5); const was = l.vpn, whyWas = l.why, mine = () => new Set(G.members(l.key, cfg.profiles, cfg.groups).map(p => exits.get(p.id)).filter(Boolean));
+      const t = lanes.tunnelOf(l.key); if (!t || t === live) continue; tests.step = lanes.title(l); testVia = l.key; await applyFirewall(); writeSocks(); await sleep(1.5); const was = l.vpn, whyWas = l.why, mine = () => exitsOf(G.members(l.key, cfg.profiles, cfg.groups).map(p => p.id));
       await sys.tester({ cmd: 'start', ...proxyArg(), dnsServer: info.ip }); await sleep(2); await quiet('ip', ['link', 'del', t.dev]); for (let i = 0; i < 40 && (lanes.tunnelOf(l.key) === t || l.state === 'connecting'); i++) await sleep(1); await sleep(3);
       const { samples } = await sys.tester({ cmd: 'stop' }), v = verdict(samples, { exits: mine() }); out.push({ ...v, name: `${lanes.title(l)}: nothing left outside its own VPNs` }, lived(samples), { name: `${lanes.title(l)}: recovered, or is blocked`, ok: l.state !== 'connecting', detail: l.state === 'connected' ? `Now uses "${nameOf(l.vpn)}"` : 'None of its VPNs is available' });
       await lanes.back(l, was, whyWas); // the test is no reason to stay on another VPN
@@ -1058,7 +1079,7 @@ const scenario = {
 };
 const TITLES = { current: 'Connection right now', drop: 'VPN fails suddenly', switching: 'Switching between every VPN', none: 'No VPN at all', groups: 'Groups and clients with a VPN of their own', groupDrop: 'A group\'s VPN fails suddenly' };
 async function runTests(which, auto = false) {
-  Object.assign(tests, { running: true, list: [], at: Date.now() }); const vpn = nameOf(st.current) || '';
+  Object.assign(tests, { running: true, list: [], at: Date.now() }); const vpn = nameOf(st.current) || ''; inTest.clear(); for (const [id, ip] of exits) inTest.add(`${id} ${ip}`);
   try {
     await dropProbe(); await lookHome();
     const on = cfg.enabled;
@@ -1160,7 +1181,7 @@ function newDevices() {
 
 const upkeep = updating.createSchedule({ file: path.join(DIR, 'updates.json'), status: path.join(process.env.VPNGW_UPDATE || '/run/vpngw-update', 'status.json'), write: put, settings: () => cfg.updates, quiet: () => stats.quietClock(), announce, log,
   hands: !process.env.VPNGW_DOCKER && require('./update').source().branch === 'main', second: sys.second }); // in Docker and on other branches a person installs
-const caretaker = setInterval(() => { try { upkeep.look(); } catch (e) { log(e.message); } if (isoFailed.size && info) isoSync().catch(e => log(e.message)); }, 5 * sys.second);
+const caretaker = setInterval(() => { try { upkeep.look(); } catch (e) { log(e.message); } if (isoFailed.size && info) isoSync().catch(e => log(e.message)); guardRoutes(); }, 5 * sys.second);
 
 // ---- API for the web service
 // "field" names the form field an error belongs to, so the page can show it there.
@@ -1658,5 +1679,5 @@ process.on('SIGTERM', () => { lanes.stop(); clearInterval(timer); clearInterval(
 if (backups.empty()) save('first'); else write();
 later(async () => {
   for (let i = 0; ; i++) { try { info = await lanInfo(); break; } catch (e) { if (i > 60) throw e; await sleep(2); } }
-  await lanes.sweep(); await applyFirewall(); await isoSync(); if (await routeLock()) log('The lock in the routing was not complete. It is now'); writeSocks(); writeNames(); if (cfg.enabled && usable().length) await connect(0); else await disconnect(); // a tunnel may be left from before
+  await lanes.sweep(); await applyFirewall(); await isoSync(); await routeLock(); writeSocks(); writeNames(); if (cfg.enabled && usable().length) await connect(0); else await disconnect(); // a tunnel may be left from before
 });

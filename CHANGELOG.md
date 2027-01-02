@@ -5,6 +5,12 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+### Fixed
+- The leak test "VPN fails suddenly" could report "an address that is not a known VPN address" when the provider gives each connection another public address. Addresses a VPN had earlier in the same test now count as its own. Your home address is still reported.
+- The lock in the routing is checked every 5 seconds and put back at once. Before, missing rules waited for the next leak watch or reconnect.
+- The leak watch now also reports routing rules that were put back before it looked, and says which ones were missing. In some cases it said that the lock was complete.
+- systemd-networkd no longer removes the gateway's routes and routing rules when it restarts.
+
 ## v2027.01.02.0111
 
 VPN groups, isolated clients, WireGuard for devices, the HTTP proxy and encrypted DNS are new. They pass the automatic tests, with made-up networks and VPNs, but haven't been tried in a real home yet.

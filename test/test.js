@@ -567,10 +567,16 @@ test('Going back up the list: once stable, once a day, or not at all, and never 
   await c.call('settings', { ...FAST, failback: { ...FAST.failback, mode: 'daily', at: '03:00' } }); await fall(); flag('dead-203.0.113.9', false); await wait(1500); s = await c.call('status'); A.equal(s.current, ch); A.equal(s.failback.state, 'daily'); A.equal(new Date(s.failback.at).getMinutes(), 0); A.ok(s.failback.at > Date.now());
   for (const [k, v] of [['mode', 'x'], ['after', -1], ['every', 0], ['at', '25:00'], ['wait', 99], ['to', 'x']]) A.equal((await c.call('settings', { ...FAST, failback: { ...FAST.failback, [k]: v } })).field, k); noLeaks(d);
 });
+test('Leak tests: a provider that gives each connection another address is no leak', async t => {
+  const { c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', SET); flag('rotating'); await add(c, 'nl'); const before = (await c.on()).publicIp;
+  let r = await c.tests(['drop']); A.ok(r[0].ok, JSON.stringify(r)); A.notEqual((await c.on()).publicIp, before, 'it did get another one');
+  await add(c, 'ch'); r = await c.tests(['drop', 'switching']); A.deepEqual(r.map(x => x.ok), [true, true], JSON.stringify(r)); await c.on();
+  flag('weak-both'); r = await c.tests(['drop']); A.ok(!r[0].checks[0].ok); A.match(r[0].checks[0].detail, /192\.0\.2\.77/, 'the home address still counts as a leak');
+});
 test('Leak watch: quiet when sound, repairs a removed kill switch, and notices the home address', async t => {
   const { d, port, c, flag } = await boot(t), W = { ...SET, leakWatch: 1 }; await c.call('login', { password: 'demo-password' }); await c.call('settings', W); let s = await c.until(x => x.watch.t, 'runs without a VPN too'); A.ok(s.watch.ok);
   await add(c, 'nl'); await c.on(); s = await c.until(x => x.watch.checks.length >= 5, 'full look'); A.ok(s.watch.ok, JSON.stringify(s.watch)); A.equal(JSON.parse((await get(port + 1, '/health')).body).leakWatch, 'passed');
-  flag('unlocked'); s = await c.until(x => !x.watch.ok, 'missing routing lock'); A.ok(!s.watch.leak); A.match(s.watch.checks.find(x => !x.ok).detail, /was gone\. It was added again/); await c.until(x => x.watch.ok, 'added again');
+  flag('unlocked'); s = await c.until(x => !x.watch.ok, 'missing routing lock'); A.ok(!s.watch.leak); A.match(s.watch.checks.find(x => !x.ok).detail, /was gone\. It was added again\. Missing: 5094, .*32800$/); await c.until(x => x.watch.ok, 'added again');
   flag('holed'); s = await c.until(x => x.watch.leak, 'noticed'); A.match(s.watch.checks[0].detail, /not loaded\. It was loaded again/); A.equal((await get(port + 1, '/health')).code, 503); await c.until(x => x.watch.ok, 'and repaired'); A.equal((await get(port + 1, '/health')).code, 200);
   await c.call('settings', { ...W, homeIp: '198.51.100.24' }); s = await c.until(x => x.watch.leak, 'home address'); A.equal(s.watch.checks.filter(x => x.leak).length, 2); A.ok(JSON.parse((await c.call('history')).text).watch.length >= 2); await c.call('settings', { ...W, leakWatch: 0 }); s = await c.call('status'); A.ok(s.watch.ok && !s.watch.t); noLeaks(d);
 });

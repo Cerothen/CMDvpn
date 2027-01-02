@@ -209,6 +209,7 @@ function createLanes(x) {
     // The default takes over a tunnel from here. What is left to do is giving it the name vpn0.
     release(p) { const t = tunnels.get(p.id); if (!t || !t.ready || t.signature !== x.signature(p)) return null; tunnels.delete(p.id); return t; },
     async drop(id) { const t = tunnels.get(id); if (t) await remove(t); },
+    async replumb() { for (const t of all()) if (t.plumbed) await plumb(t); }, // after something else removed their routes and rules
     async closeAll() { await Promise.all([...tunnels.values()].map(t => remove(t))); },
     devs: () => [...tunnels.values()].map(t => t.dev).filter(Boolean),
     async watch(homeIp) { // for the leak watch: is each tunnel still the only way for its clients?

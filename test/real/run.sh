@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # The longest ones first. Too many at once starve each other, and then what they wait for comes too late.
-all=(isolated auto devices groups together secure openvpn failover alerts providers spare restart docker dns wireguard speed ping update alarm) PACKAGE=${PACKAGE:-}
+all=(isolated auto devices groups together secure openvpn failover alerts providers spare restart docker dns wireguard speed ping update rules alarm) PACKAGE=${PACKAGE:-}
 if [ -n "$PACKAGE" ]; then all=(package); fi
 if [ -n "${PART:-}" ]; then some=(); for i in "${!all[@]}"; do if [ $((i % ${PART#*/} + 1)) = "${PART%/*}" ]; then some+=("${all[i]}"); fi; done; all=("${some[@]}"); fi
 run=("${@:-${all[@]}}") image=cmdvpn-real-test logs=$(mktemp -d) id=$$

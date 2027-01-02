@@ -460,6 +460,8 @@ if [ -d /etc/NetworkManager ]; then
   mkdir -p /etc/NetworkManager/conf.d; printf '[main]\ndns=none\nrc-manager=unmanaged\n' > /etc/NetworkManager/conf.d/cmdvpn.conf
   systemctl reload NetworkManager 2>/dev/null || true
 fi
+# When systemd-networkd starts again it removes every route and routing rule that isn't its own, and with them the lock in the routing.
+mkdir -p /etc/systemd/networkd.conf.d; printf '[Network]\nManageForeignRoutes=no\nManageForeignRoutingPolicyRules=no\n' > /etc/systemd/networkd.conf.d/cmdvpn.conf
 if [ -L /etc/resolv.conf ]; then cat /etc/resolv.conf > /etc/resolv.new; rm /etc/resolv.conf; mv /etc/resolv.new /etc/resolv.conf; fi
 chown vpngw-net /etc/resolv.conf
 

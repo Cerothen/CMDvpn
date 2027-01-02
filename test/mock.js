@@ -22,7 +22,8 @@ if (D && flag('openvpn')) setInterval(() => { try { JSON.parse(fs.readFileSync(p
 // The tunnels' own routing tables, and which marks and source addresses lead to them (see LANE in lib.js).
 const tables = {}, owner = {}, marks = {}, froms = {}, lo = new Set();
 const devOf = from => { if (!from) return 'vpn0'; const d = tables[froms[from]]; return lo.has(from) && d in tun && (d === 'vpn0' || nft.send(rules, { oif: d, uid: 'vpngw-net', s: from, d: '1.1.1.1', proto: 'tcp', dport: 443 }) === d) ? d : ''; };
-const exit = (dev = 'vpn0') => ({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[tun[dev]] || '';
+let made = 0; // tunnels so far. "rotating" stands for a provider that gives each connection another public address
+const exit = (dev = 'vpn0') => (({ '203.0.113.9': '198.51.100.24', '203.0.113.10': '198.51.100.88', '203.0.113.11': '198.51.100.140' })[tun[dev]] || '').replace(/\d+$/, n => Number(n) + (flag('rotating') ? made % 40 : 0));
 const works = (dev = 'vpn0') => !!tun[dev] && !flag('dead-' + tun[dev]);
 exports.second = Number(process.env.MOCK_SECOND || 20);
 exports.iface = n => n === TEST.dev || n in tun;
@@ -95,7 +96,7 @@ const act = async (cmd, a, input) => {
   if (/link del wgin0/.test(s)) { need('wgin0'); delete tun.wgin0; return ''; }
   if (/syncconf wgin0/.test(s)) { need('wgin0'); fs.copyFileSync(a[2], path.join(D, 'wgin0.seen')); return ''; }
   if (/show wgin0 latest-handshakes/.test(s)) return flag('shakes') ? fs.readFileSync(path.join(D, 'shakes'), 'utf8') : '';
-  if ((m = /link add (vpn\w+)/.exec(s))) { if (m[1] in tun) throw new Error('File exists'); tun[m[1]] = ''; return ''; }
+  if ((m = /link add (vpn\w+)/.exec(s))) { if (m[1] in tun) throw new Error('File exists'); tun[m[1]] = ''; made++; return ''; }
   if ((m = /link del (vpn\w+)/.exec(s))) { need(m[1]); delete tun[m[1]]; return ''; }
   if ((m = /setconf (vpn\w+)/.exec(s))) { need(m[1]); tun[m[1]] = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
   if ((m = /link set dev (vpn\w+) name (vpn\w+)/.exec(s))) { need(m[1]); if (m[2] in tun || flag('no-rename')) throw new Error('File exists'); tun[m[2]] = tun[m[1]]; for (const t in tables) if (tables[t] === m[1]) tables[t] = m[2]; delete tun[m[1]]; return ''; }

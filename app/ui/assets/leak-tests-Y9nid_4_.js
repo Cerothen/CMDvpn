@@ -29,6 +29,8 @@ Two tests are about clients that are bound to a [group](groups.md) or a single V
 
 A quick look every few minutes: is the kill switch complete, did the backup block catch anything, do websites and DNS servers see the VPN, and are the clients of each group sent to its own VPN. A leak test tries much harder.
 
+If part of the lock in the routing was gone, the numbers after **Missing** are the routing rules that were put back. The firewall blocks traffic on its own in the meantime.
+
 ## What it can't see
 
 Check a real device once too. The tests can't see how a device itself is set up. See [Connecting a device](connecting-a-device.md#check-it).

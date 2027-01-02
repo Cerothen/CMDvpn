@@ -66,7 +66,7 @@ function createIsolated(x) {
     const there = JSON.parse(await x.run('ip', ['-j', 'rule', 'show'])), have = new Set(there.map(ruleText));
     for (const r of want) if (!have.has(r)) await x.run('ip', ['rule', 'add', 'pref', ...r.split(' ')]);
     const keep = new Set(want); for (const r of there) if (ours(r) && !keep.has(ruleText(r))) await x.quiet('ip', ['rule', 'del', 'pref', ...ruleText(r).split(' ')]);
-    return want.some(r => !have.has(r));
+    return want.filter(r => !have.has(r)).map(r => r.split(' ')[0]);
   }
   const links = async () => JSON.parse(await x.quiet('ip', ['-j', '-d', 'link', 'show']) || '[]');
   // Makes the network ports what they should be. Called after the firewall knows the new ones, and before it forgets the old ones.
@@ -93,7 +93,7 @@ function createIsolated(x) {
     for (const a of (JSON.parse(await x.quiet('ip', ['-j', '-4', 'addr', 'show', 'dev', dev]) || '[]')[0] || {}).addr_info || []) if (a.local !== keep) await x.quiet('ip', ['addr', 'del', `${a.local}/${a.prefixlen}`, 'dev', dev]);
     await x.quiet('ip', ['-4', 'route', 'flush', 'table', 'main', 'dev', dev]);
   }
-  const check = (nets, pool) => rules(rulesFor(now, nets, pool, lan)); // puts back what is missing, and says whether anything was
+  const check = (nets, pool) => rules(rulesFor(now, nets, pool, lan)); // puts back what is missing, and says which
   function tell(places) {
     const line = JSON.stringify(places.map(({ dev, ip, gw }) => ({ dev, ip, gw }))); if (line === sent && child || !places.length && !child) { sent = line; return; }
     sent = line; if (!places.length) { child.kill(); child = null; return; } if (!child) start(); else child.stdin.write(line + '\n');
