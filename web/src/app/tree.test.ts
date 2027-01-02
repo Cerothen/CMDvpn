@@ -9,4 +9,4 @@ const inCode = unique([...code.matchAll(/<Option id="([\w-]+)"/g)].map((m) => m[
 const inTree = unique([...tree.flatMap((g) => g.pages).flatMap((p) => [p, ...(p.tabs ?? [])]), ...kinds].flatMap((x) => x.options ?? []).map((o) => o.id));
 
 it('maps every option that is on a page or in an editor, and no other', () => expect(inTree).toEqual(inCode));
-it('maps every kind of window (leak results and editing several items at once belong to their page)', () => expect(unique([...kinds, ...views].map((k) => k.id))).toEqual(unique(editorKinds().filter((k) => !['leak', 'vpnbulk', 'clientbulk'].includes(k)))));
+it('maps every kind of window (leak results, their logs and editing several items at once belong to their page)', () => expect(unique([...kinds, ...views].map((k) => k.id))).toEqual(unique(editorKinds().filter((k) => !['leak', 'testLog', 'vpnbulk', 'clientbulk'].includes(k)))));

@@ -180,7 +180,9 @@ async function homeRoute() {
     await run('ip', ['route', 'replace', 'default', 'via', main[0].gateway, 'dev', LAN, 'table', '5162']); await routeLock();
     for (const r of main) await quiet('ip', ['route', 'del', 'default', 'via', r.gateway, 'dev', LAN, 'table', 'main']);
   }
-  return ((main[0] || (await ways('5162'))[0]) || {}).gateway;
+  const known = (main[0] || (await ways('5162'))[0] || {}).gateway; if (known || !info) return known;
+  // The container's network service removed both. The router is still the one from before, or the gateway would have no way to any VPN server until a restart.
+  await run('ip', ['route', 'replace', 'default', 'via', info.router, 'dev', LAN, 'table', '5162']); routesLost = true; return info.router;
 }
 async function lanInfo() {
   const a = JSON.parse(await run('ip', ['-j', '-4', 'addr', 'show', 'dev', LAN])), r = await homeRoute();
@@ -654,11 +656,11 @@ async function onlyThrough(dev, dns, fn) {
   const me = { dev, dns }, uid = sys.uid('vpngw-speed'), rule = ['rule', 'del', 'pref', '5093'];
   try {
     await lock(async () => {
-      if (!sys.iface(dev)) throw new Stopped('Interrupted'); ookla = me; await quiet('ip', rule); await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', '5163']);
-      await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5163']); await applyFirewall();
+      if (!sys.iface(dev)) throw new Stopped('Interrupted'); ookla = me; await quiet('ip', rule); await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', '5164']);
+      await run('ip', ['rule', 'add', 'pref', '5093', 'uidrange', `${uid}-${uid}`, 'lookup', '5164']); await applyFirewall();
     });
     return await fn();
-  } finally { await lock(async () => { if (ookla !== me) return; ookla = null; await applyFirewall(); await quiet('ip', rule); await quiet('ip', ['route', 'flush', 'table', '5163']); }); }
+  } finally { await lock(async () => { if (ookla !== me) return; ookla = null; await applyFirewall(); await quiet('ip', rule); await quiet('ip', ['route', 'flush', 'table', '5164']); }); }
 }
 const sameServer = (endpoints, tunnel) => endpoints.some(e => tunnel.endpoints.some(x => x.ip === e.ip));
 async function endpointsOf(c, ok) { // looked up through the VPN in use
@@ -930,10 +932,14 @@ let guarding = false;
 async function guardRoutes() {
   if (!info || guarding) return; guarding = true;
   try {
-    await routeLock(); await homeRoute(); if (!routesLost || busy) return; // while it connects or tests, the rest waits for that
+    await routeLock(); await homeRoute();
+    // The tunnels' way to their servers comes first and doesn't wait for the lock: the health check holds it while it waits for a tunnel that stands still.
+    const have = new Set(JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'show', 'dev', LAN]) || '[]').map(r => r.dst.replace('/32', '')));
+    const up = () => [st.state === 'connected' && live, spare && spare.ready && spare, ...[...lanes.tunnels.values()].filter(t => t.ready)].filter(Boolean);
+    for (const t of up()) for (const { ip } of t.endpoints) if (!have.has(ip) && up().includes(t)) { have.add(ip); routesLost = true; await run('ip', ['route', 'replace', `${ip}/32`, 'via', info.router, 'dev', LAN]); }
+    if (!routesLost || busy) return; // while it connects or tests, the rest waits for that
     await lock(async () => {
-      routesLost = false; info = await lanInfo(); backNow = ''; await wayBack(); if (live) await routeServers();
-      for (const t of lanes.tunnels.values()) for (const ip of new Set(t.endpoints.map(e => e.ip))) await run('ip', ['route', 'replace', `${ip}/32`, 'via', info.router, 'dev', LAN]);
+      routesLost = false; info = await lanInfo(); backNow = ''; await wayBack();
       await lanes.replumb(); isoDone = ''; await isoSync();
     });
   } catch (e) { log(e.message); } finally { guarding = false; }
@@ -954,7 +960,7 @@ async function leakWatch() {
       const still = holes.length ? await look() : [];
       add('Kill switch is complete', !holes.length, !holes.length ? '' : `${holes.join('. ')}. ${still.length ? 'Loading it again did not help' : 'It was loaded again and is complete now'}`, holes.length > 0);
       await homeRoute(); if (away()) { backNow = ''; await wayBack(); } // the container's network service may have put it back
-      await routeLock(); const gone = [...new Set([...lost, ...await iso.check(info.nets, cfg.isoNet)])].sort((a, b) => a - b); lost.clear(); // also what was put back since the last look
+      await routeLock(); const own = await iso.check(info.nets, cfg.isoNet), gone = [...new Set([...lost, ...own])].sort((a, b) => a - b); lost.clear(); // also what was put back since the last look
       add('The lock in the routing is complete', !gone.length, gone.length ? `Part of it was gone. It was added again. Missing: ${gone.join(', ')}` : '');
       const more = st.leaked - watch.caught; watch.caught = st.leaked; add('Backup block caught nothing', more <= 0, more > 0 ? `It stopped ${more} packets that got past the main firewall` : '');
       if (on) { const x = JSON.parse(await quiet('ip', ['-j', '-4', 'route', 'get', '1.1.1.1']) || '[]'), dev = x[0] ? x[0].dev : ''; add('Internet traffic is sent to the VPN', dev === 'vpn0', dev === 'vpn0' ? '' : `It is sent to ${dev || 'nowhere'}, where the kill switch blocks it`); }

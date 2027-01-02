@@ -343,7 +343,15 @@ test('Speed tests with Ookla Speedtest: after its terms were accepted, and only 
   await c.call('editProfiles', { ids: [nl, ch], providers: { how: 'set', ids: ['ookla', 'cloudflare'] } }); A.equal((await ooklaRow()).status, 'bad'); let l = await run({ id: ch }, 2); A.deepEqual(l.map(x => [x.source, x.mbps || 0]), [['cloudflare', 94], ['ookla', 0]], 'not installed, so the next one is tried'); A.match(l[1].error, /not installed/);
   flag('ookla'); A.equal((await c.call('ooklaInfo')).version, 'Speedtest by Ookla 1.2.0.84'); A.equal((await ooklaRow()).status, 'ok'); fs.writeFileSync(path.join(d, 'calls'), '');
   l = await run({ id: ch }, 1); A.deepEqual([l[0].source, l[0].mbps], ['ookla', 94]); await run({ id: nl }, 1); await wait(60); A.deepEqual(calls().match(/Ookla Speedtest, which can use .*/g).map(x => x.split(' ').at(-1)), ['vpn1', 'vpn0']);
-  A.match(calls(), /ip route replace default dev vpn1 table 5163\nip rule add pref 5093 uidrange 990-990 lookup 5163/); A.match(calls(), /meta skuid "vpngw-speed" udp dport 53 dnat ip to /); A.match(calls().split('table inet vpngw {').at(-1), /^ {2}meta skuid "vpngw-speed" drop$/m, 'closed again'); A.equal(calls().split('rule add pref 5093').length, 3); noLeaks(d);
+  A.match(calls(), /ip route replace default dev vpn1 table 5164\nip rule add pref 5093 uidrange 990-990 lookup 5164/); A.match(calls(), /meta skuid "vpngw-speed" udp dport 53 dnat ip to /); A.match(calls().split('table inet vpngw {').at(-1), /^ {2}meta skuid "vpngw-speed" drop$/m, 'closed again'); A.equal(calls().split('rule add pref 5093').length, 3); noLeaks(d);
+});
+test('Speed tests with Ookla Speedtest: a failure says why', () => {
+  const read = (...l) => JSON.parse(require('child_process').execFileSync('python3', ['-c', 'import json, sys; sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True; import ookla; print(json.dumps(ookla.read(sys.stdin.buffer.read())))', path.join(__dirname, '../app')], { input: l.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join('\n') }));
+  const log = (message, level = 'error') => ({ type: 'log', message, level }), last = 'Configuration - Could not retrieve or read configuration (ConfigurationError)';
+  A.equal(read(log('Configuration - Cannot retrieve configuration document (403)'), log(last), { error: last }).error, 'Ookla Speedtest failed: Ookla refuses the public address of this VPN (403)');
+  A.equal(read("[2027-01-01 12:00:00.000] [error] Configuration - Couldn't resolve host name (HostNotFoundException)", { error: last }).error, `Ookla Speedtest failed: Configuration - Couldn't resolve host name (HostNotFoundException); ${last}`);
+  A.equal(read(log('Starting', 'info')).error, 'Ookla Speedtest gave no result');
+  A.deepEqual(read(log('Slow', 'warning'), { type: 'result', ping: { latency: 9 }, download: { bandwidth: 1000, bytes: 5 } }), { bps: 8000, bytes: 5, ms: 9 });
 });
 test('Speed tests of one VPN, with another provider, and results that only count for the main one', async t => {
   const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', { ...SET, order: 'best' }); await add(c, 'nl', 'ch', 'us'); let s = await c.on(); const [nl, ch, us] = s.profiles.map(p => p.id);

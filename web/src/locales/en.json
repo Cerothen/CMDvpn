@@ -1997,6 +1997,7 @@
     "isoOwnPort": "The gateway uses that port itself. Choose another, such as 8443",
     "acceptOoklasTermsFirstOpenOoklaSpeedtestUnderSpeedTestProvid": "Accept Ookla's terms first. Open Ookla Speedtest under Speed test providers",
     "ooklaSpeedtestIsNotInstalledOpenItUnderSpeedTestProvidersToS": "Ookla Speedtest is not installed. Open it under Speed test providers to see how",
+    "ooklaRefusesAddress": "Ookla refuses the public address of this VPN (403)",
     "ooklaSpeedtestFailed": "Ookla Speedtest failed: {{error}}",
     "ooklaSpeedtestGaveNoResult": "Ookla Speedtest gave no result",
     "ooklaSpeedtestTookTooLong": "Ookla Speedtest took too long",

@@ -32,19 +32,23 @@ def version():
 
 def read(out):
     """One JSON object per line: the result, and what went wrong."""
-    said = ''
+    said = []
     for line in out.decode(errors='replace').split('\n'):
         try:
             o = json.loads(line)
         except ValueError:
-            continue
+            o = {'error': line.split('[error]', 1)[1]} if '[error]' in line else None
         if not isinstance(o, dict):
             continue
         down = o.get('download')
         if o.get('type') == 'result' and isinstance(down, dict) and down.get('bandwidth', 0) > 0:
             return {'bps': down['bandwidth'] * 8, 'bytes': down.get('bytes', 0), 'ms': (o.get('ping') or {}).get('latency', 0)}
-        said = str(o.get('error') or (o.get('message') if o.get('level') == 'error' else '') or said)
-    return {'error': f'Ookla Speedtest failed: {said[:200]}' if said else 'Ookla Speedtest gave no result'}
+        why = str(o.get('error') or (o.get('message') if o.get('level') in ('error', 'warning') else '') or '').strip()
+        if why and why not in said:  # the last one only sums up, and the reason comes before it
+            said.append(why)
+    if any('(403)' in x for x in said):  # its website does that to addresses it takes for robots
+        return {'error': 'Ookla Speedtest failed: Ookla refuses the public address of this VPN (403)'}
+    return {'error': f"Ookla Speedtest failed: {'; '.join(said)[:400]}" if said else 'Ookla Speedtest gave no result'}
 
 
 def answer(job):
