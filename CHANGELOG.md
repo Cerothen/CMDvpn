@@ -5,8 +5,12 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+### New
+- **Mark as false alarm**, for results of the leak tests and the leak watch that you judged to be harmless. They stay in the history but no longer count as a leak. Under **Checks > Leak tests**.
+
 ### Fixed
 - The leak test "VPN fails suddenly" could report "an address that is not a known VPN address" when the provider gives each connection another public address. Addresses a VPN had earlier in the same test now count as its own. Your home address is still reported.
+- After an update from v2026.12.31.1646 with a hot spare, one rule of the lock in the routing could be missing for a minute, until the leak watch added it. It only concerns clients that are bound to a VPN or group, and the firewall blocked those on its own.
 - The lock in the routing is checked every 5 seconds and put back at once. Before, missing rules waited for the next leak watch or reconnect.
 - The leak watch now also reports routing rules that were put back before it looked, and says which ones were missing. In some cases it said that the lock was complete.
 - systemd-networkd no longer removes the gateway's routes and routing rules when it restarts.

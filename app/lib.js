@@ -148,6 +148,12 @@ const WG = { dev: 'wgin0', net: '100.127.250.0/24', ip: '100.127.250.1', mark: '
 // Isolated clients, each on a network port of its own (see isolated.js). mark: packets and connections from the home network to one of their
 // forwarded ports. inner: addresses that only mean something inside the gateway. pool: where their networks are, unless the settings say so.
 const ISO = { mark: 0x200000, table: 5163, inner: '100.127.224.0/19', pool: '10.213.0.0/18' };
+// The lock in the routing, the same as in lockdown.sh (setup.sh). See net.js.
+const VPN_ONLY = 'lookup main suppress_prefixlength 0', lockRules = lan => ({ 5110: `iif ${lan} ${VPN_ONLY}`, 5111: `iif ${lan} blackhole`, 5112: `iif ${TEST.dev} ${VPN_ONLY}`, 5113: `iif ${TEST.dev} blackhole`, 5114: `iif ${WG.dev} ${VPN_ONLY}`, 5115: `iif ${WG.dev} blackhole`,
+  5100: `iif ${lan} ipproto 17 dport 53 goto 5110`, 5101: `iif ${lan} ipproto 6 dport 53 goto 5110`, 5102: `iif ${lan} ipproto 17 dport 853 goto 5110`, 5103: `iif ${lan} ipproto 6 dport 853 goto 5110`,
+  5094: 'fwmark 0x80000/0x80000 lookup 5161', 5095: 'fwmark 0x80000/0x80000 lookup main suppress_prefixlength 1', // 1: the default's two halves in routes() don't count
+  5096: `iif ${lan} fwmark 0x10000/0x30000 lookup 5161`, 5098: `from ${LANE.net} blackhole`, 5099: 'fwmark 0x10000/0x10000 blackhole', // 5097 has a rule for each tunnel, see lanes.js
+  5105: `iif ${lan} lookup 5161`, 5120: 'lookup 5161', 32800: 'iif lo lookup 5160' }); // lo: what the gateway sends itself
 // Their part of the firewall. places: [{ dev, ip }], all of them. on: [[dev, ip, mark]], those with access now and the mark of their VPN.
 // forwards: from the home network, [{ proto, port, ip, toPort, only }]. ways: [[device, mark, DNS server]], the tunnels. vpnPorts: forwarded by the VPN.
 function isoRules({ places, on, pool, forwards = [] }, { L, N, home, ways, D, vpnPorts = [], asks = [], choice }) {
@@ -340,4 +346,4 @@ function firewallHoles(j) {
 // The rules without what changes by itself, to notice if something else changed them.
 const rulesPrint = j => JSON.stringify(j.nftables.filter(o => o.chain || o.rule || o.set).map(o => { const [k, { handle, ...v }] = Object.entries(o)[0]; if (k === 'set') delete v.elem; return [k, v]; }));
 
-module.exports = { LAN, LANE, ISO, isoRules, firewallHoles, rulesPrint, TEST, WG, judge, parseCidr, within, inNet, isPublic, hostOk, secureDns, dnsPick, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };
+module.exports = { lockRules, LAN, LANE, ISO, isoRules, firewallHoles, rulesPrint, TEST, WG, judge, parseCidr, within, inNet, isPublic, hostOk, secureDns, dnsPick, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };

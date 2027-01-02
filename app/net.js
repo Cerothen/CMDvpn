@@ -660,7 +660,7 @@ async function endpointsOf(c, ok) { // looked up through the VPN in use
 // Gives a tunnel beside the one in use its own way out, and returns the public address it has there.
 async function wayOut(dev, table, alive) {
   sys.loosePath(dev); await quiet('ip', ['rule', 'del', 'oif', dev, 'lookup', table]);
-  await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', table]); await run('ip', ['rule', 'add', 'oif', dev, 'lookup', table]);
+  await run('ip', ['route', 'replace', 'default', 'dev', dev, 'table', table]); await run('ip', ['rule', 'add', 'pref', '5092', 'oif', dev, 'lookup', table]); // without a number, Linux takes the one before the first rule, which the next version may need for the lock
   let ip = ''; for (let i = 0; i < 4 && !ip; i++) { alive(); ip = await sys.viaIp(dev); if (!ip) await sleep(1); }
   alive(); if (!ip) throw new Error('No traffic gets through this VPN'); return ip;
 }
@@ -900,17 +900,15 @@ const lanes = createLanes({ ownDns, sys, run, quiet, log, sleep, Stopped, LAN, a
 // ---- leak watch
 // The lock in the routing, from lockdown.sh: devices never use the route to the home router, even while there is no firewall.
 // 5160 has the routes for looking up VPN servers' names and 5161 the other local networks.
-const VPN_ONLY = 'lookup main suppress_prefixlength 0', LOCK = { 5110: `iif ${LAN} ${VPN_ONLY}`, 5111: `iif ${LAN} blackhole`, 5112: `iif ${TEST.dev} ${VPN_ONLY}`, 5113: `iif ${TEST.dev} blackhole`, 5114: `iif ${WG.dev} ${VPN_ONLY}`, 5115: `iif ${WG.dev} blackhole`,
-  5100: `iif ${LAN} ipproto 17 dport 53 goto 5110`, 5101: `iif ${LAN} ipproto 6 dport 53 goto 5110`, 5102: `iif ${LAN} ipproto 17 dport 853 goto 5110`, 5103: `iif ${LAN} ipproto 6 dport 853 goto 5110`,
-  5094: 'fwmark 0x80000/0x80000 lookup 5161', 5095: 'fwmark 0x80000/0x80000 lookup main suppress_prefixlength 1', // 1: the default's two halves in routes() don't count
-  5096: `iif ${LAN} fwmark 0x10000/0x30000 lookup 5161`, 5098: `from ${LANE.net} blackhole`, 5099: 'fwmark 0x10000/0x10000 blackhole', // 5097 has a rule for each tunnel, see lanes.js
-  5105: `iif ${LAN} lookup 5161`, 5120: 'lookup 5161', 32800: 'iif lo lookup 5160' }; // lo: what the gateway sends itself
+const LOCK = L.lockRules(LAN);
 const lost = new Set(); let routesLost = false, awaySet = false; // lost: rules that were gone since the leak watch last looked. They are put back at once, wherever that is noticed
 let locking = Promise.resolve();
+// Compares whole rules: another one with the same number is not the lock. "ip" has an order of its own, and names for 17 and 6.
+const sameRule = text => text.replace('/0xffffffff', '').replace(/\budp\b/, '17').replace(/\btcp\b/, '6').split(' ').sort().join(' ');
 const routeLock = () => locking = locking.catch(() => {}).then(async () => { // adds what is missing, one call at a time
-  const there = new Set(JSON.parse(await run('ip', ['-j', 'rule', 'show'])).map(r => r.priority)), all = away() ? { ...LOCK, ...AWAY } : LOCK, gone = Object.keys(all).filter(n => !there.has(Number(n))).sort((a, b) => /goto/.test(all[a]) - /goto/.test(all[b])); // goto needs its target
+  const there = new Set(JSON.parse(await run('ip', ['-j', 'rule', 'show'])).map(r => sameRule(isolated.ruleText(r)))), has = n => there.has(sameRule(`${n} ${all[n]}`)), all = away() ? { ...LOCK, ...AWAY } : LOCK, gone = Object.keys(all).filter(n => !has(n)).sort((a, b) => /goto/.test(all[a]) - /goto/.test(all[b])); // goto needs its target
   for (const n of gone) await run('ip', ['rule', 'add', 'pref', n, ...all[n].split(' ')]);
-  if (!away()) for (const n of Object.keys(AWAY)) if (there.has(Number(n))) await quiet('ip', ['rule', 'del', 'pref', n]);
+  if (!away()) for (const n of Object.keys(AWAY)) if (there.has(sameRule(`${n} ${AWAY[n]}`))) await quiet('ip', ['rule', 'del', 'pref', n]);
   const bad = gone.filter(n => LOCK[n] || awaySet).sort((a, b) => a - b); awaySet = away(); // those for WireGuard away from home are new when it was only just switched on
   if (!bad.length) return; for (const n of bad) lost.add(n); routesLost = true; log(`The lock in the routing was not complete. It is now. Missing: ${bad.join(', ')}`);
 });
@@ -960,9 +958,9 @@ async function leakWatch() {
       }
     }
     if (!tests.running) for (const x of await lanes.watch(homeIp())) add(x.name, x.ok, x.detail, x.leak);
-    const ok = list.every(x => x.ok), leak = list.some(x => x.leak), before = watch.ok && !watch.leak; Object.assign(watch, { t: Date.now(), ok, leak, checks: list }); stats.watched(ok);
+    const ok = list.every(x => x.ok), leak = list.some(x => x.leak), before = watch.ok && !watch.leak; Object.assign(watch, { t: Date.now(), ok, leak, checks: list, at: 0, dismissed: false }); // at: which entry of the history this is stats.watched(ok);
     alertWatch(list, ok, leak);
-    if (!ok) { record('watch', { ok, leak, vpn: nameOf(on) || '', checks: list.filter(x => !x.ok) }); log(`${leak ? 'LEAK WATCH: possible leak' : 'Leak watch found a problem'}. ${list.filter(x => !x.ok).map(x => x.detail).join('. ')}`); }
+    if (!ok) { record('watch', { ok, leak, vpn: nameOf(on) || '', checks: list.filter(x => !x.ok) }); watch.at = hist.watch[0].t; log(`${leak ? 'LEAK WATCH: possible leak' : 'Leak watch found a problem'}. ${list.filter(x => !x.ok).map(x => x.detail).join('. ')}`); }
     else if (!before) log('Leak watch: everything is fine again');
   } finally { watch.running = false; }
 }
@@ -1397,10 +1395,10 @@ const api = {
     const proxy = proxyStats(), tested = new Map(), speedOf = p => { const a = (tested.get(p.id) || []).filter(countsFor(p)), ok = a.filter(x => x.mbps && x.source === a[0].source).slice(0, 20).map(x => x.mbps).sort((x, y) => x - y); return a[0] ? { ...a[0], usual: ok.length > 2 ? ok[ok.length >> 1] : 0 } : null; };
     for (const x of hist.speeds) { const l = tested.get(x.id); if (l) l.push(x); else tested.set(x.id, [x]); }
     return { ...st, ...(live ? sys.bytes('vpn0') : { rx: 0, tx: 0 }), retryAt: st.state === 'down' ? retryAt : 0, enabled: cfg.enabled, busy: busy > 0, events: events.slice(0, 25), tests, histAt, since: st.since, totalsSince: totals.since,
-      lastLeak: hist.leaks[0] ? { t: hist.leaks[0].t, ok: hist.leaks[0].ok, leak: hist.leaks[0].leak } : null,
+      lastLeak: hist.leaks[0] ? { t: hist.leaks[0].t, ok: hist.leaks[0].ok, leak: hist.leaks[0].leak && !hist.leaks[0].dismissed, dismissed: !!hist.leaks[0].dismissed } : null,
       speed: { running: speeding, next: nextSpeed, pending: pending && nameOf(pending.id) ? { name: nameOf(pending.id), at: pending.at } : null, sources: allSources().map(x => ({ ...x, builtIn: speedSites.BUILTIN.includes(x) })) },
       ping: { running: reaching }, spare: !cfg.spare ? null : { id: spare ? spare.id : '', name: spare ? spare.name : '', state: spare ? spare.ready ? 'ready' : 'connecting' : 'none', error: spare ? '' : spareError }, ranking: ranked(usable()).map(({ p, score, speed, worth: w, ping, ...x }) => ({ id: p.id, ...x, ping: (pingOf(p.id) || { ms: 0 }).ms })),
-      failback: failbackView(), watch: { t: watch.t, ok: watch.ok, leak: watch.leak, checks: watch.checks }, quietHour: stats.quietClock(),
+      failback: failbackView(), watch: { t: watch.t, ok: watch.ok, leak: watch.leak && !watch.dismissed, dismissed: !!watch.dismissed, checks: watch.checks }, quietHour: stats.quietClock(),
       lan: info && { ip: info.ip, router: info.router, own: info.own }, ...people(proxy),
       groups: lanes.groupsView(),
       profiles: cfg.profiles.map(p => { const c = parsed(p); const { ips, ...sum } = totals.vpn[p.id] || {}; return { id: p.id, name: p.name, enabled: isOn(p), ...limitView('vpn', p), type: c.type, server: c.remotes[0].host, port: c.remotes[0].port, proto: c.remotes[0].proto, needsAuth: !!c.needsAuth, user: p.user || '', login: p.login || '', providers: p.providers || [], current: p.id === st.current, link: linkOf(p), exit: exits.get(p.id) || '', result: results[p.id] || null, speed: speedOf(p), ping: { now: pingOf(p.id), last: pings.last(p.id) }, rx: 0, tx: 0, ms: 0, connects: 0, drops: 0, fails: 0, ...sum }; }),
@@ -1410,8 +1408,14 @@ const api = {
       forwards: cfg.forwards.map(f => ({ ...f, name: (cfg.clients.find(c => c.id === f.client) || {}).name || '' })), ports: sys.ports().map(name => ({ name, main: name === LAN })), settings: { lanNets: cfg.lanNets, isoNet: cfg.isoNet, dns: cfg.dns, bootstrapDns: cfg.bootstrapDns, homeIp: cfg.homeIp, autoApprove: cfg.autoApprove, socks: { ...cfg.socks }, wg: cfg.wg, http: { ...cfg.http }, pac: cfg.pac, order: cfg.order, by: cfg.by, use: cfg.use, maxVpns: cfg.maxVpns, spare: cfg.spare, speed: cfg.speed, leakEvery: cfg.leakEvery, leakWatch: cfg.leakWatch, failback: cfg.failback, stats: cfg.stats, ping: cfg.ping, updates: cfg.updates, timezone: cfg.timezone } };
   },
   async health() { // shown without signing in, so no names or addresses
-    const l = hist.leaks[0]; return { ok: st.state === 'connected' && !(l && l.leak) && !watch.leak, status: st.state, since: new Date(st.since).toISOString(), leakTest: !l ? 'never run' : l.leak ? 'leak' : l.ok ? 'passed' : 'incomplete', leakTestAt: l ? new Date(l.t).toISOString() : null,
-      leakWatch: !cfg.leakWatch ? 'off' : !watch.t ? 'never run' : watch.leak ? 'leak' : watch.ok ? 'passed' : 'problem', leakWatchAt: watch.t ? new Date(watch.t).toISOString() : null };
+    const l = hist.leaks[0]; return { ok: st.state === 'connected' && !(l && l.leak && !l.dismissed) && !(watch.leak && !watch.dismissed), status: st.state, since: new Date(st.since).toISOString(), leakTest: !l ? 'never run' : l.dismissed ? 'false alarm' : l.leak ? 'leak' : l.ok ? 'passed' : 'incomplete', leakTestAt: l ? new Date(l.t).toISOString() : null,
+      leakWatch: !cfg.leakWatch ? 'off' : !watch.t ? 'never run' : watch.dismissed ? 'false alarm' : watch.leak ? 'leak' : watch.ok ? 'passed' : 'problem', leakWatchAt: watch.t ? new Date(watch.t).toISOString() : null };
+  },
+  // Someone looked at a result and judged it a false alarm. It stays in the history, but no longer counts as a leak. on: false takes that back.
+  async dismiss(b) {
+    const list = ['leaks', 'watch'].includes(b.kind) ? hist[b.kind] : [], x = list.find(y => y.t === b.t); if (!x || x.ok) throw new Error('This result is no longer there');
+    if (b.on === false) delete x.dismissed; else x.dismissed = true; histAt = Date.now(); put(HIST, JSON.stringify(hist));
+    if (b.kind === 'watch' && watch.at === x.t) watch.dismissed = !!x.dismissed; return {};
   },
   async history() { return { leaks: hist.leaks.slice(0, 100), speeds: hist.speeds.slice(0, 200), watch: hist.watch.slice(0, 100) }; },
   async stats(b) { return { ...await stats.overview(span(b.days)), quietHour: stats.quietClock() }; },

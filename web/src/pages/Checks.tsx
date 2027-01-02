@@ -33,14 +33,18 @@ function Results({ list }: { list: TestResult[] }) {
     </div>
   ));
 }
-const verdict = (r: LeakRun) => (r.leak ? t('common.leakFound') : r.ok ? t('common.passed') : t('common.incomplete'));
-const Verdict = ({ r }: { r: LeakRun }) => <Badge variant="light" tt="none" color={r.leak ? 'red' : r.ok ? 'green' : 'orange'}>{verdict(r)}</Badge>;
+const verdict = (r: LeakRun) => (r.dismissed ? t('checks.falseAlarm') : r.leak ? t('common.leakFound') : r.ok ? t('common.passed') : t('common.incomplete'));
+const Verdict = ({ r }: { r: LeakRun }) => <Badge variant="light" tt="none" color={r.dismissed ? 'gray' : r.leak ? 'red' : r.ok ? 'green' : 'orange'}>{verdict(r)}</Badge>;
+/** Marks a result as a false alarm, so it no longer counts as a leak, or takes that back. */
+function Judge({ kind, r }: { kind: 'leaks' | 'watch'; r: { t: number; dismissed?: boolean } }) {
+  return <Button size="compact-sm" variant="default" style={{ flexShrink: 0 }} onClick={() => void act(async () => { await api('dismiss', { kind, t: r.t, on: !r.dismissed }); await refresh(); })}>{r.dismissed ? t('checks.countItAgain') : t('checks.markAsFalseAlarm')}</Button>;
+}
 
 function LeakRunWindow({ id }: EditorProps) {
   const { data } = useHistory(), run = data?.leaks.find((r) => String(r.t) === id);
   return (
     <EditorWindow title={run ? t('checks.leakTest', { t: dateTime(run.t) }) : t('common.leakTest')}>
-      {run ? <Stack><Group gap="xs"><Verdict r={run} /><Text size="sm" c="dimmed">{[run.auto ? t('checks.startedByTheSchedule') : t('checks.startedByYou'), run.vpn && t('checks.on', { vpn: run.vpn })].filter(Boolean).join(', ')}</Text></Group><Results list={run.list} /></Stack> : data ? <Text size="sm">{t('checks.thisResultIsNoLonger')}</Text> : <Loader size="sm" />}
+      {run ? <Stack><Group gap="xs"><Verdict r={run} /><Text size="sm" c="dimmed">{[run.auto ? t('checks.startedByTheSchedule') : t('checks.startedByYou'), run.vpn && t('checks.on', { vpn: run.vpn })].filter(Boolean).join(', ')}</Text>{!run.ok && <Judge kind="leaks" r={run} />}</Group><Results list={run.list} /></Stack> : data ? <Text size="sm">{t('checks.thisResultIsNoLonger')}</Text> : <Loader size="sm" />}
     </EditorWindow>
   );
 }
@@ -59,10 +63,10 @@ function Watch() {
   const s = useStatus(), w = s.watch, { data } = useHistory(), past = data?.watch ?? [], every = s.settings.leakWatch;
   return (
     <Card withBorder>
-      <Group justify="space-between" mb="xs"><Title order={5}>{t('common.leakWatch')}</Title><Badge variant="light" tt="none" color={!every || !w.t ? 'gray' : w.leak ? 'red' : w.ok ? 'green' : 'orange'}>{!every ? t('common.off') : !w.t ? t('checks.notLookedYet') : w.leak ? t('common.leak') : w.ok ? t('common.noLeaks') : t('common.problem')}</Badge></Group>
+      <Group justify="space-between" mb="xs"><Title order={5}>{t('common.leakWatch')}</Title><Badge variant="light" tt="none" color={!every || !w.t || w.dismissed ? 'gray' : w.leak ? 'red' : w.ok ? 'green' : 'orange'}>{!every ? t('common.off') : !w.t ? t('checks.notLookedYet') : w.dismissed ? t('checks.falseAlarm') : w.leak ? t('common.leak') : w.ok ? t('common.noLeaks') : t('common.problem')}</Badge></Group>
       <Text size="sm" c="dimmed" mb={w.checks.length ? 'sm' : 0}>{every ? [t('checks.looksEveryMinutesWithoutInterrupting', { every }), w.t ? t('checks.lastTime', { t: agoMid(w.t) }) : ''].join(' ') : t('checks.turnItOnUnderSchedule')}</Text>
       {w.checks.length > 0 && <Results list={[{ title: '', ok: w.ok, checks: w.checks }]} />}
-      {past.length > 0 && <Stack gap={4} mt="md"><Text size="sm" fw={600}>{t('checks.foundBefore')}</Text>{past.slice(0, 5).map((x) => <Text key={x.t} size="sm">{[dateTime(x.t), x.vpn && t('checks.on', { vpn: x.vpn })].filter(Boolean).join(', ')}: {x.checks.map((c) => say(c.detail)).join('. ')}</Text>)}</Stack>}
+      {past.length > 0 && <Stack gap={8} mt="md"><Text size="sm" fw={600}>{t('checks.foundBefore')}</Text>{past.slice(0, 5).map((x) => <Group key={x.t} justify="space-between" align="flex-start" gap="xs"><Text size="sm" c={x.dismissed ? 'dimmed' : undefined} flex="1 1 240px">{x.dismissed && `${t('checks.falseAlarm')}. `}{[dateTime(x.t), x.vpn && t('checks.on', { vpn: x.vpn })].filter(Boolean).join(', ')}: {x.checks.map((c) => say(c.detail)).join('. ')}</Text><Judge kind="watch" r={x} /></Group>)}</Stack>}
     </Card>
   );
 }
@@ -73,6 +77,7 @@ export function Leaks() {
     if (which.some((x) => !['current', 'groups'].includes(x)) && !(await confirm({ title: which.length > 1 ? t('checks.runAllLeakTests') : t('checks.runThisLeakTest'), body: t('checks.itInterruptsTheVpnFor'), confirmLabel: t('checks.run') }))) return;
     await act(async () => { await api('test', { which }); await refresh(); });
   };
+  const newest = data?.leaks[0], latest = !now.running && newest && !newest.ok && Math.abs(newest.t - now.at) < 5000 ? newest : null; // the history's entry for the results shown here
   const possible = TESTS().map((x) => x.id).filter((x) => !why(x));
   return (
     <Stack>
@@ -84,7 +89,7 @@ export function Leaks() {
         {now.running && <Group gap="xs" mt="md" role="status"><Loader size="xs" /><Text size="sm">{t('checks.running', { step: say(now.step) })}</Text></Group>}
       </Card>
       <Watch />
-      {now.list.length > 0 && <Card withBorder><Title order={5} mb="xs">{now.running ? t('checks.resultsSoFar') : t('checks.resultsFrom', { at: time(now.at) })}</Title><Stack><Results list={now.list} /></Stack></Card>}
+      {now.list.length > 0 && <Card withBorder><Group justify="space-between" mb="xs"><Title order={5}>{now.running ? t('checks.resultsSoFar') : t('checks.resultsFrom', { at: time(now.at) })}</Title>{latest && <Group gap="xs">{latest.dismissed && <Verdict r={latest} />}<Judge kind="leaks" r={latest} /></Group>}</Group><Stack><Results list={now.list} /></Stack></Card>}
       <Text size="sm" c="dimmed">{[s.settings.leakEvery ? t('checks.runsByItselfEveryHours', { leakEvery: s.settings.leakEvery }) : t('checks.automaticLeakChecksAreOff'), t('checks.theLatest100ResultsAre')].join(' ')}</Text>
       <DataTable rows={data?.leaks ?? []} loading={isLoading} id={(r) => String(r.t)} name={(r) => dateTime(r.t)} pageSize={25} sort={{ columnAccessor: 't', direction: 'desc' }} openLabel={t('common.open')} onOpen={(r) => editor.open('leak', String(r.t))} empty={t('checks.noLeakTestsYetRun')}
         columns={[

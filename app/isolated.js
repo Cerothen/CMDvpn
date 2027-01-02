@@ -51,7 +51,7 @@ function rulesFor(places, nets, pool, lan = L.LAN) {
 function ruleText(r) {
   const long = (a, n) => `${a}/${n === undefined ? 32 : n}`, out = [r.priority];
   if (r.fwmark) out.push('fwmark', `${r.fwmark}/${r.fwmask || '0xffffffff'}`);
-  if (r.iif) out.push('iif', r.iif); if (r.oif) out.push('oif', r.oif); if (r.dst && r.dst !== 'all') out.push('to', long(r.dst, r.dstlen));
+  if (r.iif) out.push('iif', r.iif); if (r.oif) out.push('oif', r.oif); if (r.src && r.src !== 'all') out.push('from', long(r.src, r.srclen)); if (r.dst && r.dst !== 'all') out.push('to', long(r.dst, r.dstlen));
   if (r.ipproto) out.push('ipproto', r.ipproto); if (r.dport) out.push('dport', r.dport);
   out.push(...(r.action === 'goto' || r.goto ? ['goto', r.goto] : r.table ? ['lookup', r.table] : [r.action])); if (r.suppress_prefixlen !== undefined) out.push('suppress_prefixlength', r.suppress_prefixlen);
   return out.join(' ');

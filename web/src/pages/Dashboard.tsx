@@ -13,7 +13,7 @@ import { dnsFailure, lookupsNow } from './Lookups';
 import { t } from '../i18n';
 import { say } from '../app/gateway';
 
-export const leakWord = (l: Status['lastLeak']) => (!l ? t('dashboard.neverRun') : l.leak ? t('common.leakFound') : l.ok ? t('common.passed') : t('common.incomplete'));
+export const leakWord = (l: Status['lastLeak']) => (!l ? t('dashboard.neverRun') : l.dismissed ? t('checks.falseAlarm') : l.leak ? t('common.leakFound') : l.ok ? t('common.passed') : t('common.incomplete'));
 
 function Warnings({ s }: { s: Status }) {
   const nav = useNavigate();
@@ -101,7 +101,7 @@ export function Dashboard() {
         <Tile label={t('nav.vpns')} value={s.profiles.length} sub={t('dashboard.failedLast', { count: s.profiles.filter((p) => p.result && !p.result.ok).length })} page="vpns" />
         <Tile label={t('common.clients')} value={s.clients.length} sub={t('dashboard.withAccessNow', { active })} page="clients" />
         <Tile label={t('dashboard.lastLeakTest')} value={leakWord(s.lastLeak)} sub={s.lastLeak ? ago(s.lastLeak.t) : t('dashboard.runOneBeforeUsingThe')} page="checks" tab="leaks" />
-        <Tile label={t('common.leakWatch')} value={!s.settings.leakWatch ? t('common.off') : !s.watch.t ? t('dashboard.notYet') : s.watch.leak ? t('common.leak') : s.watch.ok ? t('common.noLeaks') : t('common.problem')} sub={!s.settings.leakWatch ? t('dashboard.turnItOnUnderChecks') : s.watch.t ? t('dashboard.looked', { t: agoMid(s.watch.t) }) : t('dashboard.looksSoonAfterTheGateway')} page="checks" tab="leaks" />
+        <Tile label={t('common.leakWatch')} value={!s.settings.leakWatch ? t('common.off') : !s.watch.t ? t('dashboard.notYet') : s.watch.dismissed ? t('checks.falseAlarm') : s.watch.leak ? t('common.leak') : s.watch.ok ? t('common.noLeaks') : t('common.problem')} sub={!s.settings.leakWatch ? t('dashboard.turnItOnUnderChecks') : s.watch.t ? t('dashboard.looked', { t: agoMid(s.watch.t) }) : t('dashboard.looksSoonAfterTheGateway')} page="checks" tab="leaks" />
       </SimpleGrid>
       {s.events.length > 0 && (
         <Card withBorder>

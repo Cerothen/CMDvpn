@@ -18,6 +18,8 @@ Enter your home public IP, or a dynamic DNS name for it, under **Settings › Ne
 
 Each result opens with the single checks and what they found. If one failed, take devices off this gateway until the tests pass, and look at [System](system.md) for a cause.
 
+**Mark as false alarm** is for a result that you looked into and judged to be harmless. It stays in the history but no longer counts as a leak: not on the dashboard, and not for a monitor that reads \`/health\`. **Count it again** takes it back. New findings are always reported.
+
 ## Groups
 
 Two tests are about clients that are bound to a [group](groups.md) or a single VPN. A client of a group that comes out through any other VPN counts as a leak.

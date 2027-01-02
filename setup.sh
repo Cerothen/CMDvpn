@@ -102,6 +102,8 @@ cat > /opt/vpngw/lockdown.sh <<'S'
 #!/bin/sh
 set -eu
 nft -f /opt/vpngw/lockdown.nft
+# Older versions let Linux choose the number of these two, and one of them could sit where a rule below belongs.
+for r in 'vpn1 lookup 5151' 'vpn2 lookup 5152'; do while ip rule del oif $r 2>/dev/null; do :; done; done
 lock() { [ -n "$(ip rule show pref "$1")" ] || ip rule add pref "$@"; }
 lock 5110 iif eth0 lookup main suppress_prefixlength 0
 lock 5111 iif eth0 blackhole

@@ -210,6 +210,9 @@
     "useAnotherDevice": "{{error}}. Nutzen Sie ein anderes Gerät oder vpngw-unlock im Container, um wieder hineinzukommen."
   },
   "checks": {
+    "falseAlarm": "Fehlalarm",
+    "markAsFalseAlarm": "Als Fehlalarm markieren",
+    "countItAgain": "Wieder zählen",
     "notRun": "Nicht ausgeführt",
     "leakTest": "Lecktest, {{t}}",
     "startedByTheSchedule": "Vom Zeitplan gestartet",
@@ -1571,6 +1574,7 @@
     "openvpnStopped": "OpenVPN wurde beendet",
     "orderOfTheVpns": "Reihenfolge der VPNs",
     "otherSettings": "Andere Einstellungen",
+    "thisResultIsNoLongerThere": "Dieses Ergebnis ist nicht mehr da",
     "partOfItWasGone": "Ein Teil fehlte. Er wurde wieder hinzugefügt",
     "partOfItWasGone2": "Ein Teil fehlte. Er wurde wieder hinzugefügt. Gefehlt haben: {{list}}",
     "passwordSignInIsTurned": "Die Anmeldung mit Passwort ist ausgeschaltet. Verwenden Sie Single Sign-on",

@@ -210,6 +210,9 @@
     "useAnotherDevice": "{{error}}. Utilisez un autre appareil, ou vpngw-unlock dans le conteneur, pour retrouver l'accès."
   },
   "checks": {
+    "falseAlarm": "Fausse alerte",
+    "markAsFalseAlarm": "Marquer comme fausse alerte",
+    "countItAgain": "Compter à nouveau",
     "notRun": "Pas exécuté",
     "leakTest": "Test de fuite, {{t}}",
     "startedByTheSchedule": "Lancé par la planification",
@@ -1571,6 +1574,7 @@
     "openvpnStopped": "OpenVPN s'est arrêté",
     "orderOfTheVpns": "Ordre des VPN",
     "otherSettings": "Autres paramètres",
+    "thisResultIsNoLongerThere": "Ce résultat n'existe plus",
     "partOfItWasGone": "Une partie avait disparu. Elle a été rajoutée",
     "partOfItWasGone2": "Une partie avait disparu. Elle a été rajoutée. Manquantes: {{list}}",
     "passwordSignInIsTurned": "La connexion par mot de passe est désactivée. Utilisez l'authentification unique",

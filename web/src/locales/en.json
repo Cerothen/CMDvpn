@@ -210,6 +210,9 @@
     "useAnotherDevice": "{{error}}. Use another device, or vpngw-unlock in the container, to get back in."
   },
   "checks": {
+    "falseAlarm": "False alarm",
+    "markAsFalseAlarm": "Mark as false alarm",
+    "countItAgain": "Count it again",
     "notRun": "Not run",
     "leakTest": "Leak test, {{t}}",
     "startedByTheSchedule": "Started by the schedule",
@@ -1571,6 +1574,7 @@
     "openvpnStopped": "OpenVPN stopped",
     "orderOfTheVpns": "Order of the VPNs",
     "otherSettings": "Other settings",
+    "thisResultIsNoLongerThere": "This result is no longer there",
     "partOfItWasGone": "Part of it was gone. It was added again",
     "partOfItWasGone2": "Part of it was gone. It was added again. Missing: {{list}}",
     "passwordSignInIsTurned": "Password sign-in is turned off. Use single sign-on",
