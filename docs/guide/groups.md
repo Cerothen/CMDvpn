@@ -15,10 +15,33 @@ A group is a choice of your VPNs with failover of its own. Clients that are boun
 | --- | --- |
 | **My order** | Uses the first VPN in its list that works. Drag the VPNs into the order you want. |
 | **Best connection** | Uses the best one. Choose whether **Speed**, **Ping** or **Both** counts. |
+| **Several at once** | Shares connections among several VPNs, to be faster than one. See [below](#use-several-vpns-at-once). |
 
 To put many VPNs in groups at once, tick them in the list of VPNs and press **Edit**. See [Edit several VPNs](vpns.md#edit-several-vpns).
 
 With **Keep the next VPN connected**, the group has a hot spare of its own while clients use it.
+
+## Use several VPNs at once
+
+Choose **Several at once** and how many under **VPNs at once**. The group then keeps the first ones in its list that work connected, and shares its clients' connections among them. VPNs that were faster in the [speed tests](speed-tests.md) get more.
+
+What it can do:
+
+- Downloads that open many connections to different servers, such as torrents, can get close to the speed of all the VPNs together.
+- Several people or devices get in each other's way less.
+
+What it can't do:
+
+- One connection is never faster than one VPN.
+- It doesn't help if a single VPN is already as fast as your internet connection at home. Compare its speed test with one you do without a VPN.
+
+Each VPN takes up one of the connections that your provider allows, and some of the gateway's processor.
+
+**Keep each website on one VPN** is on at first, because many websites sign you out if your address changes. Off, each connection is shared on its own. A download manager that opens several connections to one server then gets faster too, but some websites may sign you out. Even while it is on, a service that uses servers in different places can see more than one of your VPNs, unless you use one of the [proxies](connecting-a-device.md). These know the website's name.
+
+A connection stays on its VPN until it ends. If a VPN drops, its connections break and open again through the others, which can take up to 20 seconds. The next VPN in the list joins. Only when none works are the clients blocked.
+
+A port [forwarded from a VPN](port-forwarding.md) to a client of this group is open on all of its VPNs.
 
 ## Bind clients to it
 

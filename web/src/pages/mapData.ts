@@ -1,8 +1,9 @@
 /** What the map shows: clients, groups and VPNs, the wires between them, and where each one is drawn. */
-import type { Client, Status, Vpn } from '../app/api';
+import type { Client, Status, Vpn, VpnGroup } from '../app/api';
 import { say } from '../app/gateway';
 import { time } from '../app/format';
 import { t } from '../i18n';
+import { shares, together } from './Groups';
 import { accessText } from './Access';
 
 /** use: traffic can go this way now. ready: connected and waiting. wait: connecting. bad: doesn't work. idle: nothing there now. */
@@ -13,7 +14,7 @@ export interface Wire { from: string; to: string; look: Look }
 export interface MapData { nodes: Node[]; wires: Wire[] }
 
 /** An ordered choice of VPNs. live: those that it sends clients through, or is connecting to. */
-interface Route { id: string; name: string; vpns: string[]; live: Map<string, Look>; look: Look }
+interface Route { id: string; name: string; vpns: string[]; live: Map<string, Look>; /** For several at once: how it shares connections. */ pool?: VpnGroup['pool']; look: Look }
 const LOOK = { connected: 'use', connecting: 'wait', blocked: 'bad', down: 'bad', stopped: 'bad', off: 'idle', idle: 'idle' } as const;
 /** The groups, and one for every VPN if that is the default. */
 function routesOf(s: Status): Route[] {
@@ -22,7 +23,7 @@ function routesOf(s: Status): Route[] {
   const list = s.groups.map((g): Route => {
     // The clients of the default can go another way than the group's own. Without clients of its own, the group does what the default does.
     const own = g.state === 'idle' ? 'idle' : s.enabled ? LOOK[g.state] : 'bad', shared: [string, Look][] = use === g.id ? [[now, main]] : [];
-    return { id: g.id, name: g.name, vpns: g.vpns, live: live(...shared, [g.vpn, own]), look: own === 'idle' && shared.length ? main : own };
+    return { id: g.id, name: g.name, vpns: g.vpns, live: live(...shared, [g.vpn, own], ...(g.pool ?? []).map((x): [string, Look] => [x.id, own])), pool: g.pool ?? [], look: own === 'idle' && shared.length ? main : own };
   });
   if (use) return list;
   const order = s.ranking.map((r) => r.id), place = (id: string) => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
@@ -57,11 +58,12 @@ export function mapOf(s: Status): MapData {
     const group = routes.find((r) => `group:${r.id}` === to)?.name, name = nameOf(c.path.vpn || (to.startsWith('vpn:') ? to.slice(4) : c.via ? '' : s.profiles.find((p) => p.current)?.id ?? ''));
     if (look === 'bad') return { ...base, look, word: t('map.blocked'), about: group !== undefined ? t('map.blockedNoneOf', { group }) : t('map.blockedOnly', { name }) };
     if (look === 'wait') return { ...base, look, word: t('common.connecting'), about: name ? t('map.blockedUntil', { name }) : '' };
+    if (c.path.more?.length && group !== undefined) return { ...base, look, word: t('common.connected'), about: t('map.goesThroughSeveral', { group, names: [c.path.vpn, ...c.path.more].map(nameOf).join(', ') }) };
     return { ...base, look, word: t('common.connected'), about: group !== undefined ? t('map.goesThroughGroup', { name, group }) : t('map.goesThrough', { name }) };
   };
   const group = (r: Route): Node => {
     const { look } = r, name = [...r.live.keys()].map(nameOf).join(', '), used = look === 'use' && name;
-    const now = look === 'bad' ? t('map.itsClientsAreBlocked') : look === 'idle' ? t('map.noClientUsesIt') : name ? t(used ? 'map.usesNow' : 'map.connectsTo', { name }) : '';
+    const now = look === 'bad' ? t('map.itsClientsAreBlocked') : look === 'idle' ? t('map.noClientUsesIt') : used && (r.pool?.length ?? 0) > 1 ? t('map.sharesAmong', { names: shares(s, r.pool!), speed: together(r.pool!) }) : name ? t(used ? 'map.usesNow' : 'map.connectsTo', { name }) : '';
     return { key: `group:${r.id}`, kind: 'group', id: r.id, name: r.name, look, word: look === 'bad' ? s.enabled ? t('map.noneWorks') : t('state.vpnOff') : look === 'idle' ? t('map.notInUse') : used || t('common.connecting'), about: [t('n.vpn', { count: r.vpns.length }), now].filter(Boolean).join('. ') };
   };
   const one = (v: Vpn): Node => {

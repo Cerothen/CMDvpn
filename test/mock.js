@@ -27,7 +27,8 @@ const exit = (dev = 'vpn0') => (({ '203.0.113.9': '198.51.100.24', '203.0.113.10
 const works = (dev = 'vpn0') => !!tun[dev] && !flag('dead-' + tun[dev]);
 exports.second = Number(process.env.MOCK_SECOND || 20);
 exports.iface = n => n === TEST.dev || n in tun;
-exports.bytes = () => ({ rx: 734003200, tx: 52428800 });
+const began = Date.now(); // MOCK_BUSY: the demo page shows some traffic
+exports.bytes = dev => ({ rx: 734003200 + (process.env.MOCK_BUSY ? Math.round((Date.now() - began) * (dev === 'vpn0' ? 7300 : 4100)) : 0), tx: 52428800 });
 exports.healthy = exports.healthySoon = async from => works(devOf(from));
 exports.publicIp = async from => { if (!works(devOf(from))) throw new Error('timeout'); return { ip: exit(devOf(from)), loc: 'NL' }; };
 const answers = (h, s, dev) => works(dev) && ['example.com', 'cloudflare.com'].includes(h) && !flag('dns-dead') && !flag('dns-' + s[0]) ? ['192.0.2.1'] : [];
@@ -100,8 +101,8 @@ const act = async (cmd, a, input) => {
   if (/syncconf wgin0/.test(s)) { need('wgin0'); fs.copyFileSync(a[2], path.join(D, 'wgin0.seen')); return ''; }
   if (/show wgin0 latest-handshakes/.test(s)) return flag('shakes') ? fs.readFileSync(path.join(D, 'shakes'), 'utf8') : '';
   if ((m = /link add (vpn\w+)/.exec(s))) { if (m[1] in tun) throw new Error('File exists'); tun[m[1]] = ''; made++; return ''; }
-  if ((m = /link del (vpn\w+)/.exec(s))) { need(m[1]); delete tun[m[1]]; return ''; }
-  if ((m = /setconf (vpn\w+)/.exec(s))) { need(m[1]); tun[m[1]] = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; return ''; }
+  if ((m = /link del (vpn\w+)/.exec(s))) { if (flag('slow')) await new Promise(r => setTimeout(r, 150)); need(m[1]); delete tun[m[1]]; return ''; }
+  if ((m = /setconf (vpn\w+)/.exec(s))) { need(m[1]); const to = /Endpoint = ([\d.]+)/.exec(fs.readFileSync(a[2], 'utf8'))[1]; if (Object.values(tun).includes(to)) fs.appendFileSync(path.join(D, 'twice'), `${m[1]} ${to}\n`); tun[m[1]] = to; return ''; }
   if ((m = /link set dev (vpn\w+) name (vpn\w+)/.exec(s))) { need(m[1]); if (m[2] in tun || flag('no-rename')) throw new Error('File exists'); tun[m[2]] = tun[m[1]]; for (const t in tables) if (tables[t] === m[1]) tables[t] = m[2]; delete tun[m[1]]; return ''; }
   if (/link set vtest0 up/.test(s)) linked = true; if (/link set vtest0 down/.test(s)) linked = false;
   if ((m = /^ip route replace default dev (\w+) table (\d+)/.exec(s))) { need(m[1]); tables[m[2]] = m[1]; owner[m[2]] ||= tun[m[1]]; return ''; } if ((m = /^ip route flush table (\d+)/.exec(s))) { delete tables[m[1]]; delete owner[m[1]]; return ''; }
@@ -139,7 +140,7 @@ function fly(d, proto, dport) { // one packet from the simulated client
   return r in tun ? (works(r) ? exit(r) : 'blocked') : r === 'eth0' ? HOME : 'blocked';
 }
 const quick = (socks, http) => { const w = fly('1.1.1.1', 'tcp', 443), u = fly('8.8.8.8', 'udp', 53); return { t: Date.now(), web: w, udp: u === 'blocked' ? u : 'answered', socks: socks ? viaProxy() : undefined, http: http ? viaProxy() : undefined }; };
-const viaProxy = () => { let u = {}; try { u = JSON.parse(fs.readFileSync(path.join(D, 'socks.json'), 'utf8')).users.find(x => x.user === 'vpngw-test') || {}; } catch { /* off */ } const from = u.via && u.via.from, dev = u.via && !from ? '' : devOf(from); if (dev && dev !== 'vpn0' && nft.send(rules, { oif: dev, uid: 'vpngw-socks', s: from, d: '1.1.1.1', proto: 'tcp', dport: 443 }) !== dev) return 'blocked'; return works(dev) ? exit(dev) : 'blocked'; };
+const viaProxy = () => { let u = {}; try { u = JSON.parse(fs.readFileSync(path.join(D, 'socks.json'), 'utf8')).users.find(x => x.user === 'vpngw-test') || {}; } catch { /* off */ } const way = u.via && u.via.pool ? u.via.pool[samples.length % (u.via.pool.length || 1)] || {} : u.via, from = way && way.from, dev = way && !from ? '' : devOf(from); if (dev && dev !== 'vpn0' && nft.send(rules, { oif: dev, uid: 'vpngw-socks', s: from, d: '1.1.1.1', proto: 'tcp', dport: 443 }) !== dev) return 'blocked'; return works(dev) ? exit(dev) : 'blocked'; };
 let samples = [], timer;
 exports.tester = async ({ cmd, socks, http }) => {
   if (cmd === 'hello') return { linked: !flag('no-link'), isolated: !flag('not-isolated') };

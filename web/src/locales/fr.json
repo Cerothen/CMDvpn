@@ -757,7 +757,10 @@
     "onlyTheNewestAreListed": "Seuls les plus récents sont encore listés ici.",
     "theLeakWatchFoundNothing": "La surveillance des fuites n'a rien trouvé pendant cette période.",
     "whatWasWrong": "Ce qui n'allait pas",
-    "failedCheck": "Contrôle échoué : {{name}}"
+    "failedCheck": "Contrôle échoué : {{name}}",
+    "severalAtOnce": "{{name}} : {{speed}} actuellement",
+    "whatItsVpnsCarry": "Ce que les VPN de ce groupe transportent ensemble, et comment les nouvelles connexions sont réparties.",
+    "ofNewConnections": "{{share}} % des nouvelles connexions"
   },
   "switching": {
     "timeOfDay": "Heure de la journée",
@@ -1251,7 +1254,9 @@
     "wgPort": "Le port UDP auquel les appareils se connectent. Pour y accéder de l'extérieur, redirigez ce port vers la passerelle sur votre routeur.",
     "wgHost": "Ce à quoi se connectent les appareils hors de chez vous : votre adresse IP publique, ou un nom d'hôte qui y mène. Laissez vide pour utiliser celle que la passerelle connaît. Il doit mener directement chez vous, pas à un proxy comme celui de Cloudflare.",
     "keepActivity": "Ce que la passerelle a fait et pourquoi. De 1 à 1825 jours.",
-    "keepLog": "Les messages techniques de chaque partie, pour trouver les erreurs. De 1 à 90 jours."
+    "keepLog": "Les messages techniques de chaque partie, pour trouver les erreurs. De 1 à 90 jours.",
+    "many": "Chacun occupe une connexion chez votre fournisseur de VPN et une partie du processeur de la passerelle. Cela n'aide que si un seul VPN est plus lent que votre connexion internet, et seulement avec plusieurs connexions en même temps. Une connexion n'est jamais plus rapide qu'un VPN.",
+    "sites": "Beaucoup de sites vous déconnectent si votre adresse change. Si cette option est désactivée, chaque connexion est répartie séparément. Les téléchargements qui ouvrent plusieurs connexions vers un même serveur sont alors aussi plus rapides, mais certains sites peuvent vous déconnecter."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -2205,7 +2210,13 @@
     "whyReachedLimit": "\"{{name}}\" a atteint sa limite de données",
     "whyNoLongerUsable": "\"{{name}}\" ne peut plus être utilisé",
     "laneKeepsReady": "{{who}} garde \"{{name}}\" prêt comme VPN de secours",
-    "laneMaySwitch": "{{who}} passera peut-être à \"{{name}}\""
+    "laneMaySwitch": "{{who}} passera peut-être à \"{{name}}\"",
+    "poolNameDropped": "\"{{name}}\" a coupé : {{why}}. Les autres VPN de son groupe prennent le relais",
+    "poolAlsoUses": "{{who}} : \"{{name}}\" est aussi utilisé",
+    "poolItUses": "Il utilise {{n}} VPN à la fois",
+    "poolClosed": "\"{{name}}\" est fermé et son groupe continue avec moins de VPN, car il ne peut pas y en avoir plus de connectés à la fois",
+    "poolAtLeastTwo": "Utilisez au moins 2 VPN à la fois",
+    "poolNoKernel": "Ce système ne peut pas répartir les connexions entre plusieurs VPN. Son noyau n'a pas nft_hash"
   },
   "kind": {
     "vpn": {
@@ -2281,7 +2292,9 @@
     "nothingYet": "Ajoutez un VPN et un client pour voir comment ils sont reliés.",
     "chooseOne": "Choisissez un client, un groupe ou un VPN pour suivre son chemin.",
     "onlyInUse": "Seulement ce qui est utilisé",
-    "noClientUsesIt": "Aucun client ne l'utilise"
+    "noClientUsesIt": "Aucun client ne l'utilise",
+    "goesThroughSeveral": "Répartit ses connexions entre {{names}}, de \"{{group}}\".",
+    "sharesAmong": "Répartit les connexions entre {{names}}. Ensemble {{speed}} actuellement"
   },
   "reach": {
     "ping": "Ping",
@@ -2355,7 +2368,14 @@
     "inNoGroup": "Dans aucun groupe",
     "putAllInGroups": "Les mettre tous dans des groupes",
     "notInTheGroupOf": "Il n'est pas dans le groupe utilisé par défaut",
-    "theGroupDecides": "Le groupe décide de l'ordre : {{order}}."
+    "theGroupDecides": "Le groupe décide de l'ordre : {{order}}.",
+    "severalAtOnce": "Plusieurs à la fois",
+    "connectionsAreShared": "Les connexions sont réparties entre les premiers VPN de la liste qui fonctionnent. Les plus rapides en reçoivent plus.",
+    "vpnsAtOnce": "VPN à la fois",
+    "useAtLeastTwo": "Utilisez au moins 2 VPN à la fois.",
+    "keepEachWebsite": "Garder chaque site sur un seul VPN",
+    "ofVpns": "{{n}} VPN sur {{count, number}}",
+    "nameAndShare": "{{name}} {{share}} %"
   },
   "ways": {
     "waysToConnect": "Modes de connexion",

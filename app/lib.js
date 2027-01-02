@@ -137,7 +137,8 @@ const TEST = { net: '100.127.255.252/30', gw: '100.127.255.253', ip: '100.127.25
 // and an address on "lo". A program on the gateway picks a tunnel by sending from that address, and the firewall then puts the tunnel's own
 // address on it, so it doesn't matter that many VPNs hand out the same one. Clients without a group or VPN of their own have the mark MINE.
 // What comes in through a tunnel has BACK too: it goes to the local networks, which the tables of the tunnels don't know.
-const LANE = { base: 0x10000, dns: 0x20000, mine: 0x40000, back: 0x80000, mask: 0x1ffff, rest: 0xffffff, first: 10, last: 3800, net: '100.127.224.0/20',
+// A group that uses several VPNs at once has a number from "pool" on, which no tunnel has: see poolRules().
+const LANE = { base: 0x10000, pool: 0x2000, dns: 0x20000, mine: 0x40000, back: 0x80000, mask: 0x1ffff, rest: 0xffffff, first: 10, last: 3800, net: '100.127.224.0/20',
   mark: k => hex(LANE.base | k), table: k => String(5200 + k), from: k => `100.127.${224 + (k >> 8)}.${k & 255}` }, hex = n => `0x${n.toString(16).padStart(8, '0')}`;
 
 // Devices that connect to the gateway with WireGuard get an address on this network, which exists nowhere else. net: theirs, ip: the gateway's own.
@@ -183,6 +184,26 @@ function isoRules({ places, on, pool, forwards = [] }, { L, N, home, ways, D, vp
   };
 }
 
+// Shares the connections of pools among their tunnels. pools: [{ n, slots, held, sites }]. n: its number in the mark of its clients. slots: the tunnel
+// of each of 256 slots. held: tunnels that belong to it but carry nothing at this moment. A connection keeps its tunnel, noted in its "ct mark",
+// for as long as the pool has that tunnel. Whatever goes wrong here, the mark of a pool itself leads nowhere, like that of a missing tunnel.
+const SEED = '0x5167', KEEP = 0xff020000; // KEEP: the DNS choice, and that it is a lookup
+function poolRules(pools) {
+  const own = k => hex(LANE.base | k), ks = [...new Set(pools.flatMap(p => p.slots))].sort((a, b) => a - b), held = pools.some(p => p.held.length);
+  const spans = s => { const out = []; for (let i = 0, from = 0; i < s.length; i++) if (s[i + 1] !== s[i]) { out.push(`${from === i ? i : `${from}-${i}`} : goto to_${s[i]}`); from = i + 1; } return out.join(', '); };
+  const set = k => `  meta mark set meta mark and ${hex(KEEP)} or ${own(k)}`;
+  return {
+    chains: [...ks.flatMap(k => [` chain to_${k} {`, set(k), `  ct mark set ${own(k)}`, ' }']), ...(held ? [' chain hold {', set(0), ' }'] : []),
+      ...pools.flatMap(p => [` chain pool_${p.n} {`, `  ct mark vmap { ${[...[...new Set(p.slots)].map(k => `${own(k)} : goto to_${k}`), ...p.held.map(k => `${own(k)} : goto hold`)].join(', ')} }`,
+        ...(p.sites ? [] : [`  meta l4proto { tcp, udp } jhash ip saddr . ip daddr . th sport . th dport mod ${p.slots.length} seed ${SEED} vmap { ${spans(p.slots)} }`]),
+        `  jhash ip saddr . ip daddr and 255.255.255.0 mod ${p.slots.length} seed ${SEED} vmap { ${spans(p.slots)} }`, ' }'])],
+    // What comes in through a tunnel to a forwarded port is answered through the same one.
+    marks: dev => [...ks.filter(dev).map(k => `  iifname "${dev(k)}" ct state new ct mark set ${own(k)}`), ...pools.map(p => `  meta mark and ${hex(LANE.mask)} == ${own(p.n)} jump pool_${p.n}`)],
+  };
+}
+// Does this kernel have what poolRules() needs? For "nft -c", which only checks.
+const POOL_TRIAL = ['table inet vpngwtrial {', ...poolRules([{ n: LANE.pool, slots: [10, 11], held: [12], sites: false }]).chains, '}', ''].join('\n');
+
 // The kill switch. Everything is dropped unless listed, and nothing here depends on the
 // tunnel being up: with vpn0 gone, no rule lets client or proxy traffic out of the LAN port.
 // "ct direction reply" (not "established") matters: a proxy connection opened through the
@@ -190,7 +211,7 @@ function isoRules({ places, on, pool, forwards = [] }, { L, N, home, ways, D, vp
 // The "guard" chain is a second, independent block that also counts anything it catches.
 // The network port to the home network. Always eth0 in Proxmox and Docker. On a machine of its own, cmdvpn-setup finds it out.
 const LAN = /^[A-Za-z0-9_.-]{1,15}$/.test(process.env.VPNGW_LAN || '') ? process.env.VPNGW_LAN : 'eth0';
-function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, httpPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false, ookla = null, lanes = [], wg = null, iso = null, dns = null }) {
+function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnDns, socksPort, httpPort, clients = {}, forwards = [], webOut = null, alertTo = [], askRouter = '', test = false, probe = false, spare = false, ookla = null, lanes = [], pools = [], wg = null, iso = null, dns = null }) {
   // While rules are being replaced, Linux can look something up in a { } set that isn't filled yet. So a single value goes without one.
   const braces = a => `{ ${a.join(', ')} }`, set = a => a.length === 1 ? a[0] : braces(a), L = `"${lan}"`;
   const N = set(nets), C = set(test ? [...nets, TEST.net] : nets), I = set(test ? [L, `"${TEST.dev}"`] : [L]);
@@ -219,6 +240,7 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
   const choice = r => `meta mark and 0xff05ffff == ${hex(r.n * 2 ** 24 + (r.k ? LANE.base + r.k : LANE.mine))}`, asks = dns || [{ n: 0, k: 0, ip: vpnDns }, ...lanes.map(t => ({ n: 0, k: t.k, ip: t.dns }))].filter(r => r.ip);
   const served = asks.filter(r => r.port), PORTS = set([...new Set(served.map(r => r.port))]), both = f => ['udp', 'tcp'].flatMap(f);
   const apart = iso ? iso.places : [], Z = apart.length ? isoRules(iso, { L, N, home: ip, ways: [['vpn0', mine, vpnDns], ...lanes.map(t => [t.dev, marked(t.k), t.dns])], D, asks, choice, vpnPorts: forwards.filter(f => apart.some(p => p.ip === f.ip)) }) : { sets: [], asked: [], input: [], output: [], chains: [], forward: [], guard: [], marks: [], nat: [] };
+  const P = poolRules(pools);
   return [
     'table inet vpngw {}', 'delete table inet vpngw', 'table inet vpngw {',
     fixed('ips', 'ipv4_addr', ips), fixed('macs', 'ether_addr', macs), fixed('pairs', PAIR, pairs.map(p => p.join(' . '))),
@@ -302,11 +324,12 @@ function firewall({ lan = LAN, ip, nets, endpoints = [], bootstrapDns = [], vpnD
     ' chain guard {', '  type filter hook postrouting priority 300; policy accept;', `  oifname != ${L} accept`, ...Z.guard,
     '  meta nfproto ipv6 counter name leaked drop', ...nets.map(n => `  ip daddr ${n} accept`), '  udp sport 68 udp dport 67 accept',
     ...outside.map(r => `  ${r}`), '  meta l4proto { tcp, udp } update @caught { ip saddr . ip daddr . meta l4proto . th dport }', '  counter name leaked drop', ' }',
-    ' chain marks {', '  type filter hook prerouting priority mangle; policy accept;',
+    ...P.chains, ' chain marks {', '  type filter hook prerouting priority mangle; policy accept;',
     `  iifname ${I} meta mark set ip saddr map @to_ips`, `  iifname ${I} meta mark set ether saddr map @to_macs`, `  iifname ${I} meta mark set ip saddr . ether saddr map @to_pairs`, ...(wg ? [`  iifname ${W} meta mark set ip saddr map @to_wg`] : []),
     // Lookups are marked too, because they may only go into a VPN, never to a server on another local network.
     `  iifname ${IW} meta mark and ${hex(LANE.base)} == ${hex(LANE.base)} meta l4proto { tcp, udp } th dport { 53, 853 } meta mark set meta mark or ${hex(LANE.dns)}`,
-    ...lanes.map(t => `  iifname "${t.dev}" meta mark set ${LANE.mark(LANE.back | t.k)}`), ...Z.marks, ' }',
+    ...lanes.map(t => `  iifname "${t.dev}" meta mark set ${LANE.mark(LANE.back | t.k)}`), ...Z.marks,
+    ...P.marks(k => (lanes.find(t => t.k === k) || {}).dev), ' }',
     ' chain prerouting {', '  type nat hook prerouting priority dstnat; policy accept;', ...Z.nat,
     ...asks.flatMap(r => both(p => [`  iifname ${I} ${choice(r)} ip saddr ${C} ${r.all ? '' : `ip daddr ${N} `}${p} dport 53 ${r.port ? `redirect to :${r.port}` : `dnat ip to ${r.ip}`}`])),
     ...(wg ? asks.flatMap(r => both(p => [`  iifname ${W} ${choice(r)} ${r.all ? '' : `ip daddr ${set([...nets, WG.ip])} `}${p} dport 53 ${r.port ? `redirect to :${r.port}` : `dnat ip to ${r.ip}`}`])) : []),
@@ -351,4 +374,4 @@ function firewallHoles(j) {
 // The rules without what changes by itself, to notice if something else changed them.
 const rulesPrint = j => JSON.stringify(j.nftables.filter(o => o.chain || o.rule || o.set).map(o => { const [k, { handle, ...v }] = Object.entries(o)[0]; if (k === 'set') delete v.elem; return [k, v]; }));
 
-module.exports = { lockRules, SPEED_MARK, CARRIER_MARK, LAN, LANE, ISO, isoRules, firewallHoles, rulesPrint, TEST, WG, judge, parseCidr, within, inNet, isPublic, hostOk, secureDns, dnsPick, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };
+module.exports = { POOL_TRIAL, lockRules, SPEED_MARK, CARRIER_MARK, LAN, LANE, ISO, isoRules, firewallHoles, rulesPrint, TEST, WG, judge, parseCidr, within, inNet, isPublic, hostOk, secureDns, dnsPick, cleanLanNets, portOk, parseWireguard, parseOpenvpn, parseVpn, wgSetconf, ovpnConf, firewall };

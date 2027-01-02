@@ -11,8 +11,8 @@ export const StateBadge = ({ s, size = 'sm' }: { s: Status; size?: string }) => 
 
 /** How the VPN of the default is chosen: by the group it uses, or else by the settings. */
 export const ruleOf = (s: Status) => s.groups.find((g) => g.id === s.settings.use) ?? s.settings;
-/** Whether the default or any group is in this kind of order. */
-export const ordered = (s: Status, order: 'best' | 'mine') => ruleOf(s).order === order || s.groups.some((g) => g.order === order);
+/** Whether the default or any group is in this kind of order. One that uses several at once goes by the order of its list too. */
+export const ordered = (s: Status, order: 'best' | 'mine') => [ruleOf(s), ...s.groups].some((x) => (x.order === 'best') === (order === 'best'));
 
 /** When the gateway goes back to a VPN higher in the list. */
 export function backText(b: NonNullable<Status['failback']>) {

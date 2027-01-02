@@ -12,11 +12,13 @@ If the [leak watch](leak-tests.md) found problems in this period, click its card
 
 ## VPNs
 
+A group that uses [several VPNs at once](groups.md#use-several-vpns-at-once) shows its speed now at the top, and what each of its VPNs carries.
+
 **Time in use** is how long a VPN was the one carrying client traffic. Open a VPN for its speed tests, the public addresses it has had, and when it was in use.
 
 ## Clients
 
-Open a client for its data on each day and when it used which VPN.
+Open a client for its data on each day and when it used which VPN. If it uses several at once, its data is split by what each of them carried at that time, which is close but not exact.
 
 ## Hostnames
 

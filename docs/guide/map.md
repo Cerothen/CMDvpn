@@ -26,6 +26,8 @@ A client whose wire is red has no internet. It never falls back to your home con
 
 Clients without a choice of their own go to **Every VPN**, or to the [group](groups.md) that is set as the default. A client that may use only one VPN has a wire that passes the groups and goes straight to that VPN.
 
+A group that uses [several VPNs at once](groups.md#use-several-vpns-at-once) has a green wire to each of them. Their thickness doesn't show how much each one carries; choose the group to read that below the map.
+
 Groups can share a VPN. If one group uses it, its wire to the other groups is blue: it is connected, so they can take it over.
 
 ## Which VPNs are shown

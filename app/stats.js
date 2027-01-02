@@ -9,6 +9,9 @@ const daysBack = (n, t = Date.now()) => { const out = []; for (let i = n - 1; i 
 function nextAt(clock, now = Date.now()) { const [h, m] = clock.split(':').map(Number), d = new Date(now); d.setHours(h, m, 0, 0); if (d <= now) { d.setDate(d.getDate() + 1); d.setHours(h, m, 0, 0); } return d.getTime(); }
 const SPELL = 5 * 60e3, HOSTS = 1000; // a client silent for this long starts a new line; most hostnames kept per client and day
 
+// How long these took together. With several VPNs at once they overlap, and time only counts once.
+function lasted(spells) { let ms = 0, end = 0; for (const p of [...spells].sort((a, b) => a.from - b.from)) { ms += Math.max(0, p.to - Math.max(p.from, end)); end = Math.max(end, p.to); } return ms; }
+
 function createStats(dir, { write, keep, now = Date.now }) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = (kind, day) => path.join(dir, `${kind}-${day}.json`), SESSIONS = path.join(dir, 'sessions.json');
@@ -52,11 +55,11 @@ function createStats(dir, { write, keep, now = Date.now }) {
     watched(ok) { touch(); today.watch++; if (!ok) today.bad++; },
     // One look at that time was judged a false alarm (-1), or is a problem after all (1).
     rejudge(t, n) { turn(); const d = dayOf(t), f = file('day', d), x = d === day ? today : fs.existsSync(f) && read(f, blank()); if (!x) return; x.bad = Math.min(x.watch, Math.max(0, x.bad + n)); if (d === day) dirty.day = true; else write(f, JSON.stringify(x)); },
-    client(id, k, n, vpnId) { // k: 'up' or 'down'. vpnId: the VPN that carried it
+    client(id, k, n, vpnId, several) { // k: 'up' or 'down'. vpnId: the VPN that carried it. several: one of those it uses at the same time
       touch(); const t = now(), h = new Date(t).getHours(), c = today.clients[id] ||= { up: 0, down: 0, hours: Array(24).fill(0), vpn: {}, spells: [] };
       c[k] += n; c.hours[h] += n; today.hours[h] += n; if (!vpnId) return;
       const v = c.vpn[vpnId] ||= { up: 0, down: 0 }; v[k] += n;
-      let s = c.spells.at(-1); if (!s || s.vpn !== vpnId || t - s.to > SPELL) { s = { vpn: vpnId, from: t, to: t, up: 0, down: 0 }; c.spells.push(s); if (c.spells.length > 300) c.spells.shift(); }
+      let s = several && c.spells.findLast(x => x.vpn === vpnId) || c.spells.at(-1); if (!s || s.vpn !== vpnId || t - s.to > SPELL) { s = { vpn: vpnId, from: t, to: t, up: 0, down: 0 }; c.spells.push(s); if (c.spells.length > 300) c.spells.shift(); }
       s.to = t; s[k] += n;
     },
     // What a VPN ('vpn') or client ('clients') moved since this time, by whole days.
@@ -80,7 +83,7 @@ function createStats(dir, { write, keep, now = Date.now }) {
         }
         for (const [id, c] of Object.entries(x.clients)) {
           const s = clients[id] ||= { id, up: 0, down: 0, ms: 0, vpn: {}, hosts: 0 }; s.up += c.up; s.down += c.down; o.clients[id] = c.up + c.down;
-          for (const p of c.spells) s.ms += p.to - p.from; for (const [v, b] of Object.entries(c.vpn)) s.vpn[v] = (s.vpn[v] || 0) + b.up + b.down;
+          s.ms += lasted(c.spells); for (const [v, b] of Object.entries(c.vpn)) s.vpn[v] = (s.vpn[v] || 0) + b.up + b.down;
         }
       }
       const seen = {}; for (const [, x] of await range('names', Math.min(n, keep().names))) for (const [id, c] of Object.entries(x ? x.clients : {})) { const set = seen[id] ||= new Set(); for (const h of Object.keys(c)) set.add(h); }

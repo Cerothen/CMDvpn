@@ -6,6 +6,7 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 ## Unreleased
 
 ### New
+- **Several VPNs at once.** A group can share its clients' connections among as many VPNs as you choose, so that many connections together are faster than one VPN. Each website stays on one VPN, unless you turn that off. It is off until you choose it for a group. [How it works](docs/guide/groups.md#use-several-vpns-at-once)
 - **Activity** says much more: every VPN that was chosen and why, what it was chosen from with speed, ping and drops, hot spares that were connected, changed or closed, VPNs that work again, the result of speed tests, sign-ins, and every change to clients, forwarded ports and settings. It is kept through restarts, for 90 days.
 - **Application log**, a new tab under **Activity**: the messages of every part of the gateway, to filter, copy or download. It is kept for 7 days.
 - **Settings > Statistics** sets how long both are kept, and deletes them.

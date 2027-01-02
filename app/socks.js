@@ -1,7 +1,7 @@
 'use strict';
 // The proxies: SOCKS5 (TCP CONNECT) and, in http.js, HTTP. Each has a port of its own. Runs as its own user; the firewall only lets that user out through vpn0.
 const path = require('path'), net = require('net'), fs = require('fs'), dns = require('dns'), crypto = require('crypto');
-const { isPublic } = require('./lib'), { createRing } = require('./names'), { createHttp } = require('./http');
+const { isPublic } = require('./lib'), { createRing } = require('./names'), { pick, siteOf } = require('./groups'), { createHttp } = require('./http');
 
 // What both proxies share: who is signed in, how much they use, and the only way out.
 function createCore(cfg, opts = {}) {
@@ -9,31 +9,35 @@ function createCore(cfg, opts = {}) {
   const resolver = new dns.Resolver({ timeout: 4000, tries: 2 });
   if (cfg.dns) resolver.setServers([cfg.dns]);
   // A client that is bound to a group or a VPN has "via": its lookups and connections leave from the address of that tunnel. A blank one means it has none.
+  // With "pool" in it, { pool: [{ id, w, from, dns }], sites }, each connection goes one of those ways: with sites, always the same for the same website.
   // One with only "dns" goes the same way as everyone, but looks names up there. The DNS service on this machine (127.0.0.1) is asked without an address of a tunnel: each of its ports belongs to one.
   const others = new Map(), resolverOf = w => { const v = w && (w.via || (w.dns ? { from: '', dns: w.dns } : null)); if (!v) return resolver; const k = `${v.from} ${v.dns}`; let r = others.get(k); if (!r) { r = new dns.Resolver({ timeout: 4000, tries: 2 }); r.setServers([v.dns]); if (v.from && !v.dns.startsWith('127.')) r.setLocalAddress(v.from); if (others.size > 200) others.clear(); others.set(k, r); } return r; };
   const lookup = opts.lookup || ((h, w) => new Promise((ok, no) => resolverOf(w).resolve4(h, (e, a) => e ? no(e) : ok(a[0]))));
   // users: [{user, salt, hash, ip?, via?, dns?, socks?, http?}]. A login with an ip only works from that address, and not for a kind of proxy that is false.
   let users = cfg.users || []; const live = new Set(), fail = why => Object.assign(new Error(why), { why });
-  const same = (a, b) => a.user === b.user && a.hash === b.hash && a.ip === b.ip && a.dns === b.dns && JSON.stringify(a.via) === JSON.stringify(b.via), still = m => users.some(u => same(u, m.who) && u[m.kind] !== false);
+  const way = u => u.via && u.via.pool ? 'pool' : JSON.stringify(u.via), same = (a, b) => a.user === b.user && a.hash === b.hash && a.ip === b.ip && a.dns === b.dns && way(a) === way(b);
+  // A connection through a pool goes on for as long as its own VPN is in there.
+  const now = m => users.find(u => same(u, m.who) && u[m.kind] !== false && (!m.from || u.via.pool.some(x => x.from === m.from))), still = m => !!now(m);
+  const choose = (me, host) => { const via = me.who && me.who.via; if (!via || !via.pool) return via; const x = pick(via.pool, via.sites ? `${me.who.user} ${siteOf(host)}` : crypto.randomUUID()); me.from = x ? x.from : ''; return x ? { from: x.from, dns: x.dns } : { from: '', dns: '' }; };
   const core = {
     needAuth: !cfg.open, // open is only for tests
     enter(sock, kind) { // a new connection from a device. Returns null if there are too many
       if (live.size >= MAX) { sock.destroy(); return null; }
-      const me = { sock, kind, ip: (sock.remoteAddress || '').replace(/^::ffff:/, ''), who: null, c: null, out: null }; live.add(me);
+      const me = { sock, kind, ip: (sock.remoteAddress || '').replace(/^::ffff:/, ''), who: null, c: null, out: null, from: '' }; live.add(me);
       sock.on('close', () => { live.delete(me); if (me.c) { me.c.active--; me.c.last = Date.now(); } if (me.out) me.out.destroy(); });
       sock.on('error', () => {}); return me;
     },
     login(me, name, pass) {
       const u = users.find(x => x.user === name && x[me.kind] !== false && (!x.ip || x.ip === me.ip)), h = hashLogin(pass, u ? u.salt : 'none');
       if (!crypto.timingSafeEqual(Buffer.from(h), Buffer.from(u ? u.hash : '0'.repeat(64))) || me.who && !same(me.who, u)) return false; // one login for each connection
-      if (!me.who) { me.who = u; core.start(me, name); } return true;
+      if (!me.who) { me.who = u; core.start(me, name); } me.who = u; return true;
     },
     start(me, user) { const k = me.ip + '|' + user, c = clients.get(k) || { ip: me.ip, user, active: 0, total: 0, up: 0, down: 0, last: 0 }; clients.set(k, c); c.active++; c.total++; c.last = Date.now(); me.c = c; },
     count(me, up, down) { me.c.up += up; me.c.down += down; me.c.last = Date.now(); },
     // Connects to the internet for someone who is signed in. Fails with why: none (it has no VPN now), dns, private or connect.
     async open(me, host, port) {
-      const via = me.who && me.who.via; if (via && !via.from) throw fail('none');
-      let addr = host; if (!net.isIPv4(host)) try { addr = await lookup(host, me.who); } catch { throw fail('dns'); }
+      const via = choose(me, host); if (via && !via.from) throw fail('none');
+      let addr = host; if (!net.isIPv4(host)) try { addr = await lookup(host, me.who && me.who.via ? { ...me.who, via } : me.who); } catch { throw fail('dns'); }
       if (me.who && !still(me)) me.sock.destroy(); // changed during the lookup
       if (me.sock.destroyed) throw fail('connect'); if (!allowed(addr)) throw fail('private');
       if (me.who && opts.seen && addr !== host) opts.seen(me.ip, me.who.user, host);
@@ -51,7 +55,7 @@ function createCore(cfg, opts = {}) {
       sock.pipe(out); out.pipe(sock);
     },
     // Swaps the login list. Connections whose login was removed or changed are closed; the rest carry on.
-    setUsers(list) { users = list; for (const m of live) if (m.who ? !still(m) : core.needAuth) m.sock.destroy(); },
+    setUsers(list) { users = list; for (const m of live) { const u = m.who && now(m); if (u) m.who = u; else if (m.who || core.needAuth) m.sock.destroy(); } },
     stats() { for (const [k, c] of clients) if (!c.active && Date.now() - c.last > 24 * 3600e3) clients.delete(k); return [...clients.values()]; },
   };
   return core;

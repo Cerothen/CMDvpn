@@ -757,7 +757,10 @@
     "onlyTheNewestAreListed": "Only the newest ones are still listed here.",
     "theLeakWatchFoundNothing": "The leak watch found nothing in this period.",
     "whatWasWrong": "What was wrong",
-    "failedCheck": "Failed check: {{name}}"
+    "failedCheck": "Failed check: {{name}}",
+    "severalAtOnce": "{{name}}: {{speed}} now",
+    "whatItsVpnsCarry": "What the VPNs of this group carry together, and how new connections are shared.",
+    "ofNewConnections": "{{share}}% of new connections"
   },
   "switching": {
     "timeOfDay": "Time of day",
@@ -1251,7 +1254,9 @@
     "wgPort": "The UDP port that devices connect to. To use it from outside, forward this port to the gateway on your router.",
     "wgHost": "Where devices outside your home connect to: your public IP address, or a hostname that leads to it. Leave it blank to use the one the gateway knows. It must lead straight to your home, not to a proxy such as Cloudflare's.",
     "keepActivity": "What the gateway did and why. From 1 to 1825 days.",
-    "keepLog": "The technical messages of every part, for finding faults. From 1 to 90 days."
+    "keepLog": "The technical messages of every part, for finding faults. From 1 to 90 days.",
+    "many": "Each one takes up a connection at your VPN provider and some of the gateway's processor. This only helps if a single VPN is slower than your internet connection, and only with several connections at a time. One connection is never faster than one VPN.",
+    "sites": "Many websites sign you out if your address changes. If this is off, each connection is shared on its own. Downloads that open several connections to one server then get faster too, but some websites may sign you out."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -2205,7 +2210,13 @@
     "whyReachedLimit": "\"{{name}}\" reached its data limit",
     "whyNoLongerUsable": "\"{{name}}\" can no longer be used",
     "laneKeepsReady": "{{who}} keeps \"{{name}}\" ready as its hot spare",
-    "laneMaySwitch": "{{who}} may switch to \"{{name}}\""
+    "laneMaySwitch": "{{who}} may switch to \"{{name}}\"",
+    "poolNameDropped": "\"{{name}}\" dropped: {{why}}. The other VPNs of its group take over",
+    "poolAlsoUses": "{{who}} also uses \"{{name}}\"",
+    "poolItUses": "It uses {{n}} VPNs at once",
+    "poolClosed": "\"{{name}}\" is closed and its group goes on with fewer VPNs, because no more may be connected at once",
+    "poolAtLeastTwo": "Use at least 2 VPNs at once",
+    "poolNoKernel": "This system can't share connections among several VPNs. Its kernel has no nft_hash"
   },
   "kind": {
     "vpn": {
@@ -2281,7 +2292,9 @@
     "nothingYet": "Add a VPN and a client to see how they are connected.",
     "chooseOne": "Choose a client, group or VPN to follow its path.",
     "onlyInUse": "Only what is in use",
-    "noClientUsesIt": "No client uses it"
+    "noClientUsesIt": "No client uses it",
+    "goesThroughSeveral": "Shares its connections among {{names}}, from \"{{group}}\".",
+    "sharesAmong": "Shares connections among {{names}}. Together {{speed}} now"
   },
   "reach": {
     "ping": "Ping",
@@ -2355,7 +2368,14 @@
     "inNoGroup": "In no group",
     "putAllInGroups": "Put all of them in groups",
     "notInTheGroupOf": "It isn't in the group that the default uses",
-    "theGroupDecides": "The group decides the order: {{order}}."
+    "theGroupDecides": "The group decides the order: {{order}}.",
+    "severalAtOnce": "Several at once",
+    "connectionsAreShared": "Connections are shared among the first VPNs in the list that work. Faster ones get more.",
+    "vpnsAtOnce": "VPNs at once",
+    "useAtLeastTwo": "Use at least 2 VPNs at once.",
+    "keepEachWebsite": "Keep each website on one VPN",
+    "ofVpns": "{{n}} of {{count, number}} VPNs",
+    "nameAndShare": "{{name}} {{share}}%"
   },
   "ways": {
     "waysToConnect": "Ways to connect",

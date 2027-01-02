@@ -13,6 +13,7 @@ import { Line, Two } from '../kit/parts';
 import { t } from '../i18n';
 import { say } from '../app/gateway';
 import { judge } from './Checks';
+import { Pools } from './Pools';
 
 // ---- the period, the same on every tab
 const PERIODS = () => [{ value: '1', label: t('statistics.today') }, { value: '7', label: t('statistics.n7Days') }, { value: '30', label: t('statistics.n30Days') }, { value: '90', label: t('statistics.n90Days') }, { value: '365', label: t('statistics.year') }];
@@ -44,7 +45,7 @@ const Figure = ({ label, value, sub, onOpen }: { label: string; value: ReactNode
   const text = <><Group justify="space-between" wrap="nowrap"><Text size="sm" c="dimmed">{label}</Text>{onOpen && <IconChevronRight size={16} />}</Group><Text fz={26} fw={600} ff="heading" lh={1.3}>{value}</Text><Text size="xs" c="dimmed">{sub}</Text></>;
   return onOpen ? <Card withBorder component="button" ta="left" style={{ cursor: 'pointer', color: 'inherit' }} onClick={onOpen}>{text}</Card> : <Card withBorder>{text}</Card>;
 };
-const Section = ({ title, text, children }: { title: string; text?: string; children: ReactNode }) => <Card withBorder><Title order={5}>{title}</Title>{text && <Text size="sm" c="dimmed">{text}</Text>}<div style={{ marginTop: 'var(--mantine-spacing-sm)' }}>{children}</div></Card>;
+export const Section = ({ title, text, children }: { title: string; text?: string; children: ReactNode }) => <Card withBorder><Title order={5}>{title}</Title>{text && <Text size="sm" c="dimmed">{text}</Text>}<div style={{ marginTop: 'var(--mantine-spacing-sm)' }}>{children}</div></Card>;
 
 const WHY = (): Record<string, string> => ({ start: t('statistics.bestThatWorked'), retry: t('statistics.workedAgain'), manual: t('statistics.pickedByYou'), failover: t('statistics.theOneBeforeItFailed'), limit: t('statistics.theOneBeforeItReached'), failback: t('statistics.switchedBackUpTheList'), faster: t('statistics.clearlyFaster'), changed: t('statistics.itsSettingsChanged'), test: t('common.leakTest') });
 const END = (): Record<string, string> => ({ '': t('statistics.stillInUse'), switched: t('statistics.switched'), dropped: t('statistics.dropped'), off: t('statistics.switchedOff'), failed: t('common.failed'), test: t('common.leakTest'), restart: t('statistics.gatewayRestarted') });
@@ -119,6 +120,7 @@ export function StatsVpns() {
   const speed = (id: string) => s.profiles.find((p) => p.id === id)?.speed;
   return (
     <Stack>
+      <Pools />
       <Period />
       {!d ? <Wait error={error} /> : (
         <DataTable rows={d.vpns} id={(v) => v.id} name={(v) => names.vpn(v.id, v.name)} openLabel={t('common.open')} onOpen={(v) => editor.open('vpnstats', v.id)} sort={{ columnAccessor: 'ms', direction: 'desc' }} empty={t('statistics.noVpnWasUsedIn')}

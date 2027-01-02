@@ -757,7 +757,10 @@
     "onlyTheNewestAreListed": "Qui sono elencati solo i più recenti.",
     "theLeakWatchFoundNothing": "La sorveglianza delle perdite non ha trovato nulla in questo periodo.",
     "whatWasWrong": "Che cosa non andava",
-    "failedCheck": "Controllo non riuscito: {{name}}"
+    "failedCheck": "Controllo non riuscito: {{name}}",
+    "severalAtOnce": "{{name}}: ora {{speed}}",
+    "whatItsVpnsCarry": "Quanto trasportano insieme i VPN di questo gruppo, e come vengono distribuite le nuove connessioni.",
+    "ofNewConnections": "{{share}}% delle nuove connessioni"
   },
   "switching": {
     "timeOfDay": "Ora del giorno",
@@ -1251,7 +1254,9 @@
     "wgPort": "La porta UDP a cui si connettono i dispositivi. Per usarla da fuori, inoltra questa porta al gateway sul tuo router.",
     "wgHost": "A cosa si connettono i dispositivi fuori casa: il tuo indirizzo IP pubblico o un nome host che vi porta. Lascia vuoto per usare quello che il gateway conosce. Deve portare direttamente a casa tua, non a un proxy come quello di Cloudflare.",
     "keepActivity": "Cosa ha fatto il gateway e perché. Da 1 a 1825 giorni.",
-    "keepLog": "I messaggi tecnici di ogni parte, per trovare gli errori. Da 1 a 90 giorni."
+    "keepLog": "I messaggi tecnici di ogni parte, per trovare gli errori. Da 1 a 90 giorni.",
+    "many": "Ognuno occupa una connessione presso il tuo fornitore VPN e una parte del processore del gateway. Aiuta solo se un singolo VPN è più lento della tua connessione internet, e solo con più connessioni insieme. Una connessione non è mai più veloce di un VPN.",
+    "sites": "Molti siti ti disconnettono se il tuo indirizzo cambia. Se è disattivato, ogni connessione viene distribuita da sola. Anche i download che aprono più connessioni verso un server diventano allora più veloci, ma alcuni siti potrebbero disconnetterti."
   },
   "n": {
     "vpn_one": "{{count, number}} VPN",
@@ -2205,7 +2210,13 @@
     "whyReachedLimit": "\"{{name}}\" ha raggiunto il suo limite di dati",
     "whyNoLongerUsable": "\"{{name}}\" non si può più usare",
     "laneKeepsReady": "{{who}} tiene pronta \"{{name}}\" come VPN di riserva",
-    "laneMaySwitch": "{{who}} potrebbe passare a \"{{name}}\""
+    "laneMaySwitch": "{{who}} potrebbe passare a \"{{name}}\"",
+    "poolNameDropped": "\"{{name}}\" è caduto: {{why}}. Subentrano gli altri VPN del suo gruppo",
+    "poolAlsoUses": "{{who}}: in uso anche \"{{name}}\"",
+    "poolItUses": "Usa {{n}} VPN insieme",
+    "poolClosed": "\"{{name}}\" viene chiuso e il suo gruppo continua con meno VPN, perché non possono esserne connessi di più insieme",
+    "poolAtLeastTwo": "Usa almeno 2 VPN insieme",
+    "poolNoKernel": "Questo sistema non può distribuire le connessioni tra più VPN. Al suo kernel manca nft_hash"
   },
   "kind": {
     "vpn": {
@@ -2281,7 +2292,9 @@
     "nothingYet": "Aggiungi una VPN e un client per vedere come sono collegati.",
     "chooseOne": "Scegli un client, un gruppo o una VPN per seguirne il percorso.",
     "onlyInUse": "Solo ciò che è in uso",
-    "noClientUsesIt": "Nessun client lo usa"
+    "noClientUsesIt": "Nessun client lo usa",
+    "goesThroughSeveral": "Distribuisce le sue connessioni tra {{names}}, da \"{{group}}\".",
+    "sharesAmong": "Distribuisce le connessioni tra {{names}}. Insieme ora {{speed}}"
   },
   "reach": {
     "ping": "Ping",
@@ -2355,7 +2368,14 @@
     "inNoGroup": "In nessun gruppo",
     "putAllInGroups": "Mettili tutti in gruppi",
     "notInTheGroupOf": "Non è nel gruppo usato dalla scelta predefinita",
-    "theGroupDecides": "Il gruppo decide l'ordine: {{order}}."
+    "theGroupDecides": "Il gruppo decide l'ordine: {{order}}.",
+    "severalAtOnce": "Più di uno insieme",
+    "connectionsAreShared": "Le connessioni vengono distribuite tra i primi VPN della lista che funzionano. I più veloci ne ricevono di più.",
+    "vpnsAtOnce": "VPN insieme",
+    "useAtLeastTwo": "Usa almeno 2 VPN insieme.",
+    "keepEachWebsite": "Tieni ogni sito su un solo VPN",
+    "ofVpns": "{{n}} VPN su {{count, number}}",
+    "nameAndShare": "{{name}} {{share}}%"
   },
   "ways": {
     "waysToConnect": "Modi di connessione",

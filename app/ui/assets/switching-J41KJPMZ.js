@@ -36,7 +36,7 @@ Every group in use, every VPN that a client is bound to, and every hot spare can
 **Limit how many VPNs are connected** sets the most that may be connected at once. There is no limit unless you turn it on. When there isn't room for all:
 
 1. The default goes first, then the groups and single VPNs in the order of their lists.
-2. Hot spares are left out first.
+2. Hot spares are left out first. Then groups that use [several VPNs at once](groups.md#use-several-vpns-at-once) go on with fewer.
 3. Clients that get no VPN are blocked until there is room.
 
 Testing a VPN that isn't connected needs room for one more. At the limit, such VPNs aren't tested, and the gateway can't check whether a VPN higher in the list works again. So allow one more than you need.

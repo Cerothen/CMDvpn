@@ -23,7 +23,7 @@ function createLookups() {
     // The bits of the packet mark that say which choice a client has.
     bits: (c, cfg) => number(choiceOf(c, cfg), keys(cfg)) * 2 ** 24,
     // tunnels: [{ k, from, dns, own, epoch }], the default (k 0, from blank) first. dns: the server it uses by itself. own: the one its provider gave.
-    // kOf: the tunnel of a client, null for none. also: more tunnels that are used with the setting for everyone. Only what is in use gets a rule.
+    // kOf: the tunnel of a client, or a list for one that uses several, null for none. also: more tunnels that are used with the setting for everyone. Only what is in use gets a rule.
     // Returns rules for the firewall, ways for the DNS service, and where(c, k): where a program on the gateway looks names up for that client.
     plan(cfg, tunnels, { avoid = [], also = [], kOf = () => 0 } = {}) {
       const all = keys(cfg), rules = [], ways = [], filter = filters(cfg), live = new Set(); for (const k of numbers.keys()) if (!all.has(k)) numbers.delete(k);
@@ -34,7 +34,7 @@ function createLookups() {
         const servers = pick.kind === 'secure' ? pick.servers : ['vpn'], id = `${servers.join()}|${t.k}|${block ? 1 : 0}|${pick.kind === 'secure' ? '' : mine.kind}|${mine.kind === 'plain' ? ip : ''}`; live.add(id); const p = port(id, avoid);
         if (!ways.some(w => w.port === p)) ways.push({ port: p, servers, from: t.from, plain: ip, block, epoch: t.epoch }); return { port: p, all: true };
       };
-      const used = new Map([0, ...also].map(k => [k, new Set([''])])); for (const c of cfg.clients) { const k = kOf(c); if (k === null) continue; if (!used.has(k)) used.set(k, new Set()); used.get(k).add(choiceOf(c, cfg)); }
+      const used = new Map([0, ...also].map(k => [k, new Set([''])])); for (const c of cfg.clients) for (const k of [kOf(c)].flat()) { if (k === null) continue; if (!used.has(k)) used.set(k, new Set()); used.get(k).add(choiceOf(c, cfg)); }
       for (const t of tunnels) for (const key of used.get(t.k) || []) rules.push({ n: key ? number(key, all) : 0, k: t.k, ...target(key, t) });
       for (const k of ports.keys()) if (!live.has(k)) ports.delete(k);
       return { rules, ways, main: (rules.find(r => r.port && !r.k && !r.n) || rules.find(r => r.port && !r.k) || {}).port || null, where: (c, k) => { const t = tunnels.find(x => x.k === k); if (!t) return ''; const r = target(c ? choiceOf(c, cfg) : '', t); return r.port ? `127.0.0.1:${r.port}` : r.ip; } };

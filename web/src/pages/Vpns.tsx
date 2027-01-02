@@ -17,6 +17,7 @@ import { ByPick, DefaultGroup } from './Groups';
 import { noPing, pingNow } from './Reach';
 import { QuotaBar } from './Limits';
 import { saveSettings } from './Settings';
+import { orderText } from './Groups';
 import './VpnBulk';
 import './VpnEditor';
 import { KIND, useRemoveVpns } from './VpnParts';
@@ -38,7 +39,7 @@ function reason(s: Status, r?: Status['ranking'][number]) {
 }
 
 function Row({ v, i, sort, ticked, onTick }: { v: Vpn; ticked: boolean; onTick: (on: boolean) => void; i: number; /** Without a handle, the gateway chooses the order. */ sort: SortParts }) {
-  const editor = useEditor(), remove = useRemoveVpns(), s = useStatus(), mine = ruleOf(s).order === 'mine', groups = s.groups.filter((g) => g.vpns.includes(v.id)).map((g) => g.name), outside = !!s.settings.use && !s.groups.find((g) => g.id === s.settings.use)?.vpns.includes(v.id);
+  const editor = useEditor(), remove = useRemoveVpns(), s = useStatus(), mine = ruleOf(s).order !== 'best', groups = s.groups.filter((g) => g.vpns.includes(v.id)).map((g) => g.name), outside = !!s.settings.use && !s.groups.find((g) => g.id === s.settings.use)?.vpns.includes(v.id);
   const testing = s.speed.running === v.name, speed = v.speed, rank = s.ranking.find((r) => r.id === v.id), why = reason(s, rank), usual = mine ? speed?.usual : rank?.mbps;
   const turn = (on: boolean) => act(async () => { await api('enableProfile', { id: v.id, on }); await refresh(); });
   return (
@@ -92,7 +93,7 @@ function Choice() {
           <SegmentedControl aria-label={t('vpns.whichVpnToUse')} data={ORDERS()} value={s.settings.order} onChange={(v) => set({ order: v as Settings['order'] })} />
           <Text size="sm" c="dimmed" mt={6}>{best ? t('vpns.theGatewayTestsTheSpeed') : t('vpns.triedFromTopToBottom')}{s.failback && ` ${backText(s.failback)}`}</Text>
           {s.failback?.state === 'picked' && <Button mt="xs" size="compact-sm" variant="light" onClick={() => void act(async () => { await api('auto'); await refresh(); }, t('vpns.theGatewayChoosesAgain'))}>{t('vpns.letTheGatewayChooseAgain')}</Button>}
-        </Option> : <Text size="sm" c="dimmed">{t('groups.theGroupDecides', { order: best ? t('vpns.bestConnection') : t('vpns.myOrder') })}{s.failback && ` ${backText(s.failback)}`}</Text>}
+        </Option> : <Text size="sm" c="dimmed">{t('groups.theGroupDecides', { order: orderText(rule.order) })}{s.failback && ` ${backText(s.failback)}`}</Text>}
         {own && best && <ByPick value={s.settings.by} onChange={(by) => set({ by })} />}
         <Option id="spare">
           <Group gap={4} wrap="nowrap"><Switch label={t('vpns.keepTheNextVpnConnected')} checked={s.settings.spare} onChange={(e) => set({ spare: e.currentTarget.checked })} /><Info text={t('about.spare')} /></Group>

@@ -84,7 +84,7 @@ function BackUp({ title }: { title: boolean }) {
               <Option id="backWait"><NumberInput {...info(t('switching.waitForAQuietMoment'), t('about.backWait'))} suffix={t('common.hours')} min={0} max={24} {...num('wait')} /></Option>
               <Option id="backTo"><Select label={t('switching.goBackTo')} allowDeselect={false} data={[{ value: 'any', label: t('switching.anyVpnHigherInThe') }, { value: 'first', label: t('switching.onlyTheFirstInThe') }]} value={f.d.to} onChange={(v) => f.set({ to: v ?? 'any' })} /></Option>
             </SimpleGrid>
-            {ruleOf(all).order === 'mine' && <Option id="manual"><Switch label={t('switching.alsoLeaveAVpnI')} checked={f.d.manual} onChange={(e) => f.set({ manual: e.currentTarget.checked })} /></Option>}
+            {ruleOf(all).order !== 'best' && <Option id="manual"><Switch label={t('switching.alsoLeaveAVpnI')} checked={f.d.manual} onChange={(e) => f.set({ manual: e.currentTarget.checked })} /></Option>}
           </>
         )}
       </Stack>

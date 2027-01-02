@@ -32,6 +32,12 @@ it('shows nothing as working while all VPNs are off', () => {
   const m = looks(mapOf({ ...s, enabled: false, state: 'stopped' }));
   expect(Object.values(m)).not.toContain('use'); expect(m['client:pc']).toBe('bad'); expect(m['client:tv group:g']).toBe('bad');
 });
+it('shows every VPN that a group uses at once', () => {
+  const pool = [{ id: 'a', share: 60, rate: 3e6 }, { id: 'b', share: 40, rate: 2e6 }], tv = { ...client('tv', 'g:g', 'connected', 'a') }; tv.path.more = ['b'];
+  const m = mapOf({ ...s, clients: [tv], groups: [{ ...group('g', ['a', 'b', 'd'], 'connected', 'a'), order: 'pool', pool }] });
+  expect(looks(m)).toMatchObject({ 'group:g vpn:a': 'use', 'group:g vpn:b': 'use', 'group:g vpn:d': 'ready' });
+  expect(m.nodes.find((n) => n.key === 'group:g')!.about).toBe('3 VPNs. Shares connections among A 60%, B 40%. Together 5 Mbps now'); expect(m.nodes.find((n) => n.key === 'client:tv')!.about).toBe('Shares its connections among A, B, from "G".');
+});
 it('follows a path both ways, and no further', () => expect([...trace(mapOf(s), 'group:g').on].sort()).toEqual(['client:tv', 'group:g', 'vpn:a', 'vpn:b']));
 it('keeps blocked clients when only what is in use is shown', () => {
   expect(inUse(mapOf(s)).nodes.map((n) => n.key)).toEqual(['client:pc', 'client:tv', 'client:cam', 'client:nas', 'client:bad', 'group:', 'group:g', 'group:h', 'vpn:a', 'vpn:b', 'vpn:off']);
