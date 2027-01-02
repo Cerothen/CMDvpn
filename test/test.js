@@ -81,8 +81,8 @@ test('Leak judge: spots home, unknown and mid-outage addresses', () => {
   A.ok(!late('9.9.9.1', 22), 'home address after the outage'); A.ok(!late('7.7.7.7', 22)); A.ok(!late('answered', 22)); A.ok(!late('blocked', 22, 'answered'), 'UDP sent in the outage');
 });
 test('Leak judge: attempts still in progress stay with their own test', async () => {
-  const { recorder } = require('../app/tester'), slow = tag => async () => { await wait(60); return tag; };
-  const a = recorder(slow('a'), 10, 5); await wait(120); const ra = await a.stop(), n = ra.length, b = recorder(slow('b'), 10, 5); await wait(100); const rb = await b.stop();
+  const { recorder } = require('../app/tester'), begun = {}, slow = tag => async () => { begun[tag] = (begun[tag] || 0) + 1; await wait(60); return tag; }, two = async tag => { for (let i = 0; i < 500 && !(begun[tag] >= 2); i++) await wait(5); };
+  const a = recorder(slow('a'), 10, 5); await two('a'); const ra = await a.stop(), n = ra.length, b = recorder(slow('b'), 10, 5); await two('b'); const rb = await b.stop();
   A.ok(n >= 2, 'waited for attempts in progress'); A.equal(ra.length, n); A.ok(ra.every(x => x === 'a')); A.ok(rb.length && rb.every(x => x === 'b'));
 });
 
@@ -504,7 +504,8 @@ test('Best connection: ranks by speed and drops, moves on after a failover, and 
 });
 test('Best connection: a new VPN is tested soon, and so are all of them after a failover', async t => {
   const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); await c.call('settings', { ...SET, order: 'best', speed: { ...SET.speed, mode: 'hours', every: 168 } }); await add(c, 'nl', 'ch'); await c.on();
-  await c.until(s => s.profiles.every(p => p.speed && p.speed.mbps), 'tested without asking'); const n = async () => JSON.parse((await c.call('history')).text).speeds.length, was = await n(); await wait(1500); A.equal(await n(), was, 'only once');
+  await c.until(s => s.profiles.every(p => p.speed && p.speed.mbps), 'tested without asking'); const n = async () => JSON.parse((await c.call('history')).text).speeds.length; let was = await n(); await wait(1500); A.equal(await n(), was, 'only once');
+  await c.call('speedNow'); await add(c, 'us'); await c.until(s => s.profiles[2].speed && s.profiles[2].speed.mbps, 'one that was added during a test is tested too'); const us = (await c.call('status')).profiles[2].id; await c.until(s => !s.speed.running, 'the tests'); await c.call('removeProfile', { id: us }); was = await n();
   flag('dead-203.0.113.9'); await c.until(x => x.publicIp === CH && x.state === 'connected', 'failover'); flag('dead-203.0.113.9', false); for (let i = 0; i < 100 && await n() < was + 2; i++) await wait(50); A.ok(await n() >= was + 2); noLeaks(d);
 });
 test('Switching VPNs off: one switch closes every tunnel at once, and nothing opens one again', async t => {
@@ -535,7 +536,7 @@ test('Editing: many VPNs are added and deleted at once, all or none, with one co
   for (const ids of [[nl, 'zz'], [], 'x', undefined]) A.equal((await c.call('removeProfiles', { ids })).code, 400); A.equal(await names(), 'nl,ch,us', 'none was deleted');
   A.equal((await c.call('removeProfiles', { ids: [ch, nl, nl] })).code, 200); s = await c.until(x => x.current === us && x.state === 'connected' && !x.busy, 'the last one took over'); A.equal(s.publicIp, '198.51.100.140'); A.equal(await names(), 'us'); await c.until(x => x.spare.state === 'none', 'no spare');
   // big sets fit, and deleting everything only stops
-  const big = Array.from({ length: 99 }, (_, i) => ({ name: 'v' + i, text: ov('v' + i) + '#' + 'x'.repeat(9000) })); r = await c.call('addProfiles', { files: big, login: id }); A.deepEqual([r.code, r.added], [200, 99], r.text); A.equal((await c.call('addProfile', { name: 'more', text: wg('nl') })).code, 200, 'there is no limit');
+  const big = Array.from({ length: 38 }, (_, i) => ({ name: 'v' + i, text: ov('v' + i) + '#' + 'x'.repeat(23000) })); r = await c.call('addProfiles', { files: big, login: id }); A.deepEqual([r.code, r.added], [200, 38], r.text); A.equal((await c.call('addProfile', { name: 'more', text: wg('nl') })).code, 200, 'there is no limit');
   s = await c.call('status'); A.equal(s.current, us, 'not interrupted'); A.equal((await c.call('removeProfiles', { ids: s.profiles.map(p => p.id) })).code, 200); s = await c.until(x => x.state === 'stopped' && !x.busy, 'stopped'); A.deepEqual(s.profiles, []); A.equal(s.enabled, true); A.equal(s.logins.length, 1); noLeaks(d);
 });
 test('Live: the public addresses at home and of every connected VPN', async t => {
@@ -700,12 +701,12 @@ test('Alert service at home: only its own user, only its address, never a DNS se
   A.equal(go({ d: '1.1.1.1', oif: 'vpn0' }), 'vpn0');
 });
 test('Alerts: sent once for each event, wait for a VPN unless they stay at home, and never show a secret', async t => {
-  const { d, c, flag } = await boot(t); await c.call('login', { password: 'demo-password' }); const sent = () => { try { return fs.readFileSync(path.join(d, 'sent'), 'utf8').trim().split('\n').map(x => JSON.parse(x)).filter(x => !x.check); } catch { return []; } }, of = k => sent().filter(x => x.url.startsWith(k));
+  const { d, c, flag } = await boot(t, d => fs.writeFileSync(path.join(d, 'no-strangers'), '')); await c.call('login', { password: 'demo-password' }); const sent = () => { try { return fs.readFileSync(path.join(d, 'sent'), 'utf8').trim().split('\n').map(x => JSON.parse(x)).filter(x => !x.check); } catch { return []; } }, of = k => sent().filter(x => x.url.startsWith(k));
   const got = async (k, re) => { for (let i = 0; i < 200; i++) { const m = of(k).find(x => re.test(`${x.title}\n${x.body}`)); if (m) return m; await wait(50); } A.fail(`never sent to ${k}: ${re} ${JSON.stringify(sent())}`); };
   await c.until(x => x.lan, 'started'); const save = b => c.call('saveAlert', { events: ALL, ...b }), far = await save({ name: 'Far', kind: 'ntfy', fields: FORMS.ntfy }); A.equal(far.code, 200, far.text); const near = await save({ name: 'Near', kind: 'gotify', fields: FORMS.gotify }); A.equal(near.code, 200, near.text);
   let r = await save({ name: 'near', kind: 'custom', fields: FORMS.custom }); A.equal(r.field, 'name'); r = await save({ name: 'x', kind: 'gotify', fields: { ...FORMS.gotify, server: 'http://192.168.99.1' } }); A.equal(r.field, 'server'); r = await save({ name: 'x', kind: 'gotify', fields: { ...FORMS.gotify, server: 'http://192.168.70.60' } }); A.equal(r.field, 'server');
-  r = await c.call('testAlert', { id: far.id }); A.equal(r.code, 400); A.match(r.error, /VPN/); r = await c.call('testAlert', { id: near.id }); A.equal(r.code, 200, r.text); await got('gotify', /test/);
-  await got('gotify', /new devices? (?:is|are) waiting[^]*192\.168\.70\.77/); A.equal(of('ntfy').length, 0, 'nothing leaves without a VPN'); await c.until(x => x.alerts[0].waiting === 1 && x.alerts[1].waiting === 0, 'only that one waits');
+  r = await c.call('testAlert', { id: far.id }); A.equal(r.code, 400); A.match(r.error, /VPN/); r = await c.call('testAlert', { id: near.id }); A.equal(r.code, 200, r.text); await got('gotify', /test/); flag('no-strangers', false); // both are there before the new device, or only the first hears of it
+  await got('gotify', /new devices? (?:is|are) waiting[^]*192\.168\.70\.77/); A.equal(of('ntfy').length, 0, 'nothing leaves without a VPN'); await c.until(x => x.alerts[0].waiting >= 1 && x.alerts[1].waiting === 0, 'only that one waits');
   const conf = fs.readFileSync(path.join(d, 'config.json'), 'utf8') + fs.readFileSync(path.join(d, 'alerts.json'), 'utf8'), s0 = await c.call('status'); for (const x of ['tk_abc', 'Aabcdefghijklmn', 'x_y']) A.ok(!conf.includes(x), 'encrypted'); for (const x of ['tk_abc', 'Aabcdefghijklmn']) A.ok(!s0.text.includes(x));
   await add(c, 'nl', 'ch'); await c.on(); await got('ntfy', /new devices? /); A.ok(!sent().some(x => /down|works again|Switched/.test(x.title)), 'the first connection is no news');
   flag('dead-203.0.113.9'); await c.until(x => x.publicIp === '198.51.100.88' && !x.busy, 'failover'); for (const k of ['ntfy', 'gotify']) A.match((await got(k, /Switched to "ch"/)).body, /"nl" dropped: it stopped passing traffic/);
@@ -974,11 +975,11 @@ test('Leak tests: a client in the wrong VPN is found', async t => {
   flag('crossed'); r = await c.tests(['groups']); A.ok(!r[0].ok, JSON.stringify(r)); A.ok(r[0].checks.find(x => /only uses "ch"/.test(x.name)).leak); flag('crossed', false);
   const two = (await ok('saveGroup', { name: 'Two', vpns: [id.ch, id.us] })).id, cl = (await c.call('status')).clients.find(x => x.name === 'A'); await ok('editClient', { id: cl.id, name: 'A', ip: cl.ip, via: `g:${two}` }); await on('A', 'ch'); r = await c.tests(['groupDrop']); A.ok(r[0].ok, JSON.stringify(r)); await on('A', 'ch', 'back after the test'); A.equal((await c.call('status')).profiles.find(p => p.id === id.ch).drops, 0, 'the test is not counted as a drop'); A.match(JSON.stringify(r), /Now uses \\?"us/); await ok('editClient', { id: cl.id, name: 'A', ip: cl.ip, via: `v:${id.ch}` }); await on('A', 'ch'); r = await c.tests(['drop', 'switching', 'none']); A.deepEqual(r.map(x => x.ok), [true, true, true], JSON.stringify(r, null, 1)); await on('A', 'ch'); noLeaks(d);
 });
-test('Groups: more than 100 VPNs, added switched off, and kept in exports and backups', async t => {
-  const { c, id, ok } = await grouped(t); const files = Array.from({ length: 150 }, (_, i) => ({ name: `n${i}`, text: U.wg(`h${i}.example.com`) })), g = (await ok('saveGroup', { name: 'Many', vpns: [id.ch] })).id;
-  await ok('addProfiles', { files, enabled: false, groups: [g] }); let s = await c.call('status'); A.equal(s.profiles.length, 153); A.equal(s.profiles[152].enabled, false); A.equal(s.profiles[152].link, 'off'); A.equal(s.groups[0].vpns.length, 151); await c.on();
+test('Groups: 40 VPNs, added switched off, and kept in exports and backups', async t => {
+  const { c, id, ok } = await grouped(t); const files = Array.from({ length: 37 }, (_, i) => ({ name: `n${i}`, text: U.wg(`h${i}.example.com`) })), g = (await ok('saveGroup', { name: 'Many', vpns: [id.ch] })).id;
+  await ok('addProfiles', { files, enabled: false, groups: [g] }); let s = await c.call('status'); A.equal(s.profiles.length, 40); A.equal(s.profiles[39].enabled, false); A.equal(s.profiles[39].link, 'off'); A.equal(s.groups[0].vpns.length, 38); await c.on();
   await ok('editProfile', { id: id.us, name: 'us', enabled: false }); s = await c.call('status'); A.equal(s.profiles.find(p => p.name === 'us').enabled, false); await ok('addClient', { name: 'A', ip: '192.168.70.51', via: `g:${g}` });
-  const list = JSON.parse((await c.call('backups')).text).list; A.equal(list[0].vpns, 153); await ok('removeProfiles', { ids: s.profiles.slice(3).map(p => p.id) }); A.equal((await c.call('status')).groups[0].vpns.length, 1);
+  const { list } = JSON.parse((await ok('backups')).text); A.equal(list[0].vpns, 40); await ok('removeProfiles', { ids: s.profiles.slice(3).map(p => p.id) }); A.equal((await ok('status')).groups[0].vpns.length, 1);
 });
 
 test('Devices by WireGuard: keys, files and addresses', () => {

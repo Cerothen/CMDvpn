@@ -110,7 +110,7 @@ const act = async (cmd, a, input) => {
   if ((m = /^ip rule del pref (50[78]\d .*|511[01] .*)$/.exec(s))) { added.splice(added.indexOf(m[1]), 1); return ''; }
   if ((m = /^ip rule (add|del) pref (\d+)/.exec(s))) { if (m[1] === 'add') prefs.add(Number(m[2])); else prefs.delete(Number(m[2])); return ''; }
   const set = e => JSON.stringify({ nftables: [{ metainfo: {} }, { set: { elem: e } }] });
-  if (/list set .* seen/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.77', '02:00:00:00:00:77'] }, expires: 590 } }]);
+  if (/list set .* seen/.test(s)) return set(flag('no-strangers') ? [] : [{ elem: { val: { concat: ['192.168.70.77', '02:00:00:00:00:77'] }, expires: 590 } }]);
   if (/list set .* wg_up/.test(s)) return set(rules ? rules.sets.wg_ips.map(ip => ({ elem: { val: ip, expires: 596, counter: { bytes: ++ticks * 1000 } } })) : []);
   if (/list set .* up/.test(s)) return set([{ elem: { val: { concat: ['192.168.70.51', '02:00:00:00:00:51'] }, expires: 597, counter: { bytes: ++ticks * 1e6 } } }]);
   if (/list set .* down/.test(s)) return set([{ elem: { val: '192.168.70.51', expires: 598, counter: { bytes: ticks * 8e6 } } }]);

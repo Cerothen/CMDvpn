@@ -820,8 +820,9 @@ async function speedCheck(auto) {
   const early = auto && cfg.speed.mode !== 'off' && soon && Date.now() >= soon;
   if (auto && !early && !(nextSpeed && Date.now() >= nextSpeed)) return;
   const late = auto && !early && cfg.speed.mode === 'daily' && Date.now() - nextSpeed > 2 * 3600e3; planSpeed(); if (late) return; // the quiet hour has passed: wait for the next one
-  const r = await speedRound(testable(), auto); if (!r || [best() && rule(), ...cfg.groups.filter(g => g.order === 'best')].some(x => x && x.by !== 'ping') && !await calibrate(r, auto)) return; const id = faster(r);
-  soon = 0; if (!id || !moves()) pending = null;
+  const asked = soon, r = await speedRound(testable(), auto); if (!r || [best() && rule(), ...cfg.groups.filter(g => g.order === 'best')].some(x => x && x.by !== 'ping') && !await calibrate(r, auto)) return; const id = faster(r);
+  if (soon === asked) soon = 0; // not if a VPN was added meanwhile: it still has to be tested
+  if (!id || !moves()) pending = null;
   else if (!pending) { pending = { from: st.current, id, at: Date.now() + cfg.speed.delay * 60 * sys.second }; log(`"${nameOf(st.current)}" is much slower than "${nameOf(id)}". Checking again in ${cfg.speed.delay} minutes before switching`); }
 }
 // ---- going back up the list
