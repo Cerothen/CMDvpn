@@ -26,6 +26,15 @@ const KINDS = [
     url: f => { const w = web(f.server); return `ntfy${w.s}://${f.token ? enc(f.token) + '@' : ''}${w.at}/${f.topic}?mode=private${f.token ? '&auth=token' : ''}${loose(f)}`; }, place: f => `${web(f.server).host}, ${f.topic}` },
   { id: 'discord', name: 'Discord', fields: [webhook('Webhook address', 'In Discord: the channel\'s settings, Integrations, Webhooks.', /^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks\/(\d+)\/([\w-]+)\/?$/, 'https://discord.com/api/webhooks/…')],
     url: (f, k) => { const m = k.fields[0].test.exec(f.webhook); return `discord://${m[1]}/${m[2]}?avatar=no`; } },
+  // Sent to exactly the address that was pasted, because Apprise's own default is only fluxer.app and Fluxer moved to fluxer.com.
+  // Apprise takes every host with "fluxer.app" in its name for Fluxer's own, and would send the token there.
+  { id: 'fluxer', name: 'Fluxer', fields: [webhook('Webhook address', 'In Fluxer: the channel\'s settings, Webhooks. A server of your own works too.', /^https?:\/\/[^/?#@]+((?:\/[\w.~-]+)*)\/webhooks\/(\d{10,})\/([\w-]{16,})\/?$/, 'https://fluxer.com/api/webhooks/…'), LOCAL, LOOSE],
+    url: (f, k) => {
+      const w = web(f.webhook, 'webhook'), [, path, id, token] = k.fields[0].test.exec(f.webhook);
+      if (/^(\w+\.)?fluxer\.app$/i.test(w.host)) return `fluxer://${id}/${token}?avatar=no`;
+      if (/fluxer\.app/i.test(w.host)) throw bad('webhook', 'Apprise can\'t send to a server with "fluxer.app" in its name, unless it is Fluxer\'s own. Use another name or its IP address');
+      return `fluxer${w.s}://${w.at}/${id}/${token}?mode=private&path=${enc(path || '/')}&avatar=no${loose(f)}`;
+    }, place: f => web(f.webhook, 'webhook').host },
   { id: 'telegram', name: 'Telegram', fields: [secret('token', 'Bot token', { need: 'Enter the bot\'s token.', test: /^\d+:[\w-]+$/, wrong: 'A bot token looks like 123456789:ABCdef…', about: 'Message @BotFather in Telegram to make a bot. It gives you the token.' }), text('chat', 'Chat ID', { need: 'Enter the chat ID.', test: /^(-?\d+|@\w+)$/, wrong: 'A chat ID is a number, or a channel name such as @mychannel', about: 'The bot @userinfobot tells you your own. Send your bot a message first, or it may not write to you.' })],
     url: f => `tgram://${f.token}/${enc(f.chat)}/`, place: f => f.chat },
   { id: 'pushover', name: 'Pushover', fields: [secret('user', 'User key', { need: 'Enter your user key.', test: /^[a-z0-9]{30}$/i, wrong: 'A user key has 30 letters and digits' }), secret('token', 'Application token', { need: 'Enter the application token.', test: /^[a-z0-9]{30}$/i, wrong: 'An application token has 30 letters and digits', about: 'Create an application on pushover.net to get one.' })],

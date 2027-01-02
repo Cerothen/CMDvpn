@@ -6,7 +6,7 @@ Send you a message when something needs you, so that you don't have to look at t
 
 ## Add an alert
 
-1. Press **New alert** and choose the service, such as ntfy, Telegram, Discord or email.
+1. Press **New alert** and choose the service, such as ntfy, Telegram, Discord, Fluxer or email.
 2. Fill in what the service needs, such as a topic or a token.
 3. Under **Tell me when**, choose what you want to hear about.
 4. Press **Save**, then **Send test** in the list to see if it arrives.
@@ -29,7 +29,7 @@ You get one message for each event, not one for every check or try. The leak tes
 
 A service on the internet is only reached through the VPN. What happens while no VPN works is sent once one does, for up to three days.
 
-To hear about an outage while it lasts, use a service at home, such as your own ntfy, Gotify or Home Assistant. It is reached directly on your network. If you enter it by name, add its local IP address.
+To hear about an outage while it lasts, use a service at home, such as your own ntfy, Gotify, Fluxer or Home Assistant. It is reached directly on your network. If you enter it by name, add its local IP address.
 
 ## What the service sees
 

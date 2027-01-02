@@ -5,6 +5,9 @@ Versions are dates: vYYYY.MM.DD.HHmm (UTC).
 
 ## Unreleased
 
+### New
+- **Alerts** can go to Fluxer, through a webhook: on fluxer.com, or on a server of your own.
+
 ## v2027.01.02.1337
 
 The full release of everything in v2027.01.02.0111, with:

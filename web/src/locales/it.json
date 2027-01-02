@@ -1483,6 +1483,8 @@
     "ignoredCommandsInVpnFiles": "\"{{k}}\" ignorato: i comandi nei file VPN non vengono mai eseguiti",
     "inDiscordTheChannelsSettings": "In Discord: le impostazioni del canale, Integrazioni, Webhook.",
     "inDockerANewVersion": "In Docker una nuova versione arriva come nuova immagine",
+    "inFluxerTheChannelsSettings": "In Fluxer: le impostazioni del canale, Webhook. Va bene anche un server tuo.",
+    "appriseCantSendToFluxer": "Apprise non può inviare a un server con \"fluxer.app\" nel nome, a meno che non sia quello di Fluxer. Usa un altro nome o il suo indirizzo IP",
     "inGoogleChatTheSpaces": "In Google Chat: il menu dello spazio, App e integrazioni, Webhook.",
     "inGotifyUnderApps": "In Gotify, in Apps.",
     "inHomeAssistantYourProfile": "In Home Assistant: il tuo profilo, Sicurezza.",
