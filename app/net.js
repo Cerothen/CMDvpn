@@ -532,7 +532,9 @@ async function dropped(why, test) {
 }
 // Which tunnel the proxy uses for a client that is bound to one. from is blank while it has none, and then it gets nothing.
 const wayOf = (via, c, p) => { if (!via) { const dns = c && lookup.choiceOf(c, cfg) ? p.where(c, 0) : ''; return dns ? { dns } : {}; } const t = lanes.tunnelOf(via); return { via: t ? { from: LANE.from(t.k), dns: p.where(c, t.k) } : { from: '', dns: '' } }; };
+let proxyNow = ''; // who the proxy lets in, as accessNow for the firewall
 function writeSocks() {
+  proxyNow = accessKey();
   const f = path.join(RUN, 'socks.json');
   const p = writeDns(); if (!cfg.socks.enabled && !cfg.http.enabled) return fs.rmSync(f, { force: true });
   const users = cfg.clients.filter(c => can(c, 'socks') || can(c, 'http')).map(c => ({ user: c.user, salt: c.salt, hash: c.hash, ...(c.ip ? { ip: c.ip } : {}), ...wayOf(c.via, c, p), ...(can(c, 'socks') ? {} : { socks: false }), ...(can(c, 'http') ? {} : { http: false }) }));
@@ -552,8 +554,9 @@ async function accessCheck() {
     const a = accessWas.get(c.id), b = now.get(c.id); if (!a || a.open === b.open || [a.why, b.why].includes('off')) continue;
     log(b.open ? `Client "${c.name}" has access again` : b.why === 'data' ? `"${c.name}" reached its data limit and is blocked` : `Access for "${c.name}" ended${b.why === 'hours' ? ', by its hours' : ''}`);
   }
-  accessWas = now; if (accessKey() === accessNow) return;
-  writeSocks(); try { await applyFirewall(); } catch (e) { accessWait = Date.now() + 10 * sys.second; throw e; }
+  accessWas = now; if (accessKey() !== proxyNow) writeSocks(); // on its own: something else may have loaded the firewall since the access ended
+  if (accessKey() === accessNow) return;
+  try { await applyFirewall(); } catch (e) { accessWait = Date.now() + 10 * sys.second; throw e; }
 }
 // Data limits of VPNs. One that reaches its limit makes way for the next, and if all have, clients stay blocked until a period ends.
 let fullWas = null, leaving = false;

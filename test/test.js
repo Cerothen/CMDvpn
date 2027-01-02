@@ -175,8 +175,8 @@ function client(port) {
   const until = async (f, what) => { for (let i = 0; i < 300; i++) { const s = await call('status').catch(() => ({})); if (s.code === 200 && f(s)) return s; await wait(50); } A.fail('never happened: ' + what + ' ' + JSON.stringify(await call('status')).slice(0, 1500)); };
   return { jar, req, call, until, on: () => until(s => s.state === 'connected' && !s.busy, 'connected'), tests: async which => { A.equal((await call('test', { which })).code, 200); const s = await until(x => !x.tests.running && !x.busy, 'tests finish'); return s.tests.list; } };
 }
-async function boot(t, before = () => {}) {
-  const d = U.temp(); before(d); const port = await U.ports(), ps = U.start(d, port); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
+async function boot(t, before = () => {}, env = {}) {
+  const d = U.temp(); before(d); const port = await U.ports(), ps = U.start(d, port, env); t.after(() => ps.forEach(p => p.kill())); const c = client(port);
   for (let i = 0; i < 100; i++) { if (await c.call('methods').then(() => 1, () => 0) && await U.controllerUp(d)) break; await wait(100); }
   const flag = (n, on = true) => on ? fs.writeFileSync(path.join(d, n), '') : fs.rmSync(path.join(d, n)); return { d, port, c, flag, ps };
 }
@@ -619,13 +619,18 @@ test('Clients: access ends by itself, also during a leak test, and automatic app
   const rules = () => { const x = fs.readFileSync(path.join(d, 'calls'), 'utf8'); return nft.load(x.slice(x.lastIndexOf('table inet vpngw {}'))); }, out = () => nft.send(rules(), from(51, { oif: 'vpn0', state: 'established' })), users = () => JSON.parse(fs.readFileSync(path.join(d, 'socks.json'), 'utf8')).users.map(u => u.user);
   for (const [field, b] of [['until', { until: 5 }], ['until', { until: 'x' }], ['hours', { hours: [{ days: [], from: '08:00', to: '09:00' }] }], ['hours', { hours: [{ days: [7], from: '08:00', to: '09:00' }] }], ['hours', { hours: [{ days: [1], from: '8', to: '09:00' }] }], ['hours', { hours: 'x' }]]) A.equal((await c.call('addClient', { name: 'x', ip: '192.168.70.51', ...b })).field, field);
   const until = Date.now() + 4000; A.equal((await c.call('addClient', { name: 'pc', ip: '192.168.70.51', until, user: 'pc' })).code, 200); s = await c.call('status'); const pc = s.clients.find(x => x.name === 'pc'); A.deepEqual(pc.access, { open: true, why: '', next: until }); A.equal((await c.call('forward', { proto: 'tcp', port: 6881, client: pc.id })).code, 200); A.equal(out(), 'vpn0'); A.ok(users().includes('pc'));
-  await c.call('test', { which: ['none', 'switching', 'drop', 'none', 'switching', 'none', 'switching', 'none'] }); while (Date.now() < until || out() !== 'blocked' && Date.now() < until + 3000) await wait(50);
-  s = await c.call('status'); A.ok(s.tests.running, 'the leak tests are still busy'); A.equal(out(), 'blocked', 'an open connection too'); A.ok(!users().includes('pc')); A.ok(!/dport 6881/.test(JSON.stringify(rules()))); A.equal(nft.run(rules(), 'input', from(51, { dport: 443 })), 'drop', 'still no web page'); A.ok(s.events.some(e => /Access for "pc" ended/.test(e.m)));
+  await c.call('test', { which: ['none', 'switching', 'drop', 'none', 'switching', 'none', 'switching', 'none'] }); const ended = async () => out() === 'blocked' && !users().includes('pc') && (s = await c.call('status')).events.some(e => /Access for "pc" ended/.test(e.m)); while (Date.now() < until || !await ended() && Date.now() < until + 3000) await wait(20);
+  s = await c.call('status'); A.ok(s.tests.running, 'the leak tests are still busy'); A.equal(out(), 'blocked', 'an open connection too'); A.ok(!users().includes('pc'), 'the proxy login too'); A.ok(!/dport 6881/.test(JSON.stringify(rules()))); A.equal(nft.run(rules(), 'input', from(51, { dport: 443 })), 'drop', 'still no web page'); A.ok(s.events.some(e => /Access for "pc" ended/.test(e.m)));
   await c.until(x => !x.tests.running && !x.busy, 'tests finish'); const edit = b => c.call('editClient', { id: pc.id, name: 'pc', ip: '192.168.70.51', user: 'pc', ...b });
   A.equal((await edit({ until })).code, 200, 'an end that is over may stay'); A.equal(out(), 'blocked'); A.equal((await edit({ until: until - 5 })).field, 'until'); await c.call('enableClient', { id: pc.id, on: true }); A.equal(out(), 'vpn0', 'switching on gives access without an end'); A.equal((await c.call('status')).clients.find(x => x.id === pc.id).until, 0);
   const day = (new Date().getDay() + 3) % 7, hours = [{ days: [day], from: '08:00', to: '09:00' }]; A.equal((await edit({ hours })).code, 200); A.equal(out(), 'blocked'); s = await c.call('status'); A.equal(s.clients.find(x => x.id === pc.id).access.why, 'hours'); A.equal((await edit({})).code, 200); A.equal(out(), 'blocked', 'left out means unchanged');
   const file = JSON.parse((await c.call('export', { password: 'demo-password' })).text); A.equal((await c.call('import', { data: file })).code, 200); s = await c.on(); A.deepEqual(s.clients.map(x => [x.until, x.hours]), [[1000, []], [0, hours]], 'part of an export'); A.equal(out(), 'blocked');
   A.equal((await edit({ hours: [] })).code, 200); A.equal(out(), 'vpn0'); noLeaks(d);
+});
+test('Clients: the proxy login ends with the access, also when something else has just loaded the firewall', async t => {
+  const { d, c } = await boot(t, undefined, { MOCK_SECOND: '1000' }), users = () => JSON.parse(fs.readFileSync(path.join(d, 'socks.json'), 'utf8')).users.map(u => u.user); await c.call('login', { password: 'demo-password' });
+  A.equal((await c.call('addClient', { name: 'tv', ip: '192.168.70.77' })).code, 200); const tv = (await c.call('status')).clients[0].id, until = Date.now() + 1500; A.equal((await c.call('addClient', { name: 'pc', ip: '192.168.70.51', until, user: 'pc' })).code, 200); A.ok(users().includes('pc'), 'it works until then');
+  while (Date.now() <= until) await wait(2); A.equal((await c.call('forward', { proto: 'tcp', port: 6881, client: tv })).code, 200); await wait(2500); A.ok(!users().includes('pc'), 'its login is gone');
 });
 test('Clients: a device the page is used from is never approved automatically', async t => {
   const { d, port, c } = await boot(t, d => fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ autoApprove: true, managers: [M(77)] })));
